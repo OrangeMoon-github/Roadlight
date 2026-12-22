@@ -3,6 +3,7 @@
 [resource]
 script = ExtResource("1")
 title = "灼热电芯"
+category = "能源组件"
 color = Color(1,0.4,0.21,1)
 value = 45
 liters = 14

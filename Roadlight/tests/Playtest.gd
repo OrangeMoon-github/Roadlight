@@ -15,7 +15,8 @@ func point(target):
 	p.yaw=atan2(-dir.x,-dir.z)-(w.car.rotation.y if p.inside else 0.)
 	p.pitch=asin(dir.y)
 	p.update_pose()
-	return Vector2(p.yaw,p.pitch)
+	w.look=Vector2(p.yaw,p.pitch)
+	return w.look
 
 func _ready():
 	SaveSystem.path="user://play_m2_%d.json"%OS.get_process_id()
@@ -59,16 +60,41 @@ func solo():
 	check(p.inside,"reboard rear")
 	p.axes=Vector2.ZERO
 	p.inside=false
+	var hud=w.ui.inspector
+	p.position=Vector3(-4.5,0,1.4)
+	var hidden=cargo.create(72,1,Vector3(-6.12,.2,1.4))
+	point(hidden.position)
+	await ticks(4)
+	check(hud.focus==null and !w.Gun.target(p),"guardrail occludes interaction")
+	cargo.remove(72)
 	p.position=Vector3(2.,0,-.51)
+	point(cargo.goods[1].position)
+	await ticks(4)
+	check(hud.focus==1 and hud.card.get("hp")==100 and hud.card.extra.size()==1,"hover shows coil and heat property")
+	var coil=cargo.TYPES[1]
+	coil.traits.append("测试属性")
+	await ticks(3)
+	check(hud.card.extra.has("测试属性"),"trait slot from resource")
+	coil.traits.clear()
+	var sample=cargo.goods[0].get_child(1).mesh
+	check(sample.get_surface_count()>=4 and sample.surface_get_material(0) is ShaderMaterial,"merged cargo finishes")
+	var bounds=hud.card.rect
+	var neighbor=hud.bar_rect(Vector2(bounds.position.x-55,bounds.end.y),[bounds])
+	check(neighbor!=null and !neighbor.intersects(bounds),"impact readout avoids card")
+	point(p.eye()+Vector3.UP*2.+Vector3.RIGHT)
+	await ticks(3)
+	check(hud.focus==null and hud.card.is_empty(),"looking away dismisses label")
 	point(cargo.goods[1].position)
 	w.act(p,"grab",0)
 	await ticks(22)
 	check(p.held==1,"gravity grab")
+	check(hud.focus==1 and !hud.card.is_empty(),"carried info follows the load")
 	w.act(p,"rotate",0)
 	var pt=grid.center(0,1,1)
 	pt.y=grid.FLOOR
 	point(car.to_global(pt))
 	await ticks(28)
+	check(hud.card.get("footprint")==Vector2i(2,1),"rotated dimensions on hover card")
 	check(grid.preview(p,cargo.goods)==0 and grid.selection.visible and grid.dots[0].visible,"placement preview")
 	var hp=cargo.goods[1].hp
 	w.act(p,"use",0)
@@ -77,6 +103,10 @@ func solo():
 	check(grid.loads[0].hp==hp and hp==100,"gentle lift preserves health %d"%hp)
 	check(!grid.put(1,0) and !grid.put(15,2) and grid.put(16,2),"overlap, boundary, 2x2")
 	grid.shock(5.)
+	check(hud.hits.size()==2 and hud.hits[-1].loss==11,"damage once per rack anchor")
+	var hit=hud.hits[-1]
+	hit.age=.41
+	check(hud.trail(hit)>89 and hud.trail(hit)<100,"animated delayed wear segment")
 	check(grid.loads[0].hp==hp-11 and grid.loads[16].hp==89,"one wear per anchor")
 	car.operate("lamp")
 	car.operate("rear")
@@ -86,11 +116,14 @@ func solo():
 	w.menu("load")
 	await ticks(12)
 	p=w.players[1]
+	check(hud.hits.is_empty(),"restore does not animate old damage")
 	check(car.headlights and !car.opened[1] and cargo.goods[2].hp==79,"save switches and loose hp")
 	check(grid.cells[1]==0 and grid.loads[0].turn==1 and grid.loads[0].hp==hp-11,"save load orientation and hp")
 	p.inside=false
 	p.position=Vector3(2.,0,-.51)
 	point(grid.installed[0].global_position)
+	await ticks(4)
+	check(hud.focus==-1 and hud.card.get("hp")==89,"inspect mounted load after restore")
 	w.act(p,"grab",0)
 	check(p.held>=0 and p.turn==1 and grid.cells[1]==-1,"take by lid and release both cells")
 	point(car.to_global(pt))
@@ -98,11 +131,15 @@ func solo():
 	check(grid.cells[0]==0 and grid.loads[0].hp==hp-11,"refasten without repair")
 	check(grid.compress(1) and grid.cells[0]==-1 and GameState.fuel>60,"compress from secondary tile")
 	if !grid.loads.has(16):return
+	p.position=Vector3(5.4,0,-1.4)
+	point(Vector3(7,.16,-.8))
 	var b=cargo.create(70,0,Vector3(7,4,0))
 	await ticks(84)
 	hp=b.hp
 	check(hp>0 and hp<100,"fall wear %d"%hp)
-	await ticks(60)
+	check(hud.hits.has(70) and hud.bars.size()==1,"impact bar even without aiming")
+	await ticks(105)
+	check(hud.hits.is_empty() and hud.bars.is_empty(),"impact bars expire")
 	check(hp==b.hp,"resting contact stable")
 	p.inside=false
 	p.position=Vector3(2.4,0,-2.28)
@@ -113,12 +150,14 @@ func solo():
 	await ticks(15)
 	point(Vector3(0,1.6,-2.28))
 	await ticks(35)
+	check(hud.hits.has(71) and hud.focus==71 and hud.card.get("hp")==b.hp,"held durability updates live")
 	check(p.held==71 and b.hp<100,"held impact %d"%b.hp)
 	b.hp=1
 	point(Vector3(4,1.6,-2.28))
 	await ticks(24)
 	point(Vector3(0,1.6,-2.28))
 	await ticks(32)
+	check(hud.hits.has(71) and hud.hits[71].hp==0,"lethal hit retains zero bar")
 	check(p.held==-1 and !cargo.goods.has(71),"held break clears gun")
 	car.position.y=3.
 	await ticks(100)
@@ -174,6 +213,7 @@ func pair(host):
 			if !w.car.opened[0]:break
 			await ticks(1)
 		check(!w.car.opened[0],"passenger operated door")
+		w.grid.shock(5.)
 		p.axes=Vector2.UP
 		for i in 320:
 			if w.players.size()<2 or !w.players.values()[1].inside:break
@@ -189,6 +229,7 @@ func pair(host):
 			if w.car.opening[0]<.05:break
 			await ticks(1)
 		check(w.car.opening[0]<.05,"door replicated")
+		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
 		for i in 210:
 			if !p.inside:break
 			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)

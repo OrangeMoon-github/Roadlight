@@ -11,14 +11,18 @@ func snap(title):
 	print("Captured ",title)
 
 func _ready():
-	SaveSystem.path="user://preview_save.json"
+	SaveSystem.path="user://preview_%d.json"%OS.get_process_id()
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
-	await snap("Title")
+	if "inspect" not in OS.get_cmdline_user_args():await snap("Title")
 	w.menu("solo")
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "inspect" in OS.get_cmdline_user_args():
+		await inspect(p)
+		get_tree().quit()
+		return
 	await snap("Seat")
 	p.seat()
 	w.look=Vector2(-.422,-.662)
@@ -58,3 +62,33 @@ func _ready():
 	w.look=Vector2(2.205,-.06)
 	await snap("Rig")
 	get_tree().quit()
+
+func aim_at(p,where):
+	var dir=(where-p.eye()).normalized()
+	w.look=Vector2(atan2(-dir.x,-dir.z),asin(dir.y))
+
+func inspect(p):
+	p.inside=false
+	p.position=Vector3(-3.02,0,1.4)
+	for i in 3:
+		var b=w.cargo.goods[i]
+		b.position=Vector3(-4.52,.01+w.cargo.TYPES[i].height*.5,1.4+(i-1)*.86)
+		b.rotation.y=.21-i*.3
+	for i in 8:await get_tree().physics_frame
+	aim_at(p,w.cargo.goods[1].position)
+	await snap("Inspect")
+	assert(w.ui.inspector.focus==1)
+	var motor=w.cargo.goods[2]
+	# Release a falling load next to the one the camera is looking at.
+	motor.position.y=1.27
+	motor.rotation=Vector3.ZERO
+	motor.sleeping=false
+	motor.linear_velocity=Vector3(0,-8,0)
+	for i in 40:
+		await get_tree().physics_frame
+		if motor.hp<100:break
+	print("Impact hp ",motor.hp)
+	await snap("Impact")
+	print("Impact bars ",w.ui.inspector.bars.size())
+	aim_at(p,motor.position)
+	await snap("Motor")

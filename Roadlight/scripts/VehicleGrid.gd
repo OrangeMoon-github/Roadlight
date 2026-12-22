@@ -15,6 +15,7 @@ var selection
 var phantom
 var valid_mat
 var invalid_mat
+signal damaged(id,kind,at,previous,current)
 signal broken(kind:int,where:Vector3)
 
 func _ready():
@@ -98,6 +99,9 @@ func pointed_load(p):
 		if hit!=null and eye.distance_squared_to(hit)<closest:
 			closest=eye.distance_squared_to(hit)
 			result=i
+	if result>=0:
+		var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*sqrt(closest),G.INTERACT_MASK)
+		if !get_world_3d().direct_space_state.intersect_ray(ray).is_empty():return -1
 	return result
 
 # Intersect the camera ray with the two storage floors in vehicle coordinates.
@@ -164,7 +168,9 @@ func shock(strength):
 	if strength<=2.:return
 	for i in loads.keys():
 		var d=loads[i]
+		var before=d.hp
 		d.hp=maxi(0,d.hp-ceili((strength-2.)*3.5))
+		damaged.emit(-1-i,d.kind,installed[i].global_position,before,d.hp)
 		if !d.hp:
 			broken.emit(d.kind,installed[i].global_position)
 			erase(i)

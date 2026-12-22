@@ -59,6 +59,8 @@ func _ready():
 	ui=Hud.new()
 	add_child(ui)
 	ui.chosen.connect(menu)
+	cargo.damaged.connect(report_damage)
+	grid.damaged.connect(report_damage)
 	EventBus.notice.connect(toast)
 	NetworkManager.lost.connect(finish)
 	NetworkManager.joined.connect(func(): client_ready.rpc_id(1))
@@ -282,6 +284,17 @@ func note(p,message):
 	else:
 		toast.rpc_id(p.peer,message)
 
+# Negative IDs represent rack anchors. Notify even when the lethal impact
+# destroys a load between two snapshots. Restoring a save never emits this.
+func report_damage(id,k,at,previous,current):
+	damage_popup(id,k,at,previous,current)
+	if NetworkManager.hosting and players.size()>1:
+		damage_popup.rpc(id,k,at,previous,current)
+
+@rpc("authority","call_remote","reliable")
+func damage_popup(id:int,k:int,at:Vector3,previous:int,current:int):
+	if active:ui.inspector.damage(id,k,at,previous,current)
+
 func break_load(k,where):
 	toast(Cargo.TYPES[k].title+" 已损坏")
 	EventBus.cargo_destroyed.emit(k,where)
@@ -481,7 +494,7 @@ func _process(dt):
 	if aiming>=0:slot=aiming
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
-	ui.update_game(p,car,grid,slot,players.size(),cargo)
+	ui.update_game(p,car,grid,slot,players.size(),cargo,camera,dt)
 
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:SaveSystem.save_station(grid,cargo)

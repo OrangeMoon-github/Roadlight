@@ -26,17 +26,28 @@ void fragment(){
    c*=mix(vec3(.38,.62,.72),vec3(1.19,1.1,.74),smoothstep(-.25,.72,norm.y+k*.21));
   }
  }
+ ROUGHNESS=.91;
  if(kind==3){
-  c=vec3(.026,.37,.48);
+  vec2 wave=vec2(sin(pos.x*1.25+pos.z*.4+TIME)+cos(pos.z*.7-TIME*.8),
+                  cos(pos.z*3.4+pos.x*.44-TIME*1.3)+sin(pos.x*2.5+TIME));
+  NORMAL=normalize((VIEW_MATRIX*vec4(wave.x*.045,1.,wave.y*.07,0.)).xyz);
+  float rim=pow(1.-clamp(dot(VIEW,NORMAL),0.,1.),3.);
+  c=mix(vec3(.014,.28,.32),vec3(.029,.16,.26),rim);
+  ROUGHNESS=.21;
+  SPECULAR=.4;
   vec2 a=pos.xz*vec2(.49,3.);
   float r=sin(a.y+sin(a.x+TIME)+TIME)*sin(a.x*.47+a.y*1.6+TIME*.7);
   c+=vec3(.53,.66,.64)*smoothstep(.9,.97,r);
  }
  ALBEDO=c;
- ROUGHNESS=1.;
+
 }
 void light(){
  float d=dot(NORMAL,LIGHT);
  float f=.13*smoothstep(-.4,.25,d)+.53*smoothstep(-.06,.12,d)+.34*max(d,0.);
+ if(kind==3){
+  float glint=pow(max(dot(NORMAL,normalize(LIGHT+VIEW)),0.),220.);
+  SPECULAR_LIGHT+=LIGHT_COLOR*glint*.85*ATTENUATION;
+ }
  DIFFUSE_LIGHT+=ALBEDO*LIGHT_COLOR*f*ATTENUATION/PI;
 }

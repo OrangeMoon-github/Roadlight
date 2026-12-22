@@ -1,5 +1,6 @@
 extends RigidBody3D
 # Physics contacts are evaluated by the host. A resting load should not wear.
+signal damaged(id,kind,at,previous,current)
 var hp:=100
 var cooldown:=0.
 var last_velocity=Vector3.ZERO
@@ -21,7 +22,9 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 		var impulse=state.get_contact_impulse(i).length()/mass
 		severity=maxf(severity,maxf(approach,impulse))
 	if cooldown<=0 and severity>2.85:
+		var before=hp
 		hp=maxi(0,hp-ceili((severity-2.85)*5.))
+		damaged.emit(get_meta("cid"),get_meta("kind"),state.transform.origin,before,hp)
 		cooldown=.32
 	prior_velocity=last_velocity
 	last_velocity=state.linear_velocity

@@ -37,6 +37,7 @@ func _ready():
 	await wait_ticks(8)
 	check(w.car.contacts==4 and absf(w.car.position.y)<.03,"four springs settled")
 	check(!p.driving() and w.car.target(p)=="seat","start facing seat")
+	check(!w.ui.inspector.control_tip.is_empty(),"floating seat label")
 	await tap(KEY_E)
 	check(p.driving(),"seat")
 	for c in w.car.controls:
@@ -44,6 +45,7 @@ func _ready():
 		await aim_at(w.car.to_global(c.p))
 		check(w.car.target(p)==c.key,c.key)
 		await tap(KEY_E)
+		if c.key=="lamp":check(w.ui.inspector.control_tip.get("lit",false),"switch badge updates")
 	await wait_ticks(28)
 	check(!w.car.opened[0] and !w.car.opened[1] and w.car.headlights and w.car.horn_serial==1,"dash states")
 	w.grid.put(0,2)

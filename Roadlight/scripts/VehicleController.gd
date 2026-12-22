@@ -36,9 +36,13 @@ func _ready():
 			var key = mat.resource_name if mat else ""
 			if key in PALETTE:
 				var m=G.paint(PALETTE[key])
+				if key in ["Porcelain","Belt","Rim","Trim","Rubber"]:
+					var mode={"Rim":"alloy","Rubber":"rubber","Trim":"alloy"}.get(key,"enamel")
+					m=G.finish(PALETTE[key],mode)
 				if key=="Glass":
 					m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-					m.albedo_color.a=.125
+					m.albedo_color.a=.09
+					m.roughness=.18
 					n.cast_shadow=0
 				if key=="Lamp":
 					m.emission_enabled=true
@@ -48,24 +52,34 @@ func _ready():
 					lenses.append(m)
 				n.material_override=m
 	dash=G.group(self,Vector3(0,0,0))
-	G.box(dash,Vector3(0,1.377,-2.89),Vector3(2.02,.165,.49),"29414a")
-	G.box(dash,Vector3(0,1.288,-2.84),Vector3(2.03,.09,.46),"d68949")
+	G.part(dash,Vector3(0,1.377,-2.89),Vector3(2.02,.165,.49),"29414a","hide",0.034)
+	G.part(dash,Vector3(0,1.288,-2.84),Vector3(2.03,.09,.46),"d68949","oak",0.02)
 	steer=G.group(dash,Vector3(-.42,1.53,-2.51))
 	steer.rotation.x=-.44
 	var ring=TorusMesh.new()
 	ring.inner_radius=.22
 	ring.outer_radius=.284
-	G.shape(steer,ring,Vector3.ZERO,Vector3.ONE,"263340").rotation.x=PI/2
-	G.box(steer,Vector3.ZERO,Vector3(.504,.07,.046),"263340")
-	G.box(steer,Vector3(0,-.112,0),Vector3(.066,.22,.046),"263340")
+	var rim=G.shape(steer,ring,Vector3.ZERO,Vector3.ONE,"263340")
+	rim.rotation.x=PI/2
+	rim.material_override=G.finish("25353c","hide")
+	for side in [-1,1]:
+		G.part(steer,Vector3(side*.177,.018,.023),Vector3(.109,.027,.012),"b4c2bf","steel",.005)
+		G.part(dash,Vector3(-.42+side*.253,1.525,-1.239),Vector3(.016,.676,.018),"cb874d","hide",.007).rotation.x=.09
+	for i in 4:
+		G.part(dash,Vector3(.66+i*.064,1.53,-2.676),Vector3(.031,.102,.041),"20333b","rubber",.011)
+	G.part(steer,Vector3.ZERO,Vector3(.504,.07,.046),"263340","rubber",0.018)
+	G.part(steer,Vector3(0,-.112,0),Vector3(.066,.22,.046),"263340","rubber",0.018)
 	G.cyl(steer,Vector3.ZERO,.098,.096,"d78b4c").rotation.x=PI/2
-	G.box(dash,Vector3(.22,1.511,-2.718),Vector3(.543,.22,.08),"152535")
+	G.cyl(steer,Vector3(0,0,.05),.075,.015,"213944",1.,40).rotation.x=PI/2
+	for i in 5:
+		G.part(steer,Vector3(0,.013*i-.026,.061),Vector3(.094-.005*(i-2)**2,.008,.006),"f5b651","alloy",.002)
+	G.part(dash,Vector3(.22,1.511,-2.718),Vector3(.543,.22,.08),"152535","alloy",0.023)
 	km=G.sign_text(dash,Vector3(.22,1.51,-2.671),"00  KM/H","78f6cf",.09)
-	G.box(dash,Vector3(0,.694,-.28),Vector3(1.94,.022,5.47),"a47256")
+	G.part(dash,Vector3(0,.694,-.28),Vector3(1.94,.022,5.47),"a47256","oak",0.004)
 	for i in range(7):
 		G.box(dash,Vector3((i-3)*.24,.708,-.28),Vector3(.009,.003,5.47),"64473e")
-	G.box(dash,Vector3(-.78,.89,-1.32),Vector3(.447,.42,.86),"255058")
-	G.box(dash,Vector3(-.78,1.127,-1.32),Vector3(.49,.075,.94),"fab155")
+	G.part(dash,Vector3(-.78,.89,-1.32),Vector3(.447,.42,.86),"255058","enamel",0.025)
+	G.part(dash,Vector3(-.78,1.127,-1.32),Vector3(.49,.075,.94),"fab155","enamel",0.02)
 	G.sign_text(dash,Vector3(-.546,.90,-1.32),"TRADE","fff4cc",.117,PI/2)
 	G.box(dash,Vector3(.01,2.83,0),Vector3(.21,.033,2.8),"fff5da")
 
@@ -119,12 +133,12 @@ func build_controls():
 	# Seat, arm rests and the ribbed fabric back are all in RV space.
 	var anchor=Vector3(-.42,1.03,-1.66)
 	G.cyl(dash,Vector3(-.42,.86,-1.66),.19,.33,"284351")
-	G.box(dash,anchor,Vector3(.64,.18,.68),"194959")
-	G.box(dash,anchor+Vector3(0,.105,0),Vector3(.59,.081,.6),"d88446")
-	G.box(dash,Vector3(-.42,1.47,-1.32),Vector3(.61,.89,.14),"204a55").rotation.x=.09
+	G.part(dash,anchor,Vector3(.64,.18,.68),"194959","alloy",0.032)
+	G.part(dash,anchor+Vector3(0,.105,0),Vector3(.59,.081,.6),"d88446","hide",0.045)
+	G.part(dash,Vector3(-.42,1.47,-1.32),Vector3(.61,.89,.14),"204a55","hide",0.06).rotation.x=.09
 	for i in 5:
-		G.box(dash,Vector3(-.42,1.22+i*.128,-1.411),Vector3(.54,.105,.062),"d98448")
-	G.box(dash,Vector3(-.42,1.995,-1.29),Vector3(.47,.24,.16),"d98448")
+		G.part(dash,Vector3(-.42,1.22+i*.128,-1.411),Vector3(.54,.105,.062),"d98448","hide",0.038)
+	G.part(dash,Vector3(-.42,1.995,-1.29),Vector3(.47,.24,.16),"d98448","hide",0.038)
 	G.sign_text(dash,Vector3(-.42,1.68,-1.215),"DRIVE","ffdb90",.105)
 	control("seat",Vector3(-.42,1.54,-1.46),.53)
 	control("seat",Vector3(-.42,1.06,-1.76),.38)
@@ -137,11 +151,11 @@ func build_controls():
 	panel_light.light_energy=.62
 	panel_light.omni_range=1.7
 	# Four physical pushbuttons, separated from the steering wheel.
-	G.box(dash,Vector3(.31,1.32,-2.56),Vector3(1.12,.32,.14),"15313c")
+	G.part(dash,Vector3(.31,1.32,-2.56),Vector3(1.12,.32,.14),"15313c","alloy",0.024)
 	var keys=["lamp","side","rear","horn"]
 	for i in 4:
 		var pos=Vector3(-.08+i*.26,1.34,-2.456)
-		var button=G.box(dash,pos,Vector3(.215,.14,.09),"218577")
+		var button=G.part(dash,pos,Vector3(.215,.14,.09),"218577","enamel",0.023)
 		control(keys[i],pos,.128,button)
 		G.sign_text(dash,pos+Vector3(0,.003,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.053)
 	# Levers on each side of the door frames, usable from both sides.
@@ -150,8 +164,8 @@ func build_controls():
 		for signum in [-1,1]:
 			var normal=Vector3.RIGHT if i==0 else Vector3.BACK
 			var pad=pos+normal*.104*signum
-			G.box(dash,pad,Vector3(.075,.41,.17) if i==0 else Vector3(.17,.41,.075),"203949")
-			var grip=G.box(dash,pad+normal*.063*signum,Vector3(.09,.24,.09),"ffb74d")
+			G.part(dash,pad,Vector3(.075,.41,.17) if i==0 else Vector3(.17,.41,.075),"203949","rubber",0.022)
+			var grip=G.part(dash,pad+normal*.063*signum,Vector3(.09,.24,.09),"ffb74d","enamel",0.025)
 			control(["side","rear"][i],grip.position,.223,grip)
 	for s in [-1,1]:
 		var spot=SpotLight3D.new()
@@ -164,14 +178,17 @@ func build_controls():
 		spot.spot_angle=26.
 		spot.spot_attenuation=.62
 		beams.append(spot)
-	G.box(dash,Vector3(1.29,.375,-.51),Vector3(.43,.08,.95),"324951")
-	G.box(dash,Vector3(0,.37,3.52),Vector3(1.49,.08,.39),"324951")
+	G.part(dash,Vector3(1.29,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
+	G.part(dash,Vector3(0,.37,3.52),Vector3(1.49,.08,.39),"324951","steel",0.016)
 
 func target(p):
+	return aimed_control(p).get("key","")
+
+func aimed_control(p):
 	var eye=to_local(p.eye())
 	var ray=global_basis.inverse()*p.aim()
 	var best=1e8
-	var key=""
+	var choice={}
 	for c in controls:
 		if c.key=="seat" and (p.driving() or !p.inside):continue
 		if c.key=="leave" and !p.driving():continue
@@ -184,9 +201,9 @@ func target(p):
 		if depth<.03 or depth>2.32:continue
 		var error=(d-ray*depth).length()/c.r
 		if error<1. and error<best:
-			key=c.key
+			choice=c
 			best=error
-	return key
+	return choice
 
 func operate(key):
 	match key:
@@ -217,7 +234,7 @@ func refresh_controls():
 		if !c.node:continue
 		var on=headlights if c.key=="lamp" else horn_time>0 if c.key=="horn" else opened[0 if c.key=="side" else 1]
 		if c.p.z< -2.:
-			c.node.material_override=G.paint("e87532" if on else "296674")
+			c.node.material_override=G.finish("ed8433" if on else "286b7a","enamel")
 			c.node.position.z=c.p.z-(.021 if on else 0.)
 		else:
 			c.node.rotation.z=.43 if on else -.43

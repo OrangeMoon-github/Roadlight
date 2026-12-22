@@ -36,12 +36,21 @@ func _ready():
 	for z in [GameState.START_Z+3,GameState.END_Z-3]:
 		for x in range(-5,6):
 			G.box(self,Vector3(x,.45,z),Vector3(1.,.9,.42),"ef8c44" if x%2 else "fff3c8")
+	# Rail meshes block the inspection and grab rays, without changing suspension.
+	var rails=StaticBody3D.new()
+	rails.collision_layer=G.RAIL_LAYER
+	add_child(rails)
 	for side in [-1,1]:
 		for d in range(-12,556,3):
 			if side>0 and (GameState.yard_distance(-d)<16 or d<12):continue
 			var h=GameState.elevation(-d)
-			G.box(self,Vector3(side*5.77,h+.47,-d),Vector3(.15,.14,3.02),"d6d3bd").rotation.x=atan((GameState.elevation(-d-1.5)-GameState.elevation(-d+1.5))/3.)
+			var rail=G.box(self,Vector3(side*5.77,h+.47,-d),Vector3(.15,.14,3.02),"d6d3bd")
+			rail.rotation.x=atan((GameState.elevation(-d-1.5)-GameState.elevation(-d+1.5))/3.)
+			rail.material_override=G.finish("c3c7ba","alloy")
+			G.collider(rails,rail.position,rail.scale).rotation.x=rail.rotation.x
 			G.box(self,Vector3(side*5.77,h+.22,-d),Vector3(.1,.5,.08),"526575")
+			if d%9==0:
+				G.box(self,rail.position-Vector3.RIGHT*.08*side,Vector3(.025,.085,.2),"ffac43").rotation.x=rail.rotation.x
 
 func build_road():
 	var st=SurfaceTool.new()
@@ -65,10 +74,9 @@ func build_road():
 	st.generate_normals()
 	var node=MeshInstance3D.new()
 	node.mesh=st.commit()
-	var mat=StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo=true
-	mat.vertex_color_is_srgb=true
-	mat.roughness=.85
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://shaders/road.gdshader")
+	mat.set_shader_parameter("grain",G.grain())
 	node.material_override=mat
 	add_child(node)
 	var ground=StaticBody3D.new()

@@ -6,3 +6,5 @@ extends Resource
 @export var heat: float
 @export var footprint=Vector2i.ONE
 @export var height=.36
+@export var category:String
+@export var traits:PackedStringArray=[]

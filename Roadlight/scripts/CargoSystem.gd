@@ -5,6 +5,8 @@ const LoadBody=preload("res://scripts/LoadBody.gd")
 const TILE=.295
 var goods={}
 var stations=0
+signal damaged(id,kind,at,previous,current)
+var muted_markers={}
 signal destroyed(id:int,kind:int,where:Vector3)
 static func dimensions(k):
 	var d=TYPES[k]
@@ -13,22 +15,9 @@ static func dimensions(k):
 var start_points = {}
 var labels = {}
 
+const Models=preload("res://scripts/CargoMesh.gd")
 static func model(parent,k):
-	var c=TYPES[k].color.to_html(false)
-	var n=G.group(parent)
-	n.scale=dimensions(k)/Vector3(.48,.512,.48)
-	G.box(n,Vector3.ZERO,Vector3(.43,.41,.43),"33414b")
-	for y in [-.191,.191]:
-		G.box(n,Vector3(0,y,0),Vector3(.48,.09,.48),c)
-	for i in 4:
-		var face=G.group(n)
-		face.rotation.y=i*PI/2
-		G.box(face,Vector3(.19,0,.214),Vector3(.06,.31,.048),"819099")
-		for j in k+1:
-			G.box(face,Vector3((j-k*.5)*.067,0,.219),Vector3(.038,.134,.02),c).rotation.z=-.29
-	G.cyl(n,Vector3(0,.234,0),.143,.028,"364151")
-	G.cyl(n,Vector3(0,.25,0),.084,.015,c)
-	return n
+	return Models.instance(parent,k,dimensions(k),TYPES[k].color)
 
 func populate(station):
 	if stations & (1<<station):return
@@ -61,11 +50,13 @@ func create(id,k,p):
 	rb.set_meta("kind",k)
 	rb.set_meta("holder",0)
 	rb.set_meta("cid",id)
+	rb.damaged.connect(damaged.emit)
 	G.collider(rb,Vector3.ZERO,dimensions(k))
 	model(rb,k)
-	var l=G.sign_text(self,p+Vector3.UP*.62,"◆",TYPES[k].color.to_html(false),.18)
+	var l=G.sign_text(self,p+Vector3.UP*.62,"◆",TYPES[k].color.to_html(false),.095)
 	l.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	l.outline_size=5
+	l.visibility_range_end=24
 	labels[id]=l
 	goods[id]=rb
 	start_points[id]=p
@@ -75,7 +66,7 @@ func _process(_dt):
 	for i in goods:
 		var b=goods[i]
 		labels[i].position=b.position+Vector3.UP*.58
-		labels[i].visible=b.get_meta("holder")==0
+		labels[i].visible=b.get_meta("holder")==0 and !muted_markers.has(i)
 
 func remove(id):
 	if goods.has(id):
@@ -88,6 +79,7 @@ func remove(id):
 
 func clear_all():
 	stations=0
+	muted_markers.clear()
 	for i in goods.keys():
 		remove(i)
 

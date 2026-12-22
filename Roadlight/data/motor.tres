@@ -3,6 +3,7 @@
 [resource]
 script = ExtResource("1")
 title = "旧马达"
+category = "机械部件"
 color = Color(1,0.79,0.28,1)
 value = 35
 liters = 7

@@ -1,4 +1,4 @@
-# 余晖公路 · M2 湖岸公路
+# 余晖公路 · M2.1 湖岸公路
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -23,14 +23,23 @@
 | data/*.tres | 货名、颜色、价格、压油量、温升、占格和高度，可在检查器修改 |
 | scripts/Desert.gd、Geo.gd | 公路、风机、站点、积沙与程序化几何 |
 | scripts/Meadow.gd、shaders/ | 湖面、远山、树木、草地、云层、日照和雾 |
+| scripts/Inspection.gd | 将货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
+| scripts/CargoMesh.gd | 三种货物的几何细节，按材质合并表面并复用网格 |
 | scripts/Hud.gd、Sound.gd | 中文界面、情境提示、合成引擎声与提示音 |
 
 房主计算物理、抓取归属、货舱占用与结算。客机上行发送移动输入、视角和交互请求，交互使用可靠 RPC。房主通过 MultiplayerSynchronizer 以约 20 Hz 下发状态，客户端在本地更新视角。散落或手持货物每件 17 字节，固定货物每件 3 字节，整帧使用 DEFLATE 压缩，增加物资或人数时需重新测量整个同步包，避免超过 Godot 默认的 1350 字节限制。当前未做高延迟下的运动预测与回滚。
+
+## 货物信息和受损反馈
+
+在 data/*.tres 里设置 category，可选的 traits 字符串数组每项显示一行。温升直接读取 heat，旋转后的尺寸取自货舱占格逻辑。traits 只负责展示，不改变数值。新增中文词条时须在 Roadlight.otf 中包含对应字形。
+
+房主在 LoadBody 的碰撞扣减和 VehicleGrid.shock 的每个货物锚点发出受损事件。Main 使用可靠 RPC 通知搭档，包含变更前后的耐久和撞击位置。散货用原 ID，固定货物用负数 −1 − 锚点索引。信息卡跟随目标，未瞄准时小条持续 1.6 秒。货物破碎后，短条保留在最后的世界位置。双方需使用同一游戏版本。存档格式仍为 M2 的版本 3。
 
 ## 湖岸画面
 
 路面、地面碰撞和路旁植被共用 GameState.elevation。每 180 米包含 4.2 米长坡、1.55 米短坡和一组起伏路。路左是湖面，路右是缓坡和装货区。积沙与物资数量由路线设置控制。日照根据车辆位置由早晨过渡到夜晚，倒车时倒推，停车后风和云继续移动。车头两束暖色聚光灯由仪表台 LIGHT 控制，仪表台另有常亮小灯。
 
+- Geo.gd 缓存带倒角的零件和可平铺高度纹理。finish.gdshader 使用物体局部坐标投射纹理，由 FINISHES 配置金属度、粗糙度、微表面凹凸和清漆。road.gdshader 按世界坐标生成路面颗粒、磨损标线与轮迹。
 - 修改草量可调整 Meadow.gd 中 dressing 的每段采样数。MultiMesh 以 10 米分段，62 米外的草丛不再绘制。
 - shaders/meadow.gdshader 控制分段漫反射、草叶摆动、树冠色带和水面闪光。shaders/sky.gdshader 负责天空渐变、太阳光晕和程序化云。
 - 调整阴影范围、环境光和雾密度时请同时检查驾驶舱、回收棚和车内货舱。tests/Preview.tscn 可生成固定机位截图。
@@ -62,7 +71,14 @@ godot --headless res://tests/Playtest.tscn -- host
 godot --headless res://tests/Playtest.tscn -- client
 ```
 
-tests/Preview.tscn 使用固定视角布置展示场景，运行时在 user:// 输出七张截图。发布预设已排除 tests 目录。重新导出需要安装同版导出模板。字体来自 Noto Sans CJK SC 的字形子集，新增文案时可替换成完整字体，授权见 assets/OFL.txt。
+以下命令分别在 user:// 输出七张车内外截图和三张物品交互截图。第二组会让马达实际落地，并在耐久条消失前拍摄。
+
+```sh
+godot --fixed-fps 12 res://tests/Preview.tscn
+godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
+```
+
+发布预设已排除 tests 目录。重新导出需要安装同版导出模板。字体来自 Noto Sans CJK SC 的字形子集，新增文案时可替换成完整字体，授权见 assets/OFL.txt。
 
 ## 在 Mac 上导出
 

@@ -67,11 +67,12 @@ func sheet():
 		var z=r(-.38,.38)
 		var s=Vector3(r(.028,.079),0,r(-.075,.075))
 		var p=Vector3(x,0,z)
-		st.set_uv(Vector2.ZERO)
-		st.add_vertex(p-s)
-		st.add_vertex(p+s)
-		st.set_uv(Vector2.ONE)
-		st.add_vertex(p+Vector3(.27,r(.55,1.24),.09))
+		var tip=p+Vector3(.27,r(.55,1.24),.09)
+		var mid=p.lerp(tip,.55)-Vector3(.09,0,.035)
+		var points=[p-s,p+s,mid-s*.61,mid+s*.61,tip]
+		for index in [0,1,2,2,1,3,2,3,4]:
+			st.set_uv(Vector2(index%2,[0.,0.,.55,.55,1.][index]))
+			st.add_vertex(points[index])
 	st.generate_normals()
 	var mesh=st.commit()
 	mesh.surface_set_material(0,mats[1])
@@ -232,10 +233,11 @@ func _ready():
 	env.background_mode=Environment.BG_SKY
 	env.sky=Sky.new()
 	env.sky.sky_material=sky
-	env.sky.radiance_size=Sky.RADIANCE_SIZE_32
+	env.sky.radiance_size=Sky.RADIANCE_SIZE_64
+	env.sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_sky_contribution=0
-	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
+	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
 	env.fog_enabled=true
 	env.fog_density=.0047
 	env.fog_sky_affect=.04

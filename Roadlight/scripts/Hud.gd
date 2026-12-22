@@ -4,7 +4,7 @@ const Ink="102833"
 const Cream="fff1ce"
 const Honey="ffbc52"
 const Mint="86ebce"
-const Gun=preload("res://scripts/GravityGun.gd")
+var inspector=preload("res://scripts/Inspection.gd").new()
 const Cargo=preload("res://scripts/CargoSystem.gd")
 const Bold=preload("res://assets/Roadlight.otf")
 var front
@@ -131,8 +131,10 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 2     /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 2.1   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
+	game.add_child(inspector)
+	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var left=panel(game,26,23,296,91,"102833eb")
 	mode=label(left,"",17,8,265,32,18,Honey)
 	title=label(left,"",17,40,260,35,21)
@@ -172,6 +174,7 @@ func _ready():
 	button(dialog,"退出游戏",47,257,308,"quit")
 
 func title_mode():
+	inspector.clear()
 	game.hide()
 	pause_layer.hide()
 	front.show()
@@ -195,7 +198,7 @@ func waiting():
 	saved_button.hide()
 	host_continue.hide()
 
-func update_game(p,car,grid,slot,count,cargo):
+func update_game(p,car,grid,slot,count,cargo,camera,dt):
 	var seats="单人" if !NetworkManager.online else ("房主" if multiplayer.is_server() else "搭档")+"  %d/2"%count
 	var station=GameState.nearest(car.position.z)
 	var zone=GameState.yard_distance(car.position.z)<14.
@@ -224,24 +227,28 @@ func update_game(p,car,grid,slot,count,cargo):
 			box.border_color=Color("fff5de")
 		help.text="耐久    /    %s     ·     共 $%d"%[grid.code(slot),grid.total()]
 	detail.text=""
-	var key=car.target(p)
+	var control=car.aimed_control(p)
+	var key=control.get("key","")
+	inspector.update_view(camera,p,cargo,grid,control,dt)
+	message.position.y=17. if !inspector.card.is_empty() or !inspector.bars.is_empty() else 97.
 	if p.held in cargo.goods:
 		var b=cargo.goods[p.held]
 		var k=b.get_meta("kind")
 		var dims=grid.size_of(k,p.turn)
 		var i=grid.aim(p,k,p.turn)
-		detail.text="%s    %d×%d    %d°     /     耐久 %d%%"%[Cargo.TYPES[k].title,dims.x,dims.y,p.turn*90,b.hp]
+		detail.text="占用 %d×%d 格    /    %d°"%[dims.x,dims.y,p.turn*90]
+		if inspector.card.is_empty():detail.text+="    /    %s   耐久 %d%%"%[Cargo.TYPES[k].title,b.hp]
 		if i>=0:detail.text+="    ·    "+("可固定 "+grid.code(i) if grid.fits(i,k,p.turn) else "位置冲突")
 		bottom.text="瞄准点阵   E 固定    滚轮 旋转    右键 投掷    Q 放下"
 		return
 	if key!="":
-		var verb="使用"
+		var verb="操作"
 		if key=="seat":verb="入座"
-		if key=="leave":verb=""
-		if key=="lamp":verb="关" if car.headlights else "开"
+		if key=="leave":verb="离座"
+		if key=="lamp":verb="关闭" if car.headlights else "打开"
 		if key=="horn":verb="鸣响"
 		if key in ["side","rear"]:verb="关闭" if car.opened[0 if key=="side" else 1] else "打开"
-		detail.text="E  /  左键      "+verb+"   "+car.LABELS[key]
+		detail.text="E  /  左键      "+verb
 	if p.driving():
 		bottom.text="W 加速    S 刹车或倒车    A D 转向    看向前方按 E 离座"
 		if key=="":
@@ -254,13 +261,8 @@ func update_game(p,car,grid,slot,count,cargo):
 		if key=="":detail.text="瞄准按钮或门框拉杆按 E   ·   空格 跳跃"
 	else:
 		bottom.text="左键 抓货    Shift 奔跑    空格 跳跃    E 操作拉杆"
-		var target=Gun.target(p)
-		if target and key=="":
-			detail.text="%s     /    耐久 %d%%"%[Cargo.TYPES[target.get_meta("kind")].title,target.hp]
-		elif key=="":
-			detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
-	if key=="":
-		var anchor=grid.pointed_load(p)
-		if anchor>=0:
-			var load_info=grid.loads[anchor]
-			detail.text="左键 取下    "+Cargo.TYPES[load_info.kind].title+"    耐久 %d%%"%load_info.hp
+		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
+	if inspector.focus!=null:
+		if inspector.focus<0:detail.text="左键 取下    ·    "+grid.code(-1-inspector.focus)
+		elif cargo.goods[inspector.focus].get_meta("holder"):detail.text="搭档正在搬运"
+		else:detail.text=""
