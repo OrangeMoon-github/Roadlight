@@ -1,0 +1,9 @@
+.DS_Store
+**/.godot/
+*.blend[0-9]*
+/Build/
+*.pck
+*.app/
+*.zip
+*.bundle
+export_credentials.cfg

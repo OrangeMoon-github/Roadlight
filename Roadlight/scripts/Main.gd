@@ -65,8 +65,8 @@ func _ready():
 func show_title():
 	ui.title_mode()
 	camera.fov=41
-	camera.position=Vector3(7.3,2.2,-8.64)
-	camera.look_at(Vector3(1.76,1.66,1.42))
+	camera.position=Vector3(7.3,1.87,-8.64)
+	camera.look_at(Vector3(1.76,2.03,1.42))
 	gun.hide()
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
@@ -454,6 +454,8 @@ func _physics_process(dt):
 		make_frame()
 
 func _process(dt):
+	desert.meadow.journey_active=active
+	desert.meadow.vehicle_z=car.position.z
 	audio.motor(car.speed if active else 0)
 	if !active or multiplayer.get_unique_id() not in players:
 		return

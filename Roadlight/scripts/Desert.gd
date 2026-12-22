@@ -2,87 +2,35 @@ extends Node3D
 const G = preload("res://scripts/Geo.gd")
 const END = -GameState.DISTANCE
 var rotors = []
-var rng := RandomNumberGenerator.new()
+var meadow=preload("res://scripts/Meadow.gd").new()
 var yard
 var post
 var sand
 var last_road=[]
 
 func _ready():
-	rng.seed = 43202
-	var world = WorldEnvironment.new()
-	var env = Environment.new()
-	world.environment = env
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
-	var sky = ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("2682a0")
-	sky.sky_horizon_color = Color("ffe0ac")
-	sky.sky_curve = .103
-	sky.ground_horizon_color = sky.sky_horizon_color
-	sky.ground_bottom_color = Color("d07f55")
-	sky.sun_angle_max = 12.0
-	env.sky.sky_material = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("d5e2ff")
-	env.ambient_light_energy = .42
-	env.fog_enabled = true
-	env.fog_light_color = Color("ffc796")
-	env.fog_density = .0027
-	env.fog_sky_affect = .08
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = .96
-	add_child(world)
-	var sun := DirectionalLight3D.new()
-	add_child(sun)
-	sun.rotation_degrees = Vector3(-31,124,0)
-	sun.light_color = Color("ffdfae")
-	sun.light_energy = 1.45
-	sun.light_angular_distance = 0.0
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 92
-	G.box(self,Vector3(0,-.28,-90),Vector3(900,.48,1100),"df9966")
+	add_child(meadow)
 	G.wall(self,Vector3(0,-.1,-90),Vector3(500,.2,900))
-	G.box(self,Vector3(0,-.075,-90),Vector3(11,.14,810),"565563")
+	G.box(self,Vector3(0,-.075,-90),Vector3(11,.14,810),"656b71")
 	for s in [-1,1]:
 		G.box(self,Vector3(s*4.93,.001,-90),Vector3(.15,.01,810),"f4e3bd")
 		G.box(self,Vector3(s*.13,.001,-90),Vector3(.085,.01,810),"f4af4d")
-		G.box(self,Vector3(s*6,-.048,-90),Vector3(1.05,.06,810),"ad755c")
+		G.box(self,Vector3(s*6,-.048,-90),Vector3(1.05,.06,810),"c6ae77")
 		for i in range(-5,22):
 			var z = i*-12.0
 			if s<0 or absf(z-END)>22:
 				G.box(self,Vector3(5.95*s,.43,z),Vector3(.14,.9,.17),"f6e2bc")
 				G.box(self,Vector3(5.95*s,.71,z),Vector3(.15,.18,.18),"ac4332")
 			if s<0 and i%2 == 0:
-				pole(Vector3(-8.5,0,z))
-		for i in range(94):
-			var p = Vector3(s*rng.randf_range(7.6,59),0,rng.randf_range(-278,80))
-			if s>0 and (absf(p.z-END)<24 or absf(p.z)<9):
-				continue
-			if i%4==0:
-				cactus(p,rng.randf_range(.56,1.5))
-			else:
-				bush(p)
-		for i in range(42):
-			var p = Vector3(s*rng.randf_range(65,178),0,rng.randf_range(-342,152))
-			mesa(p,rng.randf_range(6,27),rng.randf_range(8,32))
+				pole(Vector3(-8.5,0,z-6))
 		for i in range(3):
-			turbine(Vector3(s*(31+12*i),0,26-109*i))
-	for z in [-330,115]:
-		for i in range(-4,5):
-			mesa(Vector3(i*29,0,z+rng.randf_range(-18,18)),rng.randf_range(12,29),rng.randf_range(18,44))
-	for i in range(19):
-		var p=Vector3(rng.randf_range(-112,112),rng.randf_range(32,66),rng.randf_range(-330,138))
-		for j in range(3):
-			G.oval(self,p+Vector3(j*9,j%2*1.6,0),Vector3(25,4+j%2*3,9),"fff1d2").cast_shadow = 0
+			turbine(Vector3(s*(31+12*i),-4,64 if i==0 else 26-109*i))
 	for i in [45,105,153]:
 		var p=Vector3(6.7,0,-i)
 		G.box(self,p+Vector3(0,1.4,0),Vector3(.14,2.8,.16),"683f37")
 		G.box(self,p+Vector3(0,2.35,0),Vector3(2.8,1.35,.11),"fff9d6")
 		G.box(self,p+Vector3(0,2.35,.057),Vector3(2.7,1.25,.02),"146367")
 		G.sign_text(self,p+Vector3(0,2.35,.073),"DEPOT\n%d m  ↗" % (180-i),"fff5d9",.39)
-	for x in [-13,13]:
-		cactus(Vector3(x,0,6),1.25)
 	build_yard()
 
 func pole(p):
@@ -94,35 +42,9 @@ func pole(p):
 			var wire=G.box(self,p+Vector3(x,7.93-[.33,.78,.78,.33][i],i*6+3),Vector3(.042,.042,6.055),"403641")
 			wire.rotation.x=[.11,.04,-.04,-.11][i]
 
-func mesa(p,r,h):
-	var col = ["b44c3d","bb5845","c76549"][rng.randi_range(0,2)]
-	G.cyl(self,p+Vector3(0,h*.23,0),r*1.5,h*.48,col,.65,10).cast_shadow=0
-	G.cyl(self,p+Vector3(0,h*.68,0),r,h*.5,col,.85,10).cast_shadow=0
-	G.cyl(self,p+Vector3(0,h*.937,0),r*.871,h*.074,"eb945d",.963,10).cast_shadow=0
-	G.cyl(self,p+Vector3(0,h*.985,0),r*.852,h*.038,"9b4638",.97,10).cast_shadow=0
-
-func bush(p):
-	for j in range(3):
-		var r=rng.randf_range(.22,.88)
-		G.oval(self,p+Vector3(j*.48,.07,j*.27),Vector3(1.82*r,r,1.5*r),["b9553b","cd7451","8b863e"][j])
-
-func cactus(p,h):
-	var n=G.group(self,p)
-	n.scale=Vector3.ONE*h
-	n.rotation.y=rng.randf_range(-1,1)
-	for s in [-1,0,1]:
-		var y = [0,1.04,.69][s]
-		var a=2.89 if !s else .99
-		G.cyl(n,Vector3(s*.61,y+a*.5,0),.2,a,"3c8572")
-		G.oval(n,Vector3(s*.61,y+a,0),Vector3.ONE*.4,"3c8572")
-		if s:
-			G.cyl(n,Vector3(s*.29,y,0),.19,.66,"3c8572").rotation.z=PI/2
-			G.oval(n,Vector3(s*.61,y,0),Vector3.ONE*.4,"3c8572")
-	bush(p)
-
 func turbine(p):
-	G.cyl(self,p+Vector3(0,11,0),.6,22,"fcdbac",.48)
-	var n=G.group(self,p+Vector3(0,22,.7))
+	G.cyl(self,p+Vector3(0,13,0),.6,26,"fcdbac",.48)
+	var n=G.group(self,p+Vector3(0,26,.7))
 	rotors.append(n)
 	n.rotation.z=p.x
 	G.oval(n,Vector3.ZERO,Vector3.ONE*1.68,"ee8850")
@@ -169,8 +91,6 @@ func build_yard():
 			G.wall(yard,p,Vector3(1.17,1.02,1.17))
 			for k in [-.34,.34]:
 				G.box(yard,p+Vector3(k,0,0),Vector3(.1,1.07,1.23),"64433a")
-	for z in [-9,9]:
-		cactus(Vector3(22,0,END+z),1.32)
 
 func set_road():
 	var key=[GameState.seed_id,GameState.leg,GameState.scenic,GameState.parked]
