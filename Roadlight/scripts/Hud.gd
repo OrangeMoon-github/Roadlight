@@ -131,7 +131,7 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 1     /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 2     /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
 	var left=panel(game,26,23,296,91,"102833eb")
 	mode=label(left,"",17,8,265,32,18,Honey)
@@ -154,10 +154,10 @@ func _ready():
 	notes=label(speed,"",16,61,186,36,15)
 	manifest=panel(game,-286,-220,260,192,"102833ea",1,1)
 	stop=label(manifest,"",14,7,230,35,16,Mint)
-	for j in 8:
-		var a=panel(manifest,14+(j%4)*59,47+floori(j/4.0)*51,53,44,"294853")
-		var l=label(a,"",0,0,53,44,15,Cream,1)
-		cargo_slots.append(l)
+	for j in 32:
+		var bay=j/16
+		var a=panel(manifest,13+(j%16)/2*29,45+bay*55+(j%2)*24,26,21,"294853")
+		cargo_slots.append(label(a,"",0,0,26,21,11,Cream,1))
 	help=label(manifest,"",14,149,240,32,15)
 	pause_layer=layer()
 	var veil=ColorRect.new()
@@ -166,7 +166,7 @@ func _ready():
 	veil.color=Color("07111cb7")
 	var dialog=panel(pause_layer,-201,-172,402,344,Ink,.5,.5,12)
 	label(dialog,"余晖公路",0,17,402,65,33,Honey,1)
-	label(dialog,"联机时世界继续运行，到站自动存档",0,85,402,33,16,Cream,1)
+	label(dialog,"联机时世界继续运行，旅途自动存档",0,85,402,33,16,Cream,1)
 	button(dialog,"返回公路",47,135,308,"resume",true)
 	button(dialog,"回到主菜单",47,196,308,"back")
 	button(dialog,"退出游戏",47,257,308,"quit")
@@ -196,57 +196,71 @@ func waiting():
 	host_continue.hide()
 
 func update_game(p,car,grid,slot,count,cargo):
-	var parked=GameState.parked
-	var seats="单人" if !NetworkManager.online else ("房主" if NetworkManager.hosting else "搭档")+"  %d/2"%count
-	mode.text="%s   /   %s"%[seats,"回收站" if parked else ("富矿线" if GameState.scenic else "常规线")]
-	title.text="第 %02d 站    ·    已停稳"%GameState.leg if parked else "前往 %02d 站    %03d m"%[GameState.leg+1,ceili(GameState.DISTANCE+car.position.z)]
+	var seats="单人" if !NetworkManager.online else ("房主" if multiplayer.is_server() else "搭档")+"  %d/2"%count
+	var station=GameState.nearest(car.position.z)
+	var zone=GameState.yard_distance(car.position.z)<14.
+	var shop=GameState.parked and zone
+	mode.text="%s   /   %s"%[seats,"回收站" if zone else ("富矿线" if GameState.scenic else "湖岸公路")]
+	var next=clampi(ceili(-car.position.z/GameState.DISTANCE),1,GameState.STOPS)
+	title.text="第 %02d 站    ·    %s"%[station,"停稳" if shop else "减速停车"] if zone else "距 %02d 站   %03d m"%[next,roundi(absf(next*GameState.DISTANCE+car.position.z))]
 	stats.text="燃油  %02d L     /     $ %03d     /     引擎  Lv.%d"%[roundi(GameState.fuel),GameState.credits,GameState.motor]
-	dot.visible=!p.driving()
-	speed.visible=!parked
-	meter.text="%02d  km/h"%roundi(car.speed*3.6)
-	notes.text="本段油耗   %d L"%GameState.fare() if GameState.fuel>0 else "应急限速   14 km/h"
-	manifest.visible=parked
-	if parked:
+	dot.show()
+	speed.visible=p.driving()
+	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
+	notes.text=("倒车" if car.speed<-.1 else "前进")+"   /   "+("灯亮" if car.headlights else "灯灭")+"   /   "+("门开" if true in car.opened else "门关")
+	manifest.visible=p.held>=0 or (p.inside and !p.driving())
+	if manifest.visible:
 		stop.text="A  %.1f °C       B  %.1f °C"%grid.temperature
-		for i in 8:
+		for i in 32:
 			var el=cargo_slots[i]
-			var k=grid.cells[i]
-			el.text=grid.code(i) if k<0 else ["合金","热芯","马达"][k]
-			var color=Color(Cream) if k<0 else Cargo.TYPES[k].color
-			el.add_theme_color_override("font_color",Color(Ink) if slot==i else color)
-			el.get_parent().get_theme_stylebox("panel").bg_color=Color(Honey if slot==i else "294853")
-		help.text="共 $%d   ·   滚轮选格  %s"%[grid.total(),grid.code(slot)]
+			var id=grid.cells[i]
+			var d=grid.loads.get(id)
+			el.text=str(d.hp) if id==i else ""
+			var color=Cargo.TYPES[d.kind].color.to_html(false) if d else "294853"
+			el.add_theme_color_override("font_color",Color(Ink))
+			var box=el.get_parent().get_theme_stylebox("panel")
+			box.bg_color=Color(color)
+			box.set_border_width_all(2 if i==slot else 0)
+			box.border_color=Color("fff5de")
+		help.text="耐久    /    %s     ·     共 $%d"%[grid.code(slot),grid.total()]
 	detail.text=""
+	var key=car.target(p)
+	if p.held in cargo.goods:
+		var b=cargo.goods[p.held]
+		var k=b.get_meta("kind")
+		var dims=grid.size_of(k,p.turn)
+		var i=grid.aim(p,k,p.turn)
+		detail.text="%s    %d×%d    %d°     /     耐久 %d%%"%[Cargo.TYPES[k].title,dims.x,dims.y,p.turn*90,b.hp]
+		if i>=0:detail.text+="    ·    "+("可固定 "+grid.code(i) if grid.fits(i,k,p.turn) else "位置冲突")
+		bottom.text="瞄准点阵   E 固定    滚轮 旋转    右键 投掷    Q 放下"
+		return
+	if key!="":
+		var verb="使用"
+		if key=="seat":verb="入座"
+		if key=="leave":verb=""
+		if key=="lamp":verb="关" if car.headlights else "开"
+		if key=="horn":verb="鸣响"
+		if key in ["side","rear"]:verb="关闭" if car.opened[0 if key=="side" else 1] else "打开"
+		detail.text="E  /  左键      "+verb+"   "+car.LABELS[key]
 	if p.driving():
-		if parked:
-			bottom.text="E  离开驾驶位       M  换路线       空格  发车"
-			detail.text="下一段  %s   ·   预计消耗 %d L"%["富矿线" if GameState.scenic else "常规线",GameState.fare()]
-		else:
-			bottom.text="W  加速        A / D  转向        S  刹车        Esc  菜单"
-			detail.text="M  切换路线    ·    按住 W 出发" if car.position.z>-.05 else "抵达站点时自动停车"
-			for patch in GameState.sand_patches():
-				if car.position.z-patch.y>0 and car.position.z-patch.y<38:
-					detail.text="前方积沙   ·   "+("按 A 向左绕行" if patch.x>0 else "按 D 向右绕行")
-			if car.in_sand:
-				detail.text="压到积沙，车速降低"
+		bottom.text="W 加速    S 刹车或倒车    A D 转向    看向前方按 E 离座"
+		if key=="":
+			detail.text="低头操作仪表台按钮   ·   停稳后 M 换路线"
+			if car.in_sand:detail.text="积沙减速"
+			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
+			if car.position.z<GameState.END_Z+9:detail.text="测试路终点 · 按 S 倒车"
 	elif p.inside:
-		if parked:
-			bottom.text="F  下车     E  前排驾驶     T  全卖     C  单格压油     R  升级"
-			detail.text="引擎升级  $%d"%GameState.upgrade_price() if GameState.motor<4 else "引擎已满级"
-			if grid.cells[slot]>=0:
-				var data=Cargo.TYPES[grid.cells[slot]]
-				detail.text+="     /     %s  $%d  或  %d L"%[data.title,data.value,data.liters]
-		else:
-			bottom.text="WASD  在车内走动        到站后可下车收集"
+		bottom.text="T 出售    C 压油    R 升级    滚轮 选格" if shop else "走过打开的车门上下车    ·    对准驾驶座按 E"
+		if key=="":detail.text="瞄准按钮或门框拉杆按 E   ·   空格 跳跃"
 	else:
-		if p.held>=0:
-			bottom.text="E  装车     滚轮  换格     右键  投掷     Q  放下"
-			detail.text="靠近侧门或后门      /      目标格  "+grid.code(slot) if !p.near_door() else "可以装车  ·  "+grid.code(slot)
-		else:
-			bottom.text="左键  抓货        Shift  跑步        F  从侧门或后门上车"
-			var target=Gun.target(p)
-			if target:
-				var item=Cargo.TYPES[target.get_meta("kind")]
-				detail.text="%s    /    $%d   或   %d L"%[item.title,item.value,item.liters]
-			elif p.near_door():
-				detail.text="F  上车交易    ·    右侧棚下可找到物资"
+		bottom.text="左键 抓货    Shift 奔跑    空格 跳跃    E 操作拉杆"
+		var target=Gun.target(p)
+		if target and key=="":
+			detail.text="%s     /    耐久 %d%%"%[Cargo.TYPES[target.get_meta("kind")].title,target.hp]
+		elif key=="":
+			detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
+	if key=="":
+		var anchor=grid.pointed_load(p)
+		if anchor>=0:
+			var load_info=grid.loads[anchor]
+			detail.text="左键 取下    "+Cargo.TYPES[load_info.kind].title+"    耐久 %d%%"%load_info.hp

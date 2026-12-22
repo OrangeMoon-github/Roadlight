@@ -1,37 +1,72 @@
 extends Node
-const VERSION=2
-var path="user://roadlight_1.json"
+const VERSION=3
+const DEFAULT_PATH="user://roadlight_2.json"
+var path=DEFAULT_PATH
 
 func save_station(grid,cargo):
-	if !multiplayer.is_server() or !GameState.parked:
-		return
-	# Save the remaining IDs so selling, then loading, never duplicates goods.
-	var data={"version":VERSION,"state":GameState.pack(),"grid":grid.cells,
-		"temp":grid.temperature,"remaining":cargo.goods.keys()}
+	if NetworkManager.online and !NetworkManager.hosting:return
+	var car=grid.get_parent()
+	var loose=[]
+	for id in cargo.goods:
+		var b=cargo.goods[id]
+		loose.append([id,b.get_meta("kind"),b.hp,b.position.x,b.position.y,b.position.z])
+	var data={"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
+		"temp":grid.temperature,"loose":loose,"stations":cargo.stations,
+		"car":[car.position.x,car.position.y,car.position.z,car.rotation.y],
+		"switches":[car.headlights,car.opened[0],car.opened[1]]}
 	var f=FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if !f:
-		EventBus.notice.emit("站点存档写入失败")
+		EventBus.notice.emit("存档写入失败")
 		return
 	f.store_string(JSON.stringify(data))
 	f.close()
-	if DirAccess.rename_absolute(path+".tmp",path)!=OK:
-		EventBus.notice.emit("无法替换旧存档")
+	if DirAccess.rename_absolute(path+".tmp",path)!=OK:EventBus.notice.emit("无法替换旧存档")
 
 func read_station():
-	if !FileAccess.file_exists(path):
-		return {}
-	var d=JSON.parse_string(FileAccess.get_file_as_string(path))
-	if !(d is Dictionary) or d.get("version")!=VERSION:
-		return {}
-	for key in ["state","grid","temp","remaining"]:
-		if !(d.get(key) is Array):
-			return {}
-	if d.state.size()!=7 or d.grid.size()!=8 or d.temp.size()!=2 or !d.state[6]:
-		return {}
-	for key in ["state","grid","temp","remaining"]:
+	var source=path
+	if path==DEFAULT_PATH and !FileAccess.file_exists(path):source="user://roadlight_1.json"
+	if !FileAccess.file_exists(source):return {}
+	var d=JSON.parse_string(FileAccess.get_file_as_string(source))
+	if !(d is Dictionary) or (d.get("version")!=2 and d.get("version")!=VERSION):return {}
+	for key in ["state","grid","temp"]:
+		if !(d.get(key) is Array):return {}
 		for n in d[key]:
-			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:
-				return {}
-	if d.state[4]<1 or d.state[4]>4:
-		return {}
+			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:return {}
+	if d.state.size()!=7 or d.temp.size()!=2 or d.state[4]<1 or d.state[4]>4:return {}
+	if d.version==2:
+		if d.grid.size()!=8 or !(d.get("remaining") is Array):return {}
+		for k in d.grid:
+			if int(k)<-1 or int(k)>2:return {}
+	else:
+		if !(d.get("loose") is Array) or !(d.get("car") is Array) or !(d.get("switches") is Array):return {}
+		if d.car.size()!=4 or d.switches.size()!=3 or d.grid.size()%3!=0 or !d.has("stations"):return {}
+		for row in d.loose:
+			if !(row is Array) or row.size()!=6 or int(row[1]) not in [0,1,2]:return {}
 	return d
+
+func restore(data,grid,cargo):
+	var car=grid.get_parent()
+	GameState.unpack(data.state)
+	GameState.parked=true
+	grid.temperature=data.temp
+	if data.version==2:
+		GameState.leg=clampi(GameState.leg,1,GameState.STOPS)
+		car.position.z=-GameState.leg*GameState.DISTANCE
+		# Every old slot has its own 2x2 block, so migration always fits.
+		for i in 8:
+			if data.grid[i]>=0:grid.put(i*4,int(data.grid[i]))
+		cargo.populate(GameState.leg)
+		for id in cargo.goods.keys():
+			if float(id%10) not in data.remaining:cargo.remove(id)
+		return
+	car.position=Vector3(data.car[0],data.car[1],data.car[2])
+	car.rotation.y=data.car[3]
+	car.headlights=data.switches[0]
+	car.opened=[data.switches[1],data.switches[2]]
+	car.opening=[float(car.opened[0]),float(car.opened[1])]
+	car.refresh_controls()
+	grid.sync(data.grid)
+	cargo.stations=int(data.stations)
+	for r in data.loose:
+		var b=cargo.create(int(r[0]),int(r[1]),Vector3(r[3],r[4],r[5]))
+		b.hp=int(r[2])

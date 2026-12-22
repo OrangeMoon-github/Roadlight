@@ -7,3 +7,5 @@ color = Color(0.39,0.88,0.8,1)
 value = 25
 liters = 9
 heat = 0.0
+footprint = Vector2i(1, 1)
+height = 0.32

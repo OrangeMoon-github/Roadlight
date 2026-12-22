@@ -1,141 +1,196 @@
 extends Node
-var world
-var timer=0.0
-var flags=[]
-var phase=0
-var client=false
-var solo=false
+var w
+var p
+var failed=false
+
+func check(ok,msg):
+	if !ok:failed=true
+	print("PASS " if ok else "FAIL ",msg)
+
+func ticks(n):
+	for i in n:await get_tree().physics_frame
+
+func point(target):
+	var dir=(target-p.eye()).normalized()
+	p.yaw=atan2(-dir.x,-dir.z)-(w.car.rotation.y if p.inside else 0.)
+	p.pitch=asin(dir.y)
+	p.update_pose()
+	return Vector2(p.yaw,p.pitch)
 
 func _ready():
-	SaveSystem.path="user://test_%s.json"%OS.get_process_id()
-	world=preload("res://scenes/Main.tscn").instantiate()
-	add_child(world)
-	world.auto_test=true
-	client="client" in OS.get_cmdline_user_args()
-	solo="solo" in OS.get_cmdline_user_args()
-	if solo:
-		world.menu("solo")
-	elif client:
-		world.menu("join")
+	SaveSystem.path="user://play_m2_%d.json"%OS.get_process_id()
+	w=preload("res://scenes/Main.tscn").instantiate()
+	add_child(w)
+	w.auto_test=true
+	var args=OS.get_cmdline_user_args()
+	if "host" in args or "client" in args:await pair("host" in args)
+	else:await solo()
+	get_tree().quit(1 if failed else 0)
+
+func solo():
+	w.menu("solo")
+	await ticks(32)
+	p=w.players[1]
+	var grid=w.grid
+	var car=w.car
+	var cargo=w.cargo
+	w.act(p,"jump",0)
+	await ticks(9)
+	check(p.lift>.15,"interior jump")
+	await ticks(18)
+	p.offset=Vector3(.35,.72,-1.2)
+	p.update_pose()
+	for c in car.controls:
+		if c.p.z> -2.4 or c.key=="leave":continue
+		point(car.to_global(c.p))
+		check(car.target(p)==c.key,"standing "+c.key)
+		w.act(p,"grab",0)
+	check(car.headlights and !car.opened[0] and !car.opened[1] and car.horn_serial==1,"standing switches")
+	for key in ["side","rear","lamp"]:car.operate(key)
+	p.offset=Vector3(0,.72,2.88)
+	p.yaw=0
+	p.axes=Vector2.DOWN
+	await ticks(15)
+	check(!p.inside,"exit via rear")
+	p.axes=Vector2.ZERO
+	await ticks(25)
+	p.axes=Vector2.UP
+	await ticks(28)
+	check(p.inside,"reboard rear")
+	p.axes=Vector2.ZERO
+	p.inside=false
+	p.position=Vector3(2.,0,-.51)
+	point(cargo.goods[1].position)
+	w.act(p,"grab",0)
+	await ticks(22)
+	check(p.held==1,"gravity grab")
+	w.act(p,"rotate",0)
+	var pt=grid.center(0,1,1)
+	pt.y=grid.FLOOR
+	point(car.to_global(pt))
+	await ticks(28)
+	check(grid.preview(p,cargo.goods)==0 and grid.selection.visible and grid.dots[0].visible,"placement preview")
+	var hp=cargo.goods[1].hp
+	w.act(p,"use",0)
+	check(p.held==-1 and grid.cells[1]==0 and !cargo.goods.has(1),"secure rotated coil")
+	if !grid.loads.has(0):return
+	check(grid.loads[0].hp==hp and hp==100,"gentle lift preserves health %d"%hp)
+	check(!grid.put(1,0) and !grid.put(15,2) and grid.put(16,2),"overlap, boundary, 2x2")
+	grid.shock(5.)
+	check(grid.loads[0].hp==hp-11 and grid.loads[16].hp==89,"one wear per anchor")
+	car.operate("lamp")
+	car.operate("rear")
+	cargo.goods[2].hp=79
+	w.finish("")
+	await ticks(3)
+	w.menu("load")
+	await ticks(12)
+	p=w.players[1]
+	check(car.headlights and !car.opened[1] and cargo.goods[2].hp==79,"save switches and loose hp")
+	check(grid.cells[1]==0 and grid.loads[0].turn==1 and grid.loads[0].hp==hp-11,"save load orientation and hp")
+	p.inside=false
+	p.position=Vector3(2.,0,-.51)
+	point(grid.installed[0].global_position)
+	w.act(p,"grab",0)
+	check(p.held>=0 and p.turn==1 and grid.cells[1]==-1,"take by lid and release both cells")
+	point(car.to_global(pt))
+	w.act(p,"use",0)
+	check(grid.cells[0]==0 and grid.loads[0].hp==hp-11,"refasten without repair")
+	check(grid.compress(1) and grid.cells[0]==-1 and GameState.fuel>60,"compress from secondary tile")
+	if !grid.loads.has(16):return
+	var b=cargo.create(70,0,Vector3(7,4,0))
+	await ticks(84)
+	hp=b.hp
+	check(hp>0 and hp<100,"fall wear %d"%hp)
+	await ticks(60)
+	check(hp==b.hp,"resting contact stable")
+	p.inside=false
+	p.position=Vector3(2.4,0,-2.28)
+	b=cargo.create(71,0,Vector3(4.4,1.44,-2.28))
+	await ticks(2)
+	point(b.position)
+	w.act(p,"grab",0)
+	await ticks(15)
+	point(Vector3(0,1.6,-2.28))
+	await ticks(35)
+	check(p.held==71 and b.hp<100,"held impact %d"%b.hp)
+	b.hp=1
+	point(Vector3(4,1.6,-2.28))
+	await ticks(24)
+	point(Vector3(0,1.6,-2.28))
+	await ticks(32)
+	check(p.held==-1 and !cargo.goods.has(71),"held break clears gun")
+	car.position.y=3.
+	await ticks(100)
+	check(grid.loads[16].hp<89 and absf(car.position.y)<.05,"hard landing")
+	hp=grid.loads[16].hp
+	car.position.x=4.4
+	car.speed=14.
+	p.inside=true
+	p.seat()
+	p.axes=Vector2(1,-1)
+	await ticks(7)
+	check(grid.loads[16].hp<hp,"guardrail impact")
+	p.axes=Vector2.ZERO
+	p.seat()
+	await ticks(64)
+	grid.loads[16].hp=1
+	car.position.z=GameState.END_Z+.12
+	car.speed=14.
+	await ticks(4)
+	check(grid.cells[19]==-1 and grid.loads.is_empty(),"end collision destroys installed load")
+	grid.put(4,1)
+	grid.put(16,2)
+	check(grid.sell()==80 and grid.total()==0,"sell unique loads")
+
+	w.finish("")
+	await ticks(2)
+	var legacy={"version":2,"state":[1,515,90,70,2,false,true],"grid":[2,2,2,2,2,2,2,2],
+		"temp":[23,25],"remaining":[0,4]}
+	var file=FileAccess.open(SaveSystem.path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	w.menu("load")
+	check(grid.loads.size()==8 and grid.cells[31]==28 and cargo.goods.size()==2 and cargo.goods.has(14),"M1 migration")
+
+func pair(host):
+	w.menu("host" if host else "join")
+	if host:
+		GameState.scenic=true
+		for i in range(1,4):w.cargo.populate(i)
+		w.grid.put(16,1,1,68)
+		w.car.operate("lamp")
+		w.players[1].seat()
+	for i in 720:
+		if w.players.size()==2:break
+		await ticks(1)
+	check(w.players.size()==2,"pair joined")
+	if failed:return
+	p=w.players[multiplayer.get_unique_id()]
+	if host:
+		w.make_frame()
+		check(w.frame.size()<1250,"snapshot %d bytes"%w.frame.size())
+		for i in 400:
+			if !w.car.opened[0]:break
+			await ticks(1)
+		check(!w.car.opened[0],"passenger operated door")
+		p.axes=Vector2.UP
+		for i in 320:
+			if w.players.size()<2 or !w.players.values()[1].inside:break
+			await ticks(1)
+		check(w.players.size()==2 and !w.players.values()[1].inside and w.car.speed>3.,"passenger walked out in motion")
+		await ticks(35)
 	else:
-		world.menu("host")
-	print("READY ",OS.get_cmdline_user_args())
-
-func done(msg):
-	print("PASS ",msg)
-	phase+=1
-	timer=0
-
-func do_action(p,cmd,cell=0):
-	if client:
-		world.request.rpc_id(1,cmd,cell,Vector2(p.yaw,p.pitch))
-	else:
-		world.act(p,cmd,cell)
-
-func _physics_process(delta):
-	timer+=delta
-	if timer>23:
-		print("FAIL timeout at ",phase,"   ",world.players.keys()," grid ",world.grid.cells)
-		get_tree().quit(1)
-		return
-	if !world.active:
-		return
-	var id=multiplayer.get_unique_id()
-	if id not in world.players:
-		return
-	var p=world.players[id]
-	if !solo and !client:
-		match phase:
-			0:
-				if world.players.size()==2:
-					done("two players")
-					world.act(p,"route",0)
-					p.axes=Vector2.UP
-			1:
-				if GameState.parked:
-					p.axes=Vector2.ZERO
-					done("drove to station")
-			2:
-				if world.grid.cells[5]==0:
-					done("remote cargo placed")
-					world.act(p,"go",0)
-					assert(GameState.parked)
-			3:
-				if GameState.credits==25:
-					done("remote sale")
-					world.act(p,"go",0)
-			4:
-				if world.players.size()==1:
-					done("guest disconnected")
-					get_tree().quit()
-		return
-	match phase:
-		0:
-			if solo or world.players.size()==2:
-				if solo:
-					p.axes=Vector2.UP
-					world.act(p,"route",0)
-				else:
-					world.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
-				done("session")
-		1:
-			if GameState.parked:
-				assert(world.cargo.goods.size()==10)
-				assert(absf(GameState.fuel-44)<.05)
-				p.axes=Vector2.ZERO
-				if solo:
-					do_action(p,"use")
-				do_action(p,"door")
-				done("arrived")
-		2:
-			if !p.inside and timer>.32:
-				var target=world.cargo.goods[0]
-				var dir=(target.position-p.eye()).normalized()
-				p.yaw=atan2(-dir.x,-dir.z)
-				p.pitch=asin(dir.y)
-				p.update_pose()
-				do_action(p,"grab")
-				done("requested grab")
-		3:
-			if p.held==0 and timer>.7:
-				done("held alloy")
-				do_action(p,"use",5)
-		4:
-			if world.grid.cells[5]==0:
-				assert(!world.cargo.goods.has(0))
-				assert(!world.grid.put(5,2))
-				done("installed in B2")
-			elif timer>1.5:
-				do_action(p,"use",5)
-		5:
-			if timer>.35:
-				do_action(p,"door")
-				done("return")
-		6:
-			if p.inside:
-				if solo:
-					world.grid.put(2,1)
-					world.grid.put(0,2)
-					world.grid.tick(1)
-					assert(world.grid.temperature[0]>22 and world.grid.temperature[1]==22)
-					do_action(p,"fuel",0)
-					assert(absf(GameState.fuel-51)<.1)
-				do_action(p,"sell")
-				done("sell")
-		7:
-			if solo:
-				do_action(p,"upgrade")
-				assert(GameState.motor==2 and GameState.credits==30)
-				do_action(p,"use")
-				do_action(p,"go")
-				assert(!GameState.parked and world.car.driver==1 and world.cargo.goods.is_empty())
-				world.finish("")
-				world.menu("load")
-				assert(GameState.parked and GameState.credits==30 and GameState.motor==2)
-				assert(!world.cargo.goods.has(0))
-				done("upgrade, next leg and restore")
-				get_tree().quit()
-			elif GameState.credits==25 and !GameState.parked:
-				done("sale, departure synchronized")
-				world.finish("")
-				get_tree().quit()
+		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
+		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
+		var angles=point(w.car.to_global(Vector3(.928,1.64,-1.155)))
+		w.request.rpc_id(1,"use",0,angles)
+		for i in 330:
+			if w.car.opening[0]<.05:break
+			await ticks(1)
+		check(w.car.opening[0]<.05,"door replicated")
+		for i in 210:
+			if !p.inside:break
+			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
+			await ticks(1)
+		check(!p.inside and w.car.speed>3.,"moving exit replicated")

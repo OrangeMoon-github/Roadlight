@@ -4,7 +4,7 @@ const CAM = preload("res://assets/Camper.glb")
 const PALETTE = {"Rubber":"222739","Trim":"274450","Belt":"15908b","Tail":"ee4933","Porcelain":"fff0cd","Rim":"e39a52","Lamp":"fff4c2","Glass":"428e9f"}
 var wheels=[]
 var speed := 0.0
-var driver := 1
+var driver := 0
 var in_sand=false
 var dash
 var steer
@@ -15,16 +15,22 @@ var shell
 func _ready():
 	collision_layer = 2
 	collision_mask = 0
-	G.collider(self,Vector3(0,1.53,0),Vector3(2.31,2.93,6.5))
-	# Open rear leaf and side panel are physical even while parked.
-	var leaf=G.collider(self,Vector3(-1.082,1.73,4.09),Vector3(.13,2.08,1.60))
-	leaf.rotation.y=-deg_to_rad(20)
-	G.collider(self,Vector3(1.263,1.73,.5),Vector3(.12,2.08,1))
+	# Compound shell instead of one solid box. Cargo can pass through open doors.
+	for row in [
+		[0,.55,0,2.28,.29,6.46],[0,2.93,0,2.28,.17,6.46],
+		[0,1.78,-3.16,2.26,2.2,.17],[-1.1,1.78,0,.12,2.2,6.4],
+		[1.1,1.78,-2.12,.12,2.2,2.16],[1.1,1.78,1.6,.12,2.2,3.2],
+		[-.98,1.78,3.19,.34,2.2,.13],[.98,1.78,3.19,.34,2.2,.13]]:
+		G.collider(self,Vector3(row[0],row[1],row[2]),Vector3(row[3],row[4],row[5]))
 	shell = CAM.instantiate()
 	add_child(shell)
 	for n in shell.find_children("*","Node3D"):
 		if n.name.begins_with("Wheel_"):
 			wheels.append(n)
+		if n.name in [&"SideDoor",&"TailDoor"]:
+			var i=0 if n.name==&"SideDoor" else 1
+			doors[i]=n
+			leaf_hits[i]=G.collider(self,Vector3.ZERO,Vector3(1.003 if i==0 else 1.596,2.08,.1))
 		if n is MeshInstance3D:
 			var mat = n.mesh.surface_get_material(0)
 			var key = mat.resource_name if mat else ""
@@ -37,6 +43,9 @@ func _ready():
 				if key=="Lamp":
 					m.emission_enabled=true
 					m.emission=Color("fff1c1")
+				if n.name.begins_with("Headlight"):
+					m=m.duplicate()
+					lenses.append(m)
 				n.material_override=m
 	dash=G.group(self,Vector3(0,0,0))
 	G.box(dash,Vector3(0,1.377,-2.89),Vector3(2.02,.165,.49),"29414a")
@@ -60,42 +69,251 @@ func _ready():
 	G.sign_text(dash,Vector3(-.546,.90,-1.32),"TRADE","fff4cc",.117,PI/2)
 	G.box(dash,Vector3(.01,2.83,0),Vector3(.21,.033,2.8),"fff5da")
 
-func _process(delta):
-	for n in wheels:
-		n.rotate_x(-speed*delta/.405)
-	km.text="%02d  KM/H" % roundi(speed*3.6)
+	build_controls()
+	reset_car()
 
-func drive(dt: float, axes: Vector2):
-	if GameState.parked:
-		return
-	var cap := 14.0 + GameState.motor * 3
-	if GameState.fuel<=0:
-		cap=4
+signal impact(strength:float)
+signal honked
+var doors=[null,null]
+var leaf_hits=[null,null]
+var opening=[1.,1.]
+var opened=[true,true]
+var controls=[]
+var beams=[]
+var lenses=[]
+var headlights=false
+var horn_serial=0
+var horn_time=0.
+var heave=0.
+var pitch_speed=0.
+var roll_speed=0.
+var wheel_travel=[0.,0.,0.,0.]
+var contacts=0
+var impact_wait=0.
+const OPEN_ANGLES=[-PI*.5,deg_to_rad(-110.)]
+const CLOSED_ANGLES=[PI*.5,0.]
+const LABELS={"seat":"主驾驶座","lamp":"车灯","horn":"喇叭","side":"侧门","rear":"后门","leave":"离开驾驶位"}
+const SEAT=Vector3(-.42,.72,-1.66)
+
+func reset_car():
+	transform=Transform3D.IDENTITY
+	speed=0.
+	driver=0
+	heave=0.
+	pitch_speed=0.
+	roll_speed=0.
+	impact_wait=0.
+	steer.rotation.z=0
+	opened=[true,true]
+	opening=[1.,1.]
+	headlights=false
+	horn_time=0.
+	in_sand=false
+	wheel_travel.fill(0.)
+	refresh_controls()
+
+func control(key,p,radius,node=null):
+	controls.append({"key":key,"p":p,"r":radius,"node":node})
+
+func build_controls():
+	# Seat, arm rests and the ribbed fabric back are all in RV space.
+	var anchor=Vector3(-.42,1.03,-1.66)
+	G.cyl(dash,Vector3(-.42,.86,-1.66),.19,.33,"284351")
+	G.box(dash,anchor,Vector3(.64,.18,.68),"194959")
+	G.box(dash,anchor+Vector3(0,.105,0),Vector3(.59,.081,.6),"d88446")
+	G.box(dash,Vector3(-.42,1.47,-1.32),Vector3(.61,.89,.14),"204a55").rotation.x=.09
+	for i in 5:
+		G.box(dash,Vector3(-.42,1.22+i*.128,-1.411),Vector3(.54,.105,.062),"d98448")
+	G.box(dash,Vector3(-.42,1.995,-1.29),Vector3(.47,.24,.16),"d98448")
+	G.sign_text(dash,Vector3(-.42,1.68,-1.215),"DRIVE","ffdb90",.105)
+	control("seat",Vector3(-.42,1.54,-1.46),.53)
+	control("seat",Vector3(-.42,1.06,-1.76),.38)
+	control("leave",steer.position,.32)
+	# A low-power panel lamp leaves the switches readable at dusk.
+	var panel_light=OmniLight3D.new()
+	dash.add_child(panel_light)
+	panel_light.position=Vector3(.1,1.95,-1.95)
+	panel_light.light_color=Color("ffdfac")
+	panel_light.light_energy=.62
+	panel_light.omni_range=1.7
+	# Four physical pushbuttons, separated from the steering wheel.
+	G.box(dash,Vector3(.31,1.32,-2.56),Vector3(1.12,.32,.14),"15313c")
+	var keys=["lamp","side","rear","horn"]
+	for i in 4:
+		var pos=Vector3(-.08+i*.26,1.34,-2.456)
+		var button=G.box(dash,pos,Vector3(.215,.14,.09),"218577")
+		control(keys[i],pos,.128,button)
+		G.sign_text(dash,pos+Vector3(0,.003,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.053)
+	# Levers on each side of the door frames, usable from both sides.
+	for i in 2:
+		var pos=Vector3(1.095,1.64,-1.155) if i==0 else Vector3(.928,1.61,3.205)
+		for signum in [-1,1]:
+			var normal=Vector3.RIGHT if i==0 else Vector3.BACK
+			var pad=pos+normal*.104*signum
+			G.box(dash,pad,Vector3(.075,.41,.17) if i==0 else Vector3(.17,.41,.075),"203949")
+			var grip=G.box(dash,pad+normal*.063*signum,Vector3(.09,.24,.09),"ffb74d")
+			control(["side","rear"][i],grip.position,.223,grip)
+	for s in [-1,1]:
+		var spot=SpotLight3D.new()
+		add_child(spot)
+		spot.position=Vector3(.758*s,1.15,-3.4)
+		spot.rotation.x=-.105
+		spot.light_color=Color("ffe4af")
+		spot.light_energy=26.
+		spot.spot_range=44.
+		spot.spot_angle=26.
+		spot.spot_attenuation=.62
+		beams.append(spot)
+	G.box(dash,Vector3(1.29,.375,-.51),Vector3(.43,.08,.95),"324951")
+	G.box(dash,Vector3(0,.37,3.52),Vector3(1.49,.08,.39),"324951")
+
+func target(p):
+	var eye=to_local(p.eye())
+	var ray=global_basis.inverse()*p.aim()
+	var best=1e8
+	var key=""
+	for c in controls:
+		if c.key=="seat" and (p.driving() or !p.inside):continue
+		if c.key=="leave" and !p.driving():continue
+		if !p.inside:
+			if c.key not in ["side","rear"] or c.p.z< -2.:continue
+			if c.key=="side" and eye.x<1.:continue
+			if c.key=="rear" and eye.z<3.:continue
+		var d=c.p-eye
+		var depth=d.dot(ray)
+		if depth<.03 or depth>2.32:continue
+		var error=(d-ray*depth).length()/c.r
+		if error<1. and error<best:
+			key=c.key
+			best=error
+	return key
+
+func operate(key):
+	match key:
+		"lamp":headlights=!headlights
+		"side","rear":
+			var i=0 if key=="side" else 1
+			opened[i]=!opened[i]
+		"horn":
+			horn_serial+=1
+			sound_horn()
+	refresh_controls()
+
+func sound_horn():
+	horn_time=.36
+	honked.emit()
+
+func refresh_controls():
+	for i in 2:
+		var a=lerpf(CLOSED_ANGLES[i],OPEN_ANGLES[i],opening[i])
+		doors[i].rotation.y=a
+		leaf_hits[i].rotation.y=a
+		leaf_hits[i].position=doors[i].position+Vector3.RIGHT.rotated(Vector3.UP,a)*leaf_hits[i].shape.size.x*.5
+		beams[i].visible=headlights
+	for lens in lenses:
+		lens.emission_enabled=headlights
+		lens.emission_energy_multiplier=4.0
+	for c in controls:
+		if !c.node:continue
+		var on=headlights if c.key=="lamp" else horn_time>0 if c.key=="horn" else opened[0 if c.key=="side" else 1]
+		if c.p.z< -2.:
+			c.node.material_override=G.paint("e87532" if on else "296674")
+			c.node.position.z=c.p.z-(.021 if on else 0.)
+		else:
+			c.node.rotation.z=.43 if on else -.43
+
+func _process(dt):
+	if horn_time>0:
+		horn_time=maxf(0.,horn_time-dt)
+		if horn_time==0.:refresh_controls()
+	for i in wheels.size():
+		var n=wheels[i]
+		n.rotate_x(-speed*dt/.405)
+		n.position.y=.405+wheel_travel[i]
+	km.text="%02d  KM/H"%roundi(abs(speed)*3.6)
+
+func controls_tick(dt):
+	for i in 2:
+		opening[i]=move_toward(opening[i],1. if opened[i] else 0.,dt*2.7)
+	refresh_controls()
+
+# Four downward probes. Spring compression and damping feed body height,
+# pitch and roll separately. An extended wheel exerts no force in the air.
+func suspend(dt):
+	var accel=-15.
+	var torque=Vector2.ZERO
+	var airborne=contacts==0
+	var landing_speed=0.
+	var motion=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed
+	contacts=0
+	for i in wheels.size():
+		var mount=wheels[i].position
+		mount.y=0
+		var base=to_global(mount)
+		var ray=PhysicsRayQueryParameters3D.create(base+Vector3.UP*.86,base-Vector3.UP*1.2,1)
+		var hit=get_world_3d().direct_space_state.intersect_ray(ray)
+		var travel=hit.position.y-base.y if hit else -1.2
+		wheel_travel[i]=clampf(travel,-.24,.077)
+		if travel<-.24:continue
+		contacts+=1
+		var velocity_at=heave-pitch_speed*mount.z+roll_speed*mount.x
+		if airborne:
+			var closing=-(motion+Vector3.UP*velocity_at).dot(hit.normal)
+			landing_speed=maxf(landing_speed,closing)
+		var force=clampf(15.+travel*158.-velocity_at*16.,0.,166.)
+		accel+=force*.25
+		torque+=Vector2(-mount.z*force/4.24,mount.x*force)*.25
+	# Absorb roughly a metre of free fall, or the equivalent on a ramp.
+	if landing_speed>5.5:
+		shock(landing_speed*1.55)
+	heave+=accel*dt
+	position.y+=heave*dt
+	pitch_speed+=(torque.x-rotation.x*7.-pitch_speed*2.)*dt
+	roll_speed+=(torque.y-rotation.z*12.-roll_speed*3.)*dt
+	rotation.x=clampf(rotation.x+pitch_speed*dt,-.43,.43)
+	rotation.z=clampf(rotation.z+roll_speed*dt,-.25,.25)
+
+func shock(strength):
+	if impact_wait<=0 and strength>3.:
+		impact_wait=.48
+		impact.emit(strength)
+
+func drive(dt:float,axes:Vector2):
+	controls_tick(dt)
+	impact_wait-=dt
+	var cap=14.+GameState.motor*3.
+	if GameState.fuel<=0:cap=4.
 	in_sand=false
 	for patch in GameState.sand_patches():
 		if absf(position.z-patch.y)<3.5 and absf(position.x-patch.x)<2.65:
 			in_sand=true
 			cap=minf(cap,5.5)
-			speed=minf(speed,cap)
-	var accel := 7.0 if axes.y < 0 else (21.0 if axes.y>0 else 4.0)
-	speed=move_toward(speed,cap if axes.y<0 else 0.0,dt*accel)
-	var steer_angle := -axes.x * (.39-.18*speed/cap)
-	if absf(position.x)>3.05 and signf(axes.x)==signf(position.x):
-		steer_angle=0
-	rotation.y=lerp_angle(rotation.y,steer_angle,minf(1,dt*4))
-	steer.rotation.z=-axes.x*.6
-	var before := position.z
-	velocity=-basis.z*speed
-	move_and_slide()
-	position.x=clampf(position.x,-3.34,3.34)
-	var ray=PhysicsRayQueryParameters3D.create(position+Vector3.UP,position+Vector3.DOWN*2,1)
-	var hit=get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit:
-		position.y=hit.position.y
-	position.z=maxf(-GameState.DISTANCE,position.z)
-	GameState.fuel=maxf(0,GameState.fuel-(before-position.z)*GameState.fare()/GameState.DISTANCE)
-	if position.z<=-GameState.DISTANCE:
-		speed=0
-		rotation.y=0
-		GameState.parked=true
-		GameState.leg+=1
+	# Resolve gravity along the slope under power. Idle braking holds a slope.
+	var grade=sin(rotation.x) if contacts>0 else 0.
+	var requested=-axes.y*(cap if axes.y<0 else 6.)-absf(axes.y)*grade*7.
+	var decel=20. if requested*speed<0 or !driver else 8.
+	var previous=speed
+	if requested*speed>=0 and driver:
+		decel-=signf(requested)*grade*9.8
+	speed=move_toward(speed,requested,dt*decel)
+	var turn=-axes.x*(.39-.15*absf(speed)/maxf(1.,cap))
+	rotation.y=lerp_angle(rotation.y,turn,minf(1,dt*5))
+	steer.rotation.z=-axes.x*.61
+	var before=position
+	position+=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed*dt
+	var wall=4.41-2.6*absf(sin(rotation.y))
+	if absf(position.x)>wall:
+		position.x=clampf(position.x,-wall,wall)
+		if position.x*speed*turn<0:
+			shock(absf(speed)*.83)
+			speed=move_toward(speed,0.,dt*33.)
+	if position.z<GameState.END_Z or position.z>GameState.START_Z:
+		position.z=clampf(position.z,GameState.END_Z,GameState.START_Z)
+		shock(absf(speed))
+		speed=0.
+	roll_speed+=clampf(-turn*speed*.19,-1.5,1.5)*dt
+	pitch_speed-=(speed-previous)*.023
+	suspend(dt)
+	var distance=Vector2(position.x-before.x,position.z-before.z).length()
+	GameState.fuel=maxf(0.,GameState.fuel-distance*GameState.fare()/GameState.DISTANCE)
+	GameState.parked=absf(speed)<.12

@@ -4,3 +4,5 @@ extends Resource
 @export var value: int
 @export var liters: int
 @export var heat: float
+@export var footprint=Vector2i.ONE
+@export var height=.36

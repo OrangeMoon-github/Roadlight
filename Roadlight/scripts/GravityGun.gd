@@ -2,7 +2,7 @@ extends RefCounted
 const G=preload("res://scripts/Geo.gd")
 
 static func target(player):
-	if player.inside:
+	if player.driving():
 		return null
 	var ray=PhysicsRayQueryParameters3D.create(player.eye(),player.eye()+player.aim()*8.5,7)
 	var hit=player.get_world_3d().direct_space_state.intersect_ray(ray)
@@ -19,6 +19,8 @@ static func grab(player):
 	body.set_meta("holder",player.peer)
 	player.held=body.get_meta("cid")
 	body.gravity_scale=0
+	body.sleeping=false
+	player.turn=0
 	return true
 
 static func pull(player,goods):
@@ -26,10 +28,26 @@ static func pull(player,goods):
 		player.held=-1
 		return
 	var body=goods[player.held]
-	var desired=player.eye()+player.aim()*2.16-Vector3.UP*.16
-	desired.y=maxf(desired.y,.29)
-	body.linear_velocity=((desired-body.position)*11.0).limit_length(24.0)
-	body.angular_velocity=Vector3(0,1.25,0)
+	var length=1.04 if player.inside else 2.16
+	var desired=player.eye()+player.aim()*length-Vector3.UP*.16
+	var local=player.car.to_local(player.eye())
+	if !player.inside and local.z>3. and local.z<5.6 and absf(local.x)<1.6 and player.car.opening[1]>.8:
+		# Stage the box above the sill while the player picks a floor location.
+		var staging=player.car.to_local(desired)
+		staging.x=clampf(staging.x,-.44,.44)
+		staging.y=clampf(staging.y,1.19,2.24)
+		desired=player.car.to_global(staging)
+	elif !player.inside and local.x>1 and local.x<3.3 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
+		var staging=player.car.to_local(desired)
+		staging.z=-.51
+		staging.y=clampf(staging.y,1.18,2.24)
+		desired=player.car.to_global(staging)
+	body.linear_velocity=((desired-body.position)*9.).limit_length(14.)
+	if player.inside:body.linear_velocity+=Vector3.FORWARD.rotated(Vector3.UP,player.car.rotation.y)*player.car.speed
+	var goal=player.car.global_basis*Basis(Vector3.UP,player.turn*PI*.5)
+	var diff=(goal*body.global_basis.inverse()).get_rotation_quaternion()
+	if diff.w<0:diff=-diff
+	body.angular_velocity=Vector3(diff.x,diff.y,diff.z)*14.
 	if body.position.distance_to(player.eye())>9:
 		release(player,goods,false)
 

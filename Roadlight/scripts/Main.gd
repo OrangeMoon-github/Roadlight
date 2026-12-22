@@ -12,7 +12,10 @@ var camera
 var ui
 var gun
 var players={}
-var frame:Dictionary={}
+var frame=PackedByteArray()
+var autosave=0.
+var horn_seen=-1
+var last_station=0
 var active=false
 var pending=false
 var paused=false
@@ -44,6 +47,15 @@ func _ready():
 	gun=Gun.view_model(camera)
 	audio=preload("res://scripts/Sound.gd").new()
 	add_child(audio)
+	car.honked.connect(audio.horn)
+	car.impact.connect(func(strength):
+		grid.shock(strength)
+		if !grid.loads.is_empty():toast("车身受到冲击 · 检查货物耐久"))
+	cargo.destroyed.connect(func(id,k,where):
+		for p in players.values():
+			if p.held==id:p.held=-1
+		break_load(k,where))
+	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
 	ui.chosen.connect(menu)
@@ -87,6 +99,7 @@ func menu(mode):
 			pause_game(false)
 			return
 		"quit":
+			if active:SaveSystem.save_station(grid,cargo)
 			get_tree().quit()
 			return
 		"host","load_host":
@@ -97,23 +110,15 @@ func menu(mode):
 
 func start(load_save=false):
 	GameState.reset()
-	car.driver=1
+	car.reset_car()
 	var data=SaveSystem.read_station() if load_save else {}
 	if data:
-		GameState.unpack(data.state)
-		car.position=Vector3(0,0,-GameState.DISTANCE)
-		for i in 8:
-			grid.cells[i]=clampi(int(data.grid[i]),-1,2)
-		grid.temperature=data.temp
-		grid.draw_grid()
-		prepare_yard()
-		for id in cargo.goods.keys():
-			if float(id) not in data.remaining:
-				cargo.remove(id)
+		SaveSystem.restore(data,grid,cargo)
+	else:
+		cargo.populate(0)
 	create_player(1)
 	play()
-	if data:
-		toast("已恢复站点存档  ·  E 离座  /  空格 前往下一站")
+	toast("对准橙色主驾座椅按 E 入座 · 站起来可直接走过打开的车门")
 
 func play():
 	transition=true
@@ -123,8 +128,11 @@ func play():
 	camera.fov=76
 	ui.in_game()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-	look=Vector2.ZERO
+	look=Vector2(.48,-.53)
 	slot=0
+	autosave=0.
+	last_station=0
+	horn_seen=-1
 
 func pause_game(value):
 	paused=value
@@ -132,6 +140,7 @@ func pause_game(value):
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
+	if active:SaveSystem.save_station(grid,cargo)
 	active=false
 	paused=false
 	pending=false
@@ -140,17 +149,9 @@ func finish(reason):
 		p.queue_free()
 	players.clear()
 	cargo.clear_all()
-	grid.timer=0
-	grid.cells.fill(-1)
-	grid.temperature=[22.0,22.0]
-	grid.draw_grid()
-	grid.selection.hide()
-	car.transform=Transform3D.IDENTITY
-	car.speed=0
-	car.in_sand=false
-	car.driver=1
-	car.steer.rotation.z=0
-	frame={}
+	grid.clear_all()
+	car.reset_car()
+	frame=PackedByteArray()
 	snapshot_id=-1
 	queued.clear()
 	GameState.reset()
@@ -177,11 +178,6 @@ func peer_left(id):
 	remove_player(id)
 	if car.driver==id:
 		car.driver=0
-		if !GameState.parked:
-			car.driver=1
-			players[1].inside=true
-			look=Vector2.ZERO
-			players[1].update_pose()
 	toast("搭档离开了车队")
 
 @rpc("any_peer","call_remote","reliable")
@@ -197,7 +193,7 @@ func client_ready():
 	toast("搭档已上车")
 
 @rpc("authority","call_remote","reliable")
-func welcome(data:Dictionary):
+func welcome(data:PackedByteArray):
 	if pending:
 		play()
 		apply_frame(data)
@@ -208,31 +204,36 @@ func make_frame():
 	var rows=[]
 	for p in players.values():
 		rows.append(p.pack())
-	frame={"n":order,"state":GameState.pack(),"rv":car.transform,"speed":car.speed,"sand":car.in_sand,"steering":car.steer.rotation.z,
-		"driver":car.driver,"players":rows,"items":cargo.pack(),
-		"slots":grid.cells.duplicate(),"temp":grid.temperature.duplicate()}
+	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
+		car.driver,rows,cargo.pack(),grid.pack(),grid.temperature,car.opened,car.opening,
+		car.headlights,car.horn_serial,car.wheel_travel]
+	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
-	if active and !multiplayer.is_server() and !frame.is_empty():
-		apply_frame(frame)
+	if active and !multiplayer.is_server() and !frame.is_empty():apply_frame(frame)
 
-func apply_frame(data):
-	if data.n<=snapshot_id:
-		return
-	snapshot_id=data.n
-	GameState.unpack(data.state)
-	car.transform=data.rv
-	car.driver=data.driver
-	car.speed=data.speed
-	car.in_sand=data.sand
-	car.steer.rotation.z=data.steering
-	grid.cells=data.slots
-	grid.temperature=data.temp
-	grid.draw_grid()
-	cargo.sync(data.items)
-	desert.post.text="SCRAP   /   %02d" % (GameState.leg if GameState.parked else GameState.leg+1)
+func apply_frame(bytes):
+	var data=bytes_to_var(bytes.decompress_dynamic(16384,FileAccess.COMPRESSION_DEFLATE))
+	if data[0]<=snapshot_id:return
+	snapshot_id=data[0]
+	GameState.unpack(data[1])
+	car.transform=data[2]
+	car.speed=data[3]
+	car.in_sand=data[4]
+	car.steer.rotation.z=data[5]
+	car.driver=data[6]
+	cargo.sync(data[8])
+	grid.sync(data[9])
+	grid.temperature=data[10]
+	car.opened=data[11]
+	car.opening=data[12]
+	car.headlights=data[13]
+	if horn_seen>=0 and horn_seen!=data[14]:car.sound_horn()
+	horn_seen=data[14]
+	car.wheel_travel=data[15]
+	car.refresh_controls()
 	var live=[]
-	for row in data.players:
+	for row in data[7]:
 		var id=row[0]
 		live.append(id)
 		if id not in players:
@@ -281,100 +282,108 @@ func note(p,message):
 	else:
 		toast.rpc_id(p.peer,message)
 
-func prepare_yard():
-	desert.post.text="SCRAP   /   %02d" % GameState.leg
-	cargo.populate()
-	EventBus.world_changed.emit(GameState.leg)
+func break_load(k,where):
+	toast(Cargo.TYPES[k].title+" 已损坏")
+	EventBus.cargo_destroyed.emit(k,where)
+	for i in 6:
+		var chip=G.box(self,where,Vector3(.09,.08,.12),Cargo.TYPES[k].color.to_html(false))
+		var tween=chip.create_tween()
+		tween.tween_property(chip,"position",where+Vector3(sin(i*2.4)*.46,.27,cos(i*2.4)*.46),.15)
+		tween.tween_property(chip,"scale",Vector3.ZERO,.36)
+		tween.tween_callback(chip.queue_free)
 
-func depart(p):
-	for other in players.values():
-		if !other.inside:
-			note(p,"请等搭档上车")
-			return false
-	SaveSystem.save_station(grid,cargo)
-	cargo.clear_all()
-	car.position=Vector3.ZERO
-	GameState.parked=false
-	desert.post.text="SCRAP   /   %02d" % (GameState.leg+1)
-	for other in players.values():
-		other.update_pose()
-	return true
+func check_station():
+	var index=GameState.nearest(car.position.z)
+	var dist=GameState.yard_distance(car.position.z)
+	if dist<40. and !(cargo.stations & (1<<index)):
+		cargo.populate(index)
+		GameState.leg=maxi(index,GameState.leg)
+		EventBus.world_changed.emit(index)
+	if dist>14.:last_station=0
+	if dist<13. and GameState.parked and last_station!=index:
+		last_station=index
+		SaveSystem.save_station(grid,cargo)
+		toast("回收站 %02d · 可下车装货或继续行驶"%index)
+
+func adjust_view(p):
+	var angle=Vector2(p.yaw,p.pitch)
+	if p.peer==1:face(angle)
+	else:face.rpc_id(p.peer,angle)
 
 func act(p,action,cell):
-	if cell<0 or cell>=8:
+	if cell<0 or cell>=grid.COUNT:return
+	if action=="jump":
+		p.jump()
 		return
-	if action=="route" and p.driving() and car.speed<.1 and (GameState.parked or car.position.z>=-.05):
+	if action=="route" and p.driving() and absf(car.speed)<.2:
 		GameState.scenic=!GameState.scenic
-		note(p, "富矿线  ·  10 件物资，耗油 16 L" if GameState.scenic else "常规线  ·  7 件物资，耗油 10 L")
+		note(p,"富矿线 · 未探索站点 10 件物资" if GameState.scenic else "常规线 · 未探索站点 7 件物资")
 		return
-	if !GameState.parked:
+	if action=="rotate":
+		if p.held>=0:p.turn=(p.turn+1)%4
 		return
-	if action=="go" and p.driving():
-		depart(p)
+	if action=="use" or action=="grab":
+		if p.held in cargo.goods:
+			if action=="grab":return
+			var b=cargo.goods[p.held]
+			if b.get_meta("holder")!=p.peer or b.position.distance_to(p.eye())>3.5:return
+			var k=b.get_meta("kind")
+			var i=grid.aim(p,k,p.turn)
+			if i<0:
+				note(p,"靠近打开的车门，对准货舱点阵")
+			elif grid.put(i,k,p.turn,b.hp):
+				cargo.remove(p.held)
+				p.held=-1
+				note(p,"已固定到 "+grid.code(i))
+				SaveSystem.save_station(grid,cargo)
+			else:note(p,"位置冲突 · 移动准星或旋转货物")
+			return
+		var key=car.target(p)
+		if key in ["seat","leave"]:
+			if p.seat():adjust_view(p)
+			else:note(p,"驾驶座已有人")
+			return
+		if key!="":
+			car.operate(key)
+			return
+		if action=="use" and p.driving():
+			if p.seat():adjust_view(p)
+			return
+		if action=="grab" and !p.driving():
+			var a=grid.pointed_load(p)
+			if a>=0:
+				var d=grid.loads[a]
+				var id=cargo.free_id()
+				var pos=grid.installed[a].global_position
+				grid.erase(a)
+				var b=cargo.create(id,d.kind,pos)
+				b.hp=d.hp
+				b.gravity_scale=0
+				b.set_meta("holder",p.peer)
+				p.held=id
+				p.turn=d.turn
+			elif Gun.grab(p):
+				note(p,"已抓取 "+Cargo.TYPES[cargo.goods[p.held].get_meta("kind")].title)
+			else:note(p,"对准物资箱体，在 8.5 米内抓取")
 		return
-	if action=="door" or (action=="use" and p.inside):
-		var ok=p.door() if action=="door" else p.seat()
-		if ok:
-			var angles=Vector2(p.yaw,p.pitch)
-			if p.peer==1:
-				face(angles)
-			else:
-				face.rpc_id(p.peer,angles)
-		elif p.held>=0:
-			note(p,"先到侧门或后门按 E 装车")
-		else:
-			note(p,"请靠近空驾驶位" if p.inside else "请靠近侧门或后门")
+	if action in ["drop","throw"]:
+		Gun.release(p,cargo.goods,action=="throw")
 		return
-	if !p.inside:
-		match action:
-			"grab":
-				if Gun.grab(p):
-					note(p,"已抓取 "+Cargo.TYPES[cargo.goods[p.held].get_meta("kind")].title)
-				else:
-					note(p,"对准物资箱体，在 8.5 米内抓取")
-			"throw","drop":
-				Gun.release(p,cargo.goods,action=="throw")
-			"use":
-				if p.held<0:
-					if p.near_door():
-						act(p,"door",cell)
-					return
-				if !p.near_door():
-					note(p,"靠近侧门或后门再装车")
-					return
-				if p.held not in cargo.goods:
-					return
-				var b=cargo.goods[p.held]
-				if b.get_meta("holder")!=p.peer or b.position.distance_to(p.eye())>3.5:
-					note(p,"等货物靠近后再装车")
-					return
-				if grid.put(cell,b.get_meta("kind")):
-					cargo.remove(p.held)
-					p.held=-1
-					note(p,"已固定到货舱 "+grid.code(cell))
-					SaveSystem.save_station(grid,cargo)
-				else:
-					note(p,"该格已被占用，请用滚轮换格")
-		return
+	if !p.inside or !GameState.parked:return
+	if action!="fuel" and GameState.yard_distance(car.position.z)>14.:return
 	match action:
-		"sell":
-			note(p,"出售货舱物资  + $%d" % grid.sell())
+		"sell":note(p,"出售货舱物资  + $%d"%grid.sell())
 		"fuel":
-			if grid.compress(cell):
-				note(p,"已将 "+grid.code(cell)+" 的物资压成燃油")
-			else:
-				note(p,"请用滚轮选中有货的格位，并预留油箱空间")
+			if grid.compress(cell):note(p,"压油完成")
+			else:note(p,"请选中有货的格位，并预留油箱空间")
 		"upgrade":
-			if GameState.motor>=4:
-				note(p,"引擎已达到最高等级")
+			if GameState.motor>=4:note(p,"引擎已满级")
 			elif GameState.credits>=GameState.upgrade_price():
 				GameState.credits-=GameState.upgrade_price()
 				GameState.motor+=1
-				note(p,"引擎升级成功  ·  Lv. %d" % GameState.motor)
-			else:
-				note(p,"余额不足  ·  升级需要 $%d" % GameState.upgrade_price())
-		_:
-			return
+				note(p,"引擎升级成功 · Lv.%d"%GameState.motor)
+			else:note(p,"余额不足 · 需要 $%d"%GameState.upgrade_price())
+		_:return
 	SaveSystem.save_station(grid,cargo)
 
 func _unhandled_input(e):
@@ -392,13 +401,15 @@ func _unhandled_input(e):
 		return
 	var action=""
 	if e is InputEventKey and e.pressed and !e.echo:
-		action={KEY_SPACE:"go",KEY_E:"use",KEY_F:"door",KEY_Q:"drop",KEY_T:"sell",KEY_C:"fuel",KEY_R:"upgrade",KEY_M:"route"}.get(e.keycode,"")
+		action={KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_C:"fuel",KEY_R:"rotate" if players.has(multiplayer.get_unique_id()) and players[multiplayer.get_unique_id()].held>=0 else "upgrade",KEY_M:"route"}.get(e.keycode,"")
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: action="grab"
 			MOUSE_BUTTON_RIGHT: action="throw"
-			MOUSE_BUTTON_WHEEL_DOWN: slot=(slot+1)%8
-			MOUSE_BUTTON_WHEEL_UP: slot=(slot+7)%8
+			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
+				var me=players.get(multiplayer.get_unique_id())
+				if me and me.held>=0:action="rotate"
+				else:slot=posmod(slot+(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),grid.COUNT)
 	if action!="":
 		if multiplayer.is_server():
 			queued.append([1,action,slot,look])
@@ -433,21 +444,20 @@ func _physics_process(dt):
 	for p in players.values():
 		if p.peer!=1 and Time.get_ticks_msec()-p.last_input>360:
 			p.axes=Vector2.ZERO
-	if car.driver in players:
-		var driver=players[car.driver]
-		if !GameState.parked:
-			car.drive(dt,driver.axes)
-			if GameState.parked:
-				prepare_yard()
-				SaveSystem.save_station(grid,cargo)
-				for p in players.values():
-					note(p,"到达回收站  ·  货场在房车右侧")
+	var axes_driver=players[car.driver].axes if car.driver in players else Vector2.ZERO
+	car.drive(dt,axes_driver)
+	check_station()
+	cargo.tick()
 	for p in players.values():
+		var was_inside=p.inside
 		p.step(dt)
-		if p.held>=0:
-			Gun.pull(p,cargo.goods)
-	cargo.reset_strays()
+		if was_inside!=p.inside:adjust_view(p)
+		if p.held>=0:Gun.pull(p,cargo.goods)
 	grid.tick(dt)
+	autosave+=dt
+	if autosave>8.:
+		autosave=0.
+		SaveSystem.save_station(grid,cargo)
 	send_timer+=dt
 	if NetworkManager.online and send_timer>=.05:
 		send_timer=0
@@ -456,7 +466,7 @@ func _physics_process(dt):
 func _process(dt):
 	desert.meadow.journey_active=active
 	desert.meadow.vehicle_z=car.position.z
-	audio.motor(car.speed if active else 0)
+	audio.motor(absf(car.speed) if active else 0)
 	if !active or multiplayer.get_unique_id() not in players:
 		return
 	var p=players[multiplayer.get_unique_id()]
@@ -466,11 +476,12 @@ func _process(dt):
 	else:
 		camera.position=camera.position.lerp(p.eye(),1.0-exp(-dt*28.0))
 	camera.rotation=Vector3(look.y,look.x+(car.rotation.y if p.inside else 0),0)
-	gun.visible=!p.inside
-	if p.held>=0 and grid.cells[slot]>=0 and grid.free_cell(slot)>=0:
-		slot=grid.free_cell(slot)
-	grid.selection.visible=GameState.parked and (p.held>=0 or p.inside)
-	grid.selection.position=grid.at(slot)
+	gun.visible=!p.driving() and (!p.inside or p.held>=0)
+	var aiming=grid.preview(p,cargo.goods)
+	if aiming>=0:slot=aiming
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
 	ui.update_game(p,car,grid,slot,players.size(),cargo)
+
+func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:SaveSystem.save_station(grid,cargo)

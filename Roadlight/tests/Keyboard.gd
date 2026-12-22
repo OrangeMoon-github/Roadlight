@@ -1,41 +1,97 @@
 extends Node
-# Exercise normal menu and keyboard handlers, including W held on arrival.
-func press(key,down=true):
+var w
+var p
+var failed=false
+func check(ok,msg):
+	if ok:print("PASS ",msg)
+	else:
+		failed=true
+		print("FAIL ",msg," pos ",p.position," rv ",w.car.position," angle ",p.yaw," ",w.look," target ",w.car.target(p))
+
+func wait_ticks(ticks):
+	for i in ticks:await get_tree().physics_frame
+
+func key(code,down):
 	var e=InputEventKey.new()
-	e.keycode=key
+	e.keycode=code
 	e.pressed=down
 	Input.parse_input_event(e)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	await wait_ticks(3)
+
+func tap(code):
+	await key(code,true)
+	await key(code,false)
+
+func aim_at(pt):
+	var dir=(pt-p.eye()).normalized()
+	w.look=Vector2(atan2(-dir.x,-dir.z)-(w.car.rotation.y if p.inside else 0.),asin(dir.y))
+	await wait_ticks(3)
 
 func _ready():
-	SaveSystem.path="user://input_test_%s.json"%OS.get_process_id()
-	var w=preload("res://scenes/Main.tscn").instantiate()
+	SaveSystem.path="user://key_m2_%d.json"%OS.get_process_id()
+	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
 	await get_tree().process_frame
 	w.ui.options[0].pressed.emit()
-	assert(w.active)
-	await press(KEY_W)
-	for i in 1300:
-		if GameState.parked:
-			break
-		await get_tree().physics_frame
-	await press(KEY_W,false)
-	assert(GameState.parked and GameState.leg==1 and w.cargo.goods.size()==7)
-	assert(absf(GameState.fuel-50)<.02)
-	await press(KEY_E)
-	await press(KEY_E,false)
-	await press(KEY_F)
-	await press(KEY_F,false)
-	assert(!w.players[1].inside)
-	await press(KEY_F)
-	await press(KEY_F,false)
-	assert(w.players[1].inside)
-	await press(KEY_E)
-	await press(KEY_E,false)
-	assert(w.players[1].driving())
-	await press(KEY_SPACE)
-	await press(KEY_SPACE,false)
-	assert(!GameState.parked and w.car.position.z==0)
-	print("PASS menu, normal road, auto-stop, keyboard transitions and departure")
-	get_tree().quit()
+	p=w.players[1]
+	await wait_ticks(8)
+	check(w.car.contacts==4 and absf(w.car.position.y)<.03,"four springs settled")
+	check(!p.driving() and w.car.target(p)=="seat","start facing seat")
+	await tap(KEY_E)
+	check(p.driving(),"seat")
+	for c in w.car.controls:
+		if c.p.z> -2.4 or c.key=="leave":continue
+		await aim_at(w.car.to_global(c.p))
+		check(w.car.target(p)==c.key,c.key)
+		await tap(KEY_E)
+	await wait_ticks(28)
+	check(!w.car.opened[0] and !w.car.opened[1] and w.car.headlights and w.car.horn_serial==1,"dash states")
+	w.grid.put(0,2)
+	w.look=Vector2.ZERO
+	await key(KEY_W,true)
+	var max_y=0.
+	var pitch=0.
+	for i in 360:
+		await wait_ticks(1)
+		max_y=maxf(max_y,w.car.position.y)
+		pitch=maxf(pitch,absf(w.car.rotation.x))
+	print("hill ",max_y," ",pitch," car ",w.car.position)
+	check(max_y>4. and pitch>.13 and w.car.position.z< -54.,"hill")
+	for i in 800:
+		if w.car.position.z< -188:break
+		await wait_ticks(1)
+	check(w.car.position.z< -186 and w.car.speed>0 and w.cargo.goods.has(10),"passed depot without stopping")
+	check(w.grid.loads.has(0) and w.grid.loads[0].hp==100,"normal hill driving protects loads")
+	await key(KEY_W,false)
+	await tap(KEY_E)
+	check(!p.driving() and w.car.speed>0,"leave driver while moving")
+	await wait_ticks(65)
+	check(absf(w.car.speed)<.1,"unoccupied braking")
+	w.look=Vector2.ZERO
+	await key(KEY_S,true)
+	await wait_ticks(9)
+	await key(KEY_S,false)
+	await key(KEY_D,true)
+	await wait_ticks(23)
+	await key(KEY_D,false)
+	check(p.inside,"closed side blocks")
+	await aim_at(w.car.to_global(Vector3(1.,1.64,-1.155)))
+	await tap(KEY_E)
+	await wait_ticks(28)
+	check(w.car.opening[0]>.95,"lever opened")
+	w.look=Vector2.ZERO
+	await key(KEY_D,true)
+	await wait_ticks(27)
+	await key(KEY_D,false)
+	await wait_ticks(23)
+	check(!p.inside,"walk through side")
+	var floor_h=p.position.y
+	await tap(KEY_SPACE)
+	await wait_ticks(12)
+	check(p.position.y>floor_h+.72,"outside jump")
+	await wait_ticks(42)
+	await key(KEY_A,true)
+	await wait_ticks(34)
+	await key(KEY_A,false)
+	check(p.inside,"reboard")
+	get_tree().quit(1 if failed else 0)

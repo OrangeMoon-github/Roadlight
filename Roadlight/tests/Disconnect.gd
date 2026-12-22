@@ -4,6 +4,7 @@ var client
 var seen=false
 var elapsed=0.0
 func _ready():
+	SaveSystem.path="user://disconnect_m2_%d.json"%OS.get_process_id()
 	client="client" in OS.get_cmdline_user_args()
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)

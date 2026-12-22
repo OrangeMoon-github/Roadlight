@@ -1,5 +1,5 @@
 extends Node3D
-## Visual layer only. Keep the M1 driving surface, ray casts and depot clear.
+## Visual layer only. Share the road profile while keeping the depot clear.
 const UP = Vector3.UP
 const END = -GameState.DISTANCE
 const WATER = -2.6
@@ -16,12 +16,15 @@ var journey_active=false
 var vehicle_z=0.
 
 static func height(x,z):
+	return natural(x,z)+GameState.elevation(z)*(1.-smoothstep(8.,21.,absf(x)))
+
+static func natural(x,z):
 	var d=absf(x)
 	if d<8.:return -.045
 	if x<0:
 		var shore=18.+3.*sin(.072*z)+1.6*sin(.18*z)
 		return -.045 - 4.*smoothstep(9.,shore+6.,d)+.33*smoothstep(9.,16.,d)*sin(.35*z+.72*d)
-	var verge=10.+16.*(1.-smoothstep(14.,37.,abs(z-END)))
+	var verge=10.+16.*(1.-smoothstep(14.,37.,GameState.yard_distance(z)))
 	var rise=smoothstep(verge,verge+35.,d)
 	return -.045+rise*(6.+3.6*sin(x*.13+z*.067)+2.1*sin(z*.18)+1.4*cos(x*.41))
 
@@ -79,7 +82,7 @@ func ground():
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side in [-1,1]:
 		var last=[]
-		for j in range(-340,155):
+		for j in range(-650,155):
 			var z=float(j)
 			var row=[]
 			for i in range(88 if side>0 else 22):
@@ -103,8 +106,8 @@ func ground():
 	add_child(node)
 	var lake=MeshInstance3D.new()
 	lake.mesh=PlaneMesh.new()
-	lake.mesh.size=Vector2(450,740)
-	lake.position=Vector3(-226,WATER,-90)
+	lake.mesh.size=Vector2(450,1060)
+	lake.position=Vector3(-226,WATER,-270)
 	lake.material_override=mats[3]
 	add_child(lake)
 
@@ -130,11 +133,11 @@ func distant():
 		var prev=[]
 		for i in range(481):
 			var a=i*TAU/480
-			var ray=Vector3(sin(a),0,cos(a))
+			var ray=Vector3(sin(a),0,cos(a)*2.0)
 			var ring=[]
 			var radius=(205+j*63)*(1.+.09*sin(a*9))
 			var h=18+j*25+10*sin(a*12+j*5)+6*sin(a*31+j)+2*sin(a*97)+1.4*sin(a*133)
-			var base=Vector3(0,0,-90)
+			var base=Vector3(0,0,-270)
 			for k in 13:
 				var t=k/12.
 				var y=lerp(-11.,h,t)
@@ -156,7 +159,7 @@ func distant():
 	add_child(node)
 	for i in 70:
 		var x=pick([-1,1])*r(82,122)
-		var z=r(-303,93)
+		var z=r(-650,93)
 		var h=r(13,38)
 		var w=r(15,41)
 		add_batch("tower",Vector3(x,-8,z),Vector3(w,h,w),"517780")
@@ -164,28 +167,28 @@ func distant():
 
 func dressing():
 	# Clear the entrance, rear door, depot apron, turbine bases and road signs.
-	for i in 76:
-		var z=r(-256.,66.)
-		if abs(z-END)<21. or abs(z)<12.:continue
+	for i in 137:
+		var z=r(-597.,66.)
+		if GameState.yard_distance(z)<21. or abs(z)<12.:continue
 		grove(r(13.,51.),z,r(.71,1.91))
 	for z in [-218.,-196.,-152.,-111.,-76.,-43.,-22.,14.,49.]:
 		grove(r(-12.,-9.6),z,r(.82,1.28))
 	for p in [Vector3(12,1.5,4),Vector3(20,1.21,-7),Vector3(12,1.42,END-16),Vector3(10,1.35,END+16),Vector3(26,1.7,END-7),Vector3(28,1.4,END+4)]:
 		grove(p.x,p.z,p.y)
-	for i in 540:
-		var z=r(-257.,47.)
+	for i in 900:
+		var z=r(-597.,47.)
 		var x=pick([-1,1])*r(8.,21.)
-		if x>0 and abs(z-END)<15:continue
+		if x>0 and GameState.yard_distance(z)<15:continue
 		var size=r(.17,1.38)
 		ball(Vector3(x,height(x,z),z),Vector3(1.4,.76,1.)*size,pick(["748073","8c907b","5c6c67"]))
 	# Each section has its own visibility range to cull grass behind the driver.
-	for j in range(-250,50,10):
+	for j in range(-600,50,10):
 		var key="grass"+str(j)
 		meshes[key]=meshes.grass
-		for i in 2050:
+		for i in 1530:
 			var z=r(j,j+10)
 			var x=pick([1,-1])*r(6.63,21.5)
-			if x>0 and abs(z-END)<14.7:continue
+			if x>0 and GameState.yard_distance(z)<14.7:continue
 			var y=height(x,z)
 			if y<WATER+.38:continue
 			var p=Vector3(x,y-.02,z)
@@ -252,15 +255,12 @@ func _ready():
 	light(8.7,0.)
 
 func _process(dt):
-	# Derive the sunlight from the same leg and distance on both peers.
+	# Derive the sunlight from the vehicle position on both peers.
 	if not journey_active:
 		light(9.4,dt)
 		return
-	var progress=1. if GameState.parked else clampf(vehicle_z/END,0.,1.)
-	var trip=maxi(0,GameState.leg-(1 if GameState.parked else 0))
-	var hour=8.7+8.52*smoothstep(0.,1.,progress)
-	if trip%2:hour=25.92-hour
-	light(hour,dt)
+	var hours=clampf(vehicle_z/END,0.,3.)
+	light(8.7+3.8*hours,dt)
 
 func light(hour,dt):
 	weather_time+=dt

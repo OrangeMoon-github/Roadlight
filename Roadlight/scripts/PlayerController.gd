@@ -3,8 +3,8 @@ const G=preload("res://scripts/Geo.gd")
 const SEAT=Vector3(-.42,.72,-1.66)
 var peer:int
 var inside=true
-var offset=Vector3(.35,.72,-.56)
-var yaw=0.0
+var offset=Vector3(.22,.72,-.18)
+var yaw=.48
 var pitch=0.0
 var axes=Vector2.ZERO
 var held=-1
@@ -56,77 +56,105 @@ func update_pose():
 func eye():
 	return position+Vector3.UP*(1.31 if driving() else 1.59)
 
+var lift=0.
+var jump_speed=0.
+var grounded=true
+var turn=0
+var door_grace=0.
+
 func aim():
 	return -Basis.from_euler(Vector3(pitch,rotation.y,0)).z
+
+func jump():
+	if driving() or !grounded:return
+	grounded=false
+	if inside:jump_speed=2.94
+	else:velocity.y=5.95
+
+func seat():
+	if held>=0 or !inside:return false
+	if driving():
+		car.driver=0
+		offset=Vector3(.24,.72,-1.16)
+		yaw=0
+		pitch=-.25
+	elif !car.driver:
+		car.driver=peer
+		yaw=0.
+		pitch=-.045
+	else:return false
+	lift=0.
+	jump_speed=0.
+	grounded=true
+	update_pose()
+	return true
+
+func exit_walk(q):
+	inside=false
+	door_grace=.25
+	grounded=false
+	position=car.to_global(q)
+	velocity=Vector3.FORWARD.rotated(Vector3.UP,car.rotation.y)*car.speed
+	yaw+=car.rotation.y
+	update_pose()
 
 func step(dt):
 	if driving():
 		update_pose()
 		return
+	door_grace-=dt
 	var direction=Vector3(axes.x,0,axes.y).rotated(Vector3.UP,yaw)
 	if inside:
-		offset+=direction*dt*2.13
-		offset.z=clampf(offset.z,-2.16,2.89)
-		var space = .26 if offset.z>.04 or offset.z< -1.73 else .76
-		offset.x=clampf(offset.x,-.28 if offset.z<-.55 else -space,space)
-		if car.driver and offset.z< -1.26:
-			offset.x=maxf(.17,offset.x)
+		jump_speed-=18.*dt
+		lift=clampf(lift+jump_speed*dt,0.,.32)
+		grounded=lift<=0.
+		if grounded:jump_speed=0.
+		var q=offset+direction*dt*2.85
+		q.y=.72+lift
+		var side=car.opening[0]>.85 and absf(q.z+.51)<.365
+		var rear=car.opening[1]>.8 and absf(q.x)<.48
+		if side and q.x>1.21:
+			q.x=1.59
+			exit_walk(q)
+			return
+		if rear and q.z>3.23:
+			q.z=3.77
+			exit_walk(q)
+			return
+		q.z=clampf(q.z,-2.26,3.3 if rear else 2.91)
+		q.x=clampf(q.x,-.78,1.3 if side else .78)
+		if q.z>.04 and q.z<2.81:q.x=clampf(q.x,-.279,.279)
+		if q.z< -1.08:q.x=maxf(q.x,.09)
+		elif q.z<-.77:q.x=maxf(q.x,-.28)
+		offset=q
 	else:
-		velocity=direction*(7.25 if running and held<0 else 4.8)
-		velocity.y=-2
-		move_and_slide()
-		position.x=clampf(position.x,-6.72,19.52)
-		position.z=clampf(position.z,-GameState.DISTANCE-10.35,-GameState.DISTANCE+10.35)
-	update_pose()
-
-func near_door():
-	var p=car.to_local(position)
-	if Vector2(p.x-1.2,p.z+.51).length()<2.8 and p.x>0:
-		return 1
-	if Vector2(p.x,p.z-3.3).length()<2.85 and p.z>2:
-		return 2
-	return 0
-
-func door():
-	if !GameState.parked or driving() or held>=0:
-		return false
-	if inside:
-		if offset.z>1.15:
-			position=car.to_global(Vector3(0,.03,4.21))
-			yaw=PI
+		var local=car.to_local(position)
+		var move=car.global_basis.inverse()*direction
+		var side=car.opening[0]>.85 and absf(local.z+.51)<.365 and local.x>1.05 and local.x<1.72 and move.x<-.2
+		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>3.1 and local.z<3.88 and move.z<-.2
+		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
+			inside=true
+			offset=Vector3(.88,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,2.98)
+			yaw-=car.rotation.y
+			velocity=Vector3.ZERO
+			lift=0.
+			jump_speed=0.
+			grounded=true
 		else:
-			position=car.to_global(Vector3(2.08,.03,-.51))
-			yaw=-PI/2
-		inside=false
-	else:
-		var side=near_door()
-		if !side:
-			return false
-		offset=Vector3(.36,.72,-.51) if side==1 else Vector3(0,.72,2.72)
-		yaw=0.0
-		inside=true
-	pitch=-.14
+			var goal=direction*(7.5 if running and held<0 else 4.75)
+			var rate=dt*(38. if grounded else 14.)
+			velocity.x=move_toward(velocity.x,goal.x,rate)
+			velocity.z=move_toward(velocity.z,goal.z,rate)
+			velocity.y-=16.*dt
+			move_and_slide()
+			grounded=is_on_floor()
+			position.x=clampf(position.x,-8.65,25.)
+			position.z=clampf(position.z,GameState.END_Z-4,GameState.START_Z+5)
+			if position.y< -2.:position.y=GameState.elevation(position.z)+1.
 	update_pose()
-	return true
-
-func seat():
-	if !inside or held>=0 or !GameState.parked:
-		return false
-	if driving():
-		car.driver=0
-		offset=Vector3(.08,.72,-1.13)
-		yaw=-PI/2
-	elif car.driver==0 and offset.z<.2:
-		car.driver=peer
-		yaw=0
-	else:
-		return false
-	pitch=0
-	update_pose()
-	return true
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held]
+	return [peer,inside,position,offset,yaw,pitch,held,turn]
 
 func sync(row,local):
 	inside=row[1]
@@ -136,4 +164,5 @@ func sync(row,local):
 		yaw=row[4]
 		pitch=row[5]
 	held=row[6]
+	turn=row[7]
 	update_pose()

@@ -1,6 +1,6 @@
 extends Node3D
 const G = preload("res://scripts/Geo.gd")
-const END = -GameState.DISTANCE
+var END = -GameState.DISTANCE
 var rotors = []
 var meadow=preload("res://scripts/Meadow.gd").new()
 var yard
@@ -10,28 +10,74 @@ var last_road=[]
 
 func _ready():
 	add_child(meadow)
-	G.wall(self,Vector3(0,-.1,-90),Vector3(500,.2,900))
-	G.box(self,Vector3(0,-.075,-90),Vector3(11,.14,810),"656b71")
-	for s in [-1,1]:
-		G.box(self,Vector3(s*4.93,.001,-90),Vector3(.15,.01,810),"f4e3bd")
-		G.box(self,Vector3(s*.13,.001,-90),Vector3(.085,.01,810),"f4af4d")
-		G.box(self,Vector3(s*6,-.048,-90),Vector3(1.05,.06,810),"c6ae77")
-		for i in range(-5,22):
-			var z = i*-12.0
-			if s<0 or absf(z-END)>22:
-				G.box(self,Vector3(5.95*s,.43,z),Vector3(.14,.9,.17),"f6e2bc")
-				G.box(self,Vector3(5.95*s,.71,z),Vector3(.15,.18,.18),"ac4332")
-			if s<0 and i%2 == 0:
-				pole(Vector3(-8.5,0,z-6))
-		for i in range(3):
-			turbine(Vector3(s*(31+12*i),-4,64 if i==0 else 26-109*i))
-	for i in [45,105,153]:
-		var p=Vector3(6.7,0,-i)
-		G.box(self,p+Vector3(0,1.4,0),Vector3(.14,2.8,.16),"683f37")
-		G.box(self,p+Vector3(0,2.35,0),Vector3(2.8,1.35,.11),"fff9d6")
-		G.box(self,p+Vector3(0,2.35,.057),Vector3(2.7,1.25,.02),"146367")
-		G.sign_text(self,p+Vector3(0,2.35,.073),"DEPOT\n%d m  ↗" % (180-i),"fff5d9",.39)
-	build_yard()
+	build_road()
+	for side in [-1,1]:
+		for i in range(-4,50):
+			var z=-12.*i
+			var y=GameState.elevation(z)
+			if side<0 or GameState.yard_distance(z)>18.:
+				G.box(self,Vector3(5.95*side,y+.43,z),Vector3(.14,.9,.17),"f6e2bc")
+				G.box(self,Vector3(5.95*side,y+.71,z),Vector3(.15,.18,.18),"ac4332")
+			if side<0 and i%2==0:
+				pole(Vector3(-8.5,GameState.elevation(z-6),z-6))
+		for i in 6:
+			turbine(Vector3(side*(31+12*(i%3)),-4,64 if i==0 else 26-109*i))
+	for i in GameState.STOPS:
+		END=-GameState.DISTANCE*(i+1)
+		build_yard()
+		post.text="SCRAP   /   %02d"%(i+1)
+		for d in [45,105,153]:
+			var z=-i*GameState.DISTANCE-d
+			var p=Vector3(6.7,GameState.elevation(z),z)
+			G.box(self,p+Vector3(0,1.4,0),Vector3(.14,2.8,.16),"683f37")
+			G.box(self,p+Vector3(0,2.35,0),Vector3(2.8,1.35,.11),"fff9d6")
+			G.box(self,p+Vector3(0,2.35,.057),Vector3(2.7,1.25,.02),"146367")
+			G.sign_text(self,p+Vector3(0,2.35,.073),"DEPOT\n%d m  ↗"%(180-d),"fff5d9",.39)
+	for z in [GameState.START_Z+3,GameState.END_Z-3]:
+		for x in range(-5,6):
+			G.box(self,Vector3(x,.45,z),Vector3(1.,.9,.42),"ef8c44" if x%2 else "fff3c8")
+	for side in [-1,1]:
+		for d in range(-12,556,3):
+			if side>0 and (GameState.yard_distance(-d)<16 or d<12):continue
+			var h=GameState.elevation(-d)
+			G.box(self,Vector3(side*5.77,h+.47,-d),Vector3(.15,.14,3.02),"d6d3bd").rotation.x=atan((GameState.elevation(-d-1.5)-GameState.elevation(-d+1.5))/3.)
+			G.box(self,Vector3(side*5.77,h+.22,-d),Vector3(.1,.5,.08),"526575")
+
+func build_road():
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var xs=[-6.52,-5.5,-5.,-4.86,-.17,-.09,.09,.17,4.86,5.,5.5,6.52]
+	var colors=["c6ae77","656b71","f4e3bd","656b71","f4af4d","656b71","f4af4d","656b71","f4e3bd","656b71","c6ae77"]
+	var faces=PackedVector3Array()
+	for i in range(-1260,240):
+		var z=i*.5
+		var y=GameState.elevation(z)
+		var h=GameState.elevation(z+.5)
+		for j in colors.size():
+			var a=Vector3(xs[j],y,z)
+			var b=Vector3(xs[j+1],y,z)
+			var c=Vector3(xs[j],h,z+.5)
+			var d=Vector3(xs[j+1],h,z+.5)
+			st.set_color(Color(colors[j]))
+			for v in [a,b,c,c,b,d]:st.add_vertex(v)
+		for v in [Vector3(-22,y,z),Vector3(34,y,z),Vector3(-22,h,z+.5),Vector3(-22,h,z+.5),Vector3(34,y,z),Vector3(34,h,z+.5)]:
+			faces.append(v)
+	st.generate_normals()
+	var node=MeshInstance3D.new()
+	node.mesh=st.commit()
+	var mat=StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo=true
+	mat.vertex_color_is_srgb=true
+	mat.roughness=.85
+	node.material_override=mat
+	add_child(node)
+	var ground=StaticBody3D.new()
+	var shape=CollisionShape3D.new()
+	var surface=ConcavePolygonShape3D.new()
+	surface.set_faces(faces)
+	shape.shape=surface
+	ground.add_child(shape)
+	add_child(ground)
 
 func pole(p):
 	G.cyl(self,p+Vector3(0,4,0),.139,8.1,"794741")
@@ -93,17 +139,16 @@ func build_yard():
 				G.box(yard,p+Vector3(k,0,0),Vector3(.1,1.07,1.23),"64433a")
 
 func set_road():
-	var key=[GameState.seed_id,GameState.leg,GameState.scenic,GameState.parked]
+	var key=[GameState.seed_id,GameState.scenic]
 	if last_road==key:
 		return
 	last_road=key
 	if sand:
 		sand.queue_free()
 	sand=G.group(self)
-	if GameState.parked:
-		return
 	for point in GameState.sand_patches():
-		var n=G.group(sand,Vector3(point.x,0,point.y))
+		var n=G.group(sand,Vector3(point.x,GameState.elevation(point.y),point.y))
+		n.rotation.x=atan(GameState.elevation(point.y-.5)-GameState.elevation(point.y+.5))
 		G.oval(n,Vector3.ZERO,Vector3(4.42,.19,7.3),"bf6a3e")
 		for i in 3:
 			G.oval(n,Vector3(.28*(i-1),.042,1.65*i-1.65),Vector3(3.8,.22,2.7),"e7974c")
