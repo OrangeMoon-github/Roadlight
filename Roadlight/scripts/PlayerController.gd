@@ -63,12 +63,14 @@ func update_pose():
 	rotation.y=yaw+(car.rotation.y if inside else 0)
 	if sleeping:
 		var bed=car.cabin.pieces[1]
-		avatar.global_transform=car.global_transform*Transform3D(Basis(Vector3.UP,bed.rot*PI*.5)*Basis(Vector3.RIGHT,-PI/2),bed.pos+Vector3(0,.08,.84).rotated(Vector3.UP,bed.rot*PI*.5))
+		avatar.global_transform=car.global_transform*Transform3D(Basis(Vector3.UP,bed.rot*PI*.5)*Basis(Vector3.RIGHT,-PI/2),bed.pos+Vector3(0,.50,.84).rotated(Vector3.UP,bed.rot*PI*.5))
 	else:avatar.transform=Transform3D.IDENTITY
 	head.rotation.x=pitch
 
 func eye():
-	return position+Vector3.UP*(.46 if sleeping else 1.31 if driving() else 1.59)
+	var height=.46 if sleeping else 1.31 if driving() else 1.59
+	if inside and !roof and climb==0.:height=minf(height,2.67-offset.y)
+	return position+Vector3.UP*height
 
 var lift=0.
 var jump_speed=0.
@@ -159,7 +161,7 @@ func step(dt):
 			return
 		q.z=clampf(q.z,-2.26,5.8 if rear else 5.41)
 		q.x=clampf(q.x,-1.18,1.7 if side else 1.18)
-		if q.z>2.46 and q.z<5.34:q.x=clampf(q.x,-.35,.35)
+		if absf(q.z-4.56)<.82:q.x=clampf(q.x,-1.02,1.02) # wheel housings only
 		if q.z< -1.08:q.x=maxf(q.x,.09)
 		elif q.z<-.77:q.x=maxf(q.x,-.28)
 		if car.cabin.blocked(q):
@@ -168,6 +170,10 @@ func step(dt):
 			else:
 				q.x=offset.x
 				q.z=offset.z
+		# Step onto real loads wherever the player packed them. Lower the head
+		# slightly for tall cases so walking under the roof remains possible.
+		var rise=car.get_parent().grid.height_at(q)
+		q.y=.72+maxf(lift,rise)
 		offset=q
 	else:
 		var local=car.to_local(position)

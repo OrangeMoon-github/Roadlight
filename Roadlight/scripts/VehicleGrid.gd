@@ -2,13 +2,17 @@ extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const Cargo=preload("res://scripts/CargoSystem.gd")
 const TILE=Cargo.TILE
-const COUNT=32
+const COLS=8
 const ROWS=8
-const FLOOR=.746
+const COUNT=COLS*ROWS
+const FLOOR=.711
+const FRONT=2.69
+const WIDTH=COLS*TILE
+const DEPTH=ROWS*TILE
 var cells=PackedInt32Array()
 var loads={}
 var installed={}
-var dots=[]
+var area
 var selection
 var phantom
 var valid_mat
@@ -19,16 +23,18 @@ signal broken(kind:int,where:Vector3)
 func _ready():
 	cells.resize(COUNT)
 	cells.fill(-1)
-	for bay in 2:
-		var group=G.group(self)
-		dots.append(group)
-		for row in 9:
-			for col in 3:
-				var pt=at(bay*16)+Vector3((col-.5)*TILE,.016,(row-.5)*TILE)
-				G.oval(group,pt,Vector3(.043,.022,.043),"86ffde")
-		group.hide()
-	for i in COUNT:
-		G.box(self,at(i)-Vector3.UP*.016,Vector3(.284,.03,.284),"245165" if i<16 else "905731")
+	area=MeshInstance3D.new()
+	var plane=PlaneMesh.new()
+	plane.size=Vector2(WIDTH,DEPTH)
+	area.mesh=plane
+	area.position=Vector3(0,FLOOR+.007,FRONT+DEPTH*.5)
+	area.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://shaders/cargo_area.gdshader")
+	mat.set_shader_parameter("cells",Vector2(COLS,ROWS))
+	area.material_override=mat
+	area.hide()
+	add_child(area)
 	selection=G.group(self)
 	phantom=G.box(selection,Vector3.ZERO,Vector3.ONE,"62ffe5")
 	valid_mat=tint("58ffb8")
@@ -44,11 +50,14 @@ func tint(color):
 	return m
 
 func at(i):
-	var x=(-.87 if i<16 else .87)+(i%2-.5)*TILE
-	return Vector3(x,FLOOR,2.89+floori((i%16)/2.)*TILE)
+	return Vector3((i%COLS+.5)*TILE-WIDTH*.5,FLOOR,FRONT+(i/COLS+.5)*TILE)
 
 func code(i):
-	return ("A" if i<16 else "B")+str(i%16+1)
+	return "%c%d"%[65+i%COLS,1+i/COLS]
+
+# M2 and M3 used two separate 2x8 racks. Preserve each footprint and side.
+func legacy_cell(i):
+	return (i%16)/2*COLS+i%2+(COLS-2 if i>=16 else 0)
 
 func size_of(k,angle):
 	var s=Cargo.TYPES[k].footprint
@@ -56,10 +65,10 @@ func size_of(k,angle):
 
 func space(i,k,angle):
 	var footprint=size_of(k,angle)
-	if i<0 or i>=COUNT or i%2+footprint.x>2 or (i%16)/2+footprint.y>ROWS:return []
+	if i<0 or i>=COUNT or i%COLS+footprint.x>COLS or i/COLS+footprint.y>ROWS:return []
 	var list=[]
 	for z in footprint.y:
-		for x in footprint.x:list.append(i+x+z*2)
+		for x in footprint.x:list.append(i+x+z*COLS)
 	return list
 
 func center(i,k,angle):
@@ -74,7 +83,7 @@ func fits(i,k,angle):
 	return true
 
 func can_reach(p):
-	if p.inside:return true
+	if p.inside:return !p.roof
 	var a=to_local(p.eye())
 	var car=get_parent()
 	var rear=car.opening[1]>.8 and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
@@ -102,7 +111,7 @@ func pointed_load(p):
 		if !get_world_3d().direct_space_state.intersect_ray(ray).is_empty():return -1
 	return result
 
-# Intersect the camera ray with the two storage floors in vehicle coordinates.
+# Intersect the camera ray with the rear storage floor in vehicle coordinates.
 # Both preview and host validation call this method, using their own transforms.
 func aim(p,k,angle):
 	var a=to_local(p.eye())
@@ -111,23 +120,27 @@ func aim(p,k,angle):
 	var t=(FLOOR-a.y)/ray.y
 	if t<0 or t>4.6:return -1
 	var hit=a+ray*t
-	if hit.z<2.52 or hit.z>5.46 or absf(hit.x)>1.23:return -1
+	if hit.z<FRONT or hit.z>FRONT+DEPTH or absf(hit.x)>WIDTH*.5:return -1
 	if !can_reach(p):return -1
-	var bay=0 if hit.x<0 else 1
 	var s=size_of(k,angle)
-	var rel=(hit-at(bay*16))/TILE
+	var rel=(hit-at(0))/TILE
 	var row=clampi(roundi(rel.z-(s.y-1)*.5),0,ROWS-s.y)
-	var col=clampi(roundi(rel.x-(s.x-1)*.5),0,2-s.x)
-	return bay*16+row*2+col
+	var col=clampi(roundi(rel.x-(s.x-1)*.5),0,COLS-s.x)
+	return row*COLS+col
+
+func height_at(point):
+	var col=floori((point.x+WIDTH*.5)/TILE)
+	var row=floori((point.z-FRONT)/TILE)
+	if col<0 or col>=COLS or row<0 or row>=ROWS:return 0.
+	var anchor=cells[row*COLS+col]
+	return 0. if anchor<0 else Cargo.TYPES[loads[anchor].kind].height
 
 func preview(p,goods):
 	selection.hide()
-	for group in dots:group.hide()
-	if p.held not in goods:return -1
+	area.visible=p.held in goods and can_reach(p)
+	if !area.visible:return -1
 	var k=goods[p.held].get_meta("kind")
 	var i=aim(p,k,p.turn)
-	if can_reach(p):
-		for group in dots:group.show()
 	if i<0:return -1
 	selection.show()
 	selection.position=center(i,k,p.turn)
@@ -144,7 +157,7 @@ func put(i,k,angle=0,hp=100):
 	n.position=center(i,k,angle)
 	n.rotation.y=angle*PI*.5
 	installed[i]=n
-	EventBus.cargo_installed.emit(i/16,i%16,k)
+	EventBus.cargo_installed.emit(0,i,k)
 	return true
 
 func erase(i):
@@ -158,7 +171,7 @@ func erase(i):
 func clear_all():
 	for i in loads.keys():erase(i)
 	selection.hide()
-	for g in dots:g.hide()
+	area.hide()
 
 func shock(strength):
 	if strength<=2.:return

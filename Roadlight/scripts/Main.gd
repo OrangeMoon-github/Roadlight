@@ -20,7 +20,6 @@ var active=false
 var pending=false
 var paused=false
 var look=Vector2.ZERO
-var slot=0
 var syncer
 # Commands are reliable. Only the host publishes the 20 Hz simulation snapshot.
 var order=0
@@ -144,7 +143,6 @@ func play():
 	ui.in_game()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	look=Vector2(.48,-.53)
-	slot=0
 	autosave=0.
 	last_station=0
 	horn_seen=-1
@@ -433,8 +431,8 @@ func act(p,action,cell):
 	match action:
 		"sell":note(p,"出售货舱物资  + $%d"%grid.sell())
 		"fuel":
-			if grid.compress(cell):note(p,"压油完成")
-			else:note(p,"请选中有货的格位，并预留油箱空间")
+			if grid.compress(grid.pointed_load(p)):note(p,"压油完成")
+			else:note(p,"请对准已固定的货物，并预留油箱空间")
 		"upgrade":
 			if GameState.motor>=4:note(p,"引擎已满级")
 			elif GameState.credits>=GameState.upgrade_price():
@@ -480,8 +478,7 @@ func _unhandled_input(e):
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
 				if me.hammer:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
 				elif me.held>=0:action="rotate"
-				else:slot=posmod(slot+(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),grid.COUNT)
-	if action!="":issue(action,slot)
+	if action!="":issue(action,0)
 
 func _physics_process(dt):
 	if !active:
@@ -563,11 +560,12 @@ func _process(dt):
 	gun.visible=!tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
 	hammer.visible=p.hammer and !tablet.opened
 	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
-	var aiming=grid.preview(p,cargo.goods)
-	if aiming>=0:slot=aiming
+	grid.preview(p,cargo.goods)
+	var stow=Vector3(.453,-.386,-.508) if grid.area.visible else Vector3(.294,-.244,-.508)
+	gun.position=gun.position.lerp(stow,1.-exp(-dt*18.))
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
-	ui.update_game(p,car,grid,slot,players.size(),cargo,camera,dt)
+	ui.update_game(p,car,grid,players.size(),cargo,camera,dt)
 	car.cabin.describe(p,ui)
 	var supply=supplies.target(p)
 	if supply>=0:

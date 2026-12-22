@@ -31,7 +31,19 @@ static func pull(player,goods):
 	var length=1.04 if player.inside else 2.16
 	var desired=player.eye()+player.aim()*length-Vector3.UP*.16
 	var local=player.car.to_local(player.eye())
-	if !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
+	if player.inside and local.z>1.55:
+		# Carry to the side of the reticle on the deck, keeping the case
+		# between the wheel wells as the player turns towards a wall.
+		var local_goal=player.car.to_local(desired)
+		if local_goal.z>2.45:
+			var lateral=player.aim().cross(Vector3.UP).normalized()
+			var shift=smoothstep(2.45,2.74,local_goal.z)
+			var offset=player.car.global_basis.inverse()*lateral*(.71*shift)
+			local_goal-=offset
+			local_goal.x=clampf(local_goal.x,-.92,.92)
+			local_goal.z=clampf(local_goal.z,2.46,5.36)
+			desired=player.car.to_global(local_goal)
+	elif !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
 		# Stage the box above the sill while the player picks a floor location.
 		var staging=player.car.to_local(desired)
 		staging.x=clampf(staging.x,-.44,.44)

@@ -14,13 +14,17 @@ func _ready():
 	SaveSystem.path="user://preview_%d.json"%OS.get_process_id()
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
-	if "inspect" not in OS.get_cmdline_user_args():await snap("Title")
+	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args():await snap("Title")
 	w.menu("solo")
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
 	if "inspect" in OS.get_cmdline_user_args():
 		await inspect(p)
+		get_tree().quit()
+		return
+	if "layout" in OS.get_cmdline_user_args() or "guide" in OS.get_cmdline_user_args():
+		await layout(p)
 		get_tree().quit()
 		return
 	if "cabin" in OS.get_cmdline_user_args():
@@ -45,8 +49,8 @@ func _ready():
 	w.car.rotation=Vector3.ZERO
 	p.inside=false
 	p.position=Vector3(.08,.02,-173.1)
-	w.grid.put(4,2,0,72)
-	w.grid.put(19,0,0,89)
+	w.grid.put(5,2,0,72)
+	w.grid.put(25,0,0,89)
 	w.grid.put(0,1,0,97)
 	w.cargo.create(50,1,Vector3(.3,1.32,-175.18))
 	p.held=50
@@ -98,9 +102,9 @@ func inspect(p):
 	await snap("Motor")
 
 func cabin(p):
-	p.offset=Vector3(0,.72,-1.04)
+	p.offset=Vector3(.05,.72,-.95)
 	p.update_pose()
-	aim_at(p,Vector3(.28,1.57,1.92))
+	aim_at(p,Vector3(0,1.62,1.68))
 	await snap("Cabin")
 	w.act(p,"hammer",0)
 	aim_at(p,Vector3(1.,1.43,1.18))
@@ -136,3 +140,33 @@ func cabin(p):
 	p.position=Vector3(5.19,0.,2.22)
 	aim_at(p,w.supplies.goods[1].global_position+Vector3.UP*.18)
 	await snap("Supplies")
+
+func layout(p):
+	p.offset=Vector3(.05,.72,-.95)
+	p.update_pose()
+	aim_at(p,Vector3(0,1.62,1.68))
+	if "guide" not in OS.get_cmdline_user_args():await snap("Cabin")
+	p.offset=Vector3(0,.72,1.89)
+	p.update_pose()
+	aim_at(p,Vector3(0,.711,3.72))
+	if "guide" not in OS.get_cmdline_user_args():await snap("EmptyDeck")
+	p.pitch=w.look.y
+	p.yaw=w.look.x
+	p.update_pose()
+	var b=w.cargo.create(50,1,p.eye()+Vector3(0,-.77,.82))
+	b.gravity_scale=0
+	b.set_meta("holder",1)
+	p.held=50
+	p.turn=1
+	for i in 32:await get_tree().physics_frame
+	await snap("CargoGuide")
+	if "guide" in OS.get_cmdline_user_args():return
+	w.act(p,"use",0)
+	await snap("LoadedDeck")
+	w.notice_timer=0
+	p.offset=Vector3(0,.72,2.49)
+	p.update_pose()
+	aim_at(p,Vector3(-.92,1.35,.74))
+	await snap("Bed")
+	aim_at(p,Vector3(1.03,1.646,1.))
+	await snap("Kitchen")

@@ -138,6 +138,11 @@ func update_view(camera,p,cargo,grid,control,dt):
 			var rect=Rect2(center-128.,maxf(68.,pt.y-h-23.),256.,h)
 			if rect.end.y>pt.y-4.:
 				rect.position.x=clampf(pt.x+82.,12.,size.x-268.)
+			# Keep the label clear of navigation, health and heat warnings.
+			if rect.position.x<336. and rect.position.y<275.:
+				rect.position.x=336.
+			if p.held==focus and grid.area.visible:
+				rect.position.y=minf(rect.position.y,88.)
 			card={"rect":rect,"tip":pt,"kind":k,"hp":hp,"extra":extra,"footprint":footprint}
 			occupied.append(rect.grow(10))
 			cargo.muted_markers[focus]=true
@@ -214,7 +219,7 @@ func _draw():
 	var hit=hits.get(focus)
 	var pin=card.tip.round()-Vector2(0,4)
 	if pin.y>card.rect.end.y:
-		draw_line(Vector2(pos.x+128,card.rect.end.y),pin,c,1.75,true)
+		draw_line(Vector2(clampf(pin.x,pos.x+12.,pos.x+244.),card.rect.end.y),pin,c,1.75,true)
 		draw_colored_polygon(PackedVector2Array([pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5),pin-Vector2(5,0)]),c)
 	draw_style_box(panel,Rect2(pos,card.rect.size))
 	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),c)

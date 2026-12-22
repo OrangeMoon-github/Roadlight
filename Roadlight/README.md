@@ -1,4 +1,4 @@
-# 余晖公路 · M3 房车生活
+# 余晖公路 · M3.1 房车生活
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -14,17 +14,17 @@
 | --- | --- |
 | autoload/NetworkManager.gd | ENet 连接和断开，默认 1 个房主和 1 个客机 |
 | autoload/GameState.gd | 路段、路线、经济和升级参数 |
-| autoload/SaveSystem.gd | 版本化 JSON 存档，保存车辆位置、开关、站点生成记录、货物状态，兼容读取 M1、M2 和 M2.1 |
+| autoload/SaveSystem.gd | 版本化 JSON 存档，保存车辆位置、开关、站点生成记录、货物状态，兼容读取 M1、M2、M2.1 和 M3 |
 | scripts/Main.gd | 场景生命周期、输入、服务器校验和同步、站点操作 |
 | scripts/PlayerController.gd | 车外角色物理、车内局部位置、驾驶位与车门 |
 | scripts/VehicleController.gd | CharacterBody3D、贴地射线、车速与转向、车体材质和驾驶舱 |
-| scripts/VehicleGrid.gd | 主货区两个 2×8 货架，出售和压油 |
+| scripts/VehicleGrid.gd | 连续 8×8 货区，举货时用 cargo_area.gdshader 绘制点阵及圆角边框，支持瞄准压油 |
 | scripts/GravityGun.gd、CargoSystem.gd、LoadBody.gd | 射线抓取、刚体牵引、投掷、拾取所有权、货物网络编码 |
 | data/*.tres | 货名、颜色、价格、压油量、物品温度、占格和高度，可在检查器修改 |
 | scripts/Desert.gd、Geo.gd | 公路、风机、站点、积沙与程序化几何 |
 | scripts/Meadow.gd、shaders/ | 湖面、远山、树木、草地、云层、日照和雾 |
 | scripts/Cabin.gd、Fixtures.gd | 装修、设备、窗帘、天窗和梯子，家具品质用 0 到 3 表示三级至特级 |
-| scripts/Thermal.gd | 每个模块实例各自维护温度。当前房车只有一个主舱，左右货架均计入主舱 |
+| scripts/Thermal.gd | 每个模块实例各自维护温度。当前房车只有一个主舱，整个车尾均计入主舱 |
 | scripts/Survival.gd | 三段生命、体力、热伤害与燃烧、背包占格，预留 cold_exposure 信号 |
 | scripts/Tablet.gd、Supplies.gd | 平板交互、物资拾取与领取位掩码 |
 | scripts/Inspection.gd | 将货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
@@ -37,7 +37,7 @@
 
 在 data/*.tres 里设置 category，可选的 traits 字符串数组每项显示一行。物品温度直接读取 temperature，旋转后的尺寸取自货舱占格逻辑。traits 只负责展示，不改变数值。新增中文词条时须在 Roadlight.otf 中包含对应字形。
 
-房主在 LoadBody 的碰撞扣减和 VehicleGrid.shock 的每个货物锚点发出受损事件。Main 使用可靠 RPC 通知搭档，包含变更前后的耐久和撞击位置。散货用原 ID，固定货物用负数 −1 − 锚点索引。信息卡跟随目标，未瞄准时小条持续 1.6 秒。货物破碎后，短条保留在最后的世界位置。双方需使用同一游戏版本。M3 存档格式为版本 4，主机保存自己的背包和共享车舱。
+房主在 LoadBody 的碰撞扣减和 VehicleGrid.shock 的每个货物锚点发出受损事件。Main 使用可靠 RPC 通知搭档，包含变更前后的耐久和撞击位置。散货用原 ID，固定货物用负数 −1 − 锚点索引。信息卡跟随目标，未瞄准时小条持续 1.6 秒。货物破碎后，短条保留在最后的世界位置。双方需使用同一游戏版本。M3.1 存档格式为版本 5，主机保存自己的背包和共享车舱。
 
 ## 湖岸画面
 
@@ -65,6 +65,7 @@ blender -b -t 3 -P Source/build_rv.py
 ```sh
 godot --headless --import
 godot --headless --fixed-fps 60 res://tests/CabinTest.tscn
+godot --headless --fixed-fps 60 res://tests/DeckTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```
@@ -82,6 +83,7 @@ godot --headless res://tests/Playtest.tscn -- client
 godot --fixed-fps 12 res://tests/Preview.tscn
 godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin
+godot --fixed-fps 8 res://tests/Preview.tscn -- layout
 ```
 
 发布预设已排除 tests 目录。重新导出需要安装同版导出模板。字体来自 Noto Sans CJK SC 的字形子集，新增文案时可替换成完整字体，授权见 assets/OFL.txt。

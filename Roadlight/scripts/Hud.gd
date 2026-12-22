@@ -20,16 +20,12 @@ var mode
 var stats
 var prompt
 var bottom
-var cargo_slots=[]
-var manifest
 var speed
 var meter
 var dot
 var detail
-var stop
 var saved_button
 var host_continue
-var help
 var notes
 
 func layer():
@@ -131,7 +127,7 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 3   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 3.1   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -154,13 +150,6 @@ func _ready():
 	speed=panel(game,26,-135,212,108,"102833eb",0,1)
 	meter=label(speed,"",16,5,188,57,32,Honey)
 	notes=label(speed,"",16,61,186,36,15)
-	manifest=panel(game,-286,-220,260,192,"102833ea",1,1)
-	stop=label(manifest,"",14,7,230,35,16,Mint)
-	for j in 32:
-		var bay=j/16
-		var a=panel(manifest,13+(j%16)/2*29,45+bay*55+(j%2)*24,26,21,"294853")
-		cargo_slots.append(label(a,"",0,0,26,21,11,Cream,1))
-	help=label(manifest,"",14,149,240,32,15)
 	pause_layer=layer()
 	var veil=ColorRect.new()
 	pause_layer.add_child(veil)
@@ -198,7 +187,7 @@ func waiting():
 	saved_button.hide()
 	host_continue.hide()
 
-func update_game(p,car,grid,slot,count,cargo,camera,dt):
+func update_game(p,car,grid,count,cargo,camera,dt):
 	var seats="单人" if !NetworkManager.online else ("房主" if multiplayer.is_server() else "搭档")+"  %d/2"%count
 	var station=GameState.nearest(car.position.z)
 	var zone=GameState.yard_distance(car.position.z)<14.
@@ -211,21 +200,6 @@ func update_game(p,car,grid,slot,count,cargo,camera,dt):
 	speed.visible=p.driving()
 	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
 	notes.text=("倒车" if car.speed<-.1 else "前进")+"   /   "+("灯亮" if car.headlights else "灯灭")+"   /   "+("门开" if true in car.opened else "门关")
-	manifest.visible=p.held>=0 or (p.inside and p.offset.z>2.24 and !p.roof and !p.hammer)
-	if manifest.visible:
-		stop.text="主货区   /   左右货架"
-		for i in 32:
-			var el=cargo_slots[i]
-			var id=grid.cells[i]
-			var d=grid.loads.get(id)
-			el.text=str(d.hp) if id==i else ""
-			var color=Cargo.TYPES[d.kind].color.to_html(false) if d else "294853"
-			el.add_theme_color_override("font_color",Color(Ink))
-			var box=el.get_parent().get_theme_stylebox("panel")
-			box.bg_color=Color(color)
-			box.set_border_width_all(2 if i==slot else 0)
-			box.border_color=Color("fff5de")
-		help.text="耐久    /    %s     ·     共 $%d"%[grid.code(slot),grid.total()]
 	detail.text=""
 	var control=car.aimed_control(p)
 	var key=control.get("key","")
@@ -257,11 +231,11 @@ func update_game(p,car,grid,slot,count,cargo,camera,dt):
 			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
 			if car.position.z<GameState.END_Z+9:detail.text="测试路终点 · 按 S 倒车"
 	elif p.inside:
-		bottom.text="T 出售    C 压油    R 升级    滚轮 选格" if shop else "E 互动    H 小锤    Tab 背包    空格 跳跃"
+		bottom.text="T 出售  $%d    对准货物 C 压油    R 升级"%grid.total() if shop else "E 互动    H 小锤    Tab 背包    空格 跳跃"
 	else:
 		bottom.text="左键 抓货    Shift 奔跑    空格 跳跃    E 操作拉杆"
 		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
 	if inspector.focus!=null:
-		if inspector.focus<0:detail.text="左键 取下    ·    "+grid.code(-1-inspector.focus)
+		if inspector.focus<0:detail.text="左键 取下"+("    C 压油" if p.inside and GameState.parked else "")
 		elif cargo.goods[inspector.focus].get_meta("holder"):detail.text="搭档正在搬运"
 		else:detail.text=""

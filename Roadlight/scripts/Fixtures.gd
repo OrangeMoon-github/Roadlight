@@ -11,28 +11,95 @@ static func rod(n,a,b,r,col):
 	part.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
 	return part
 
+# Fixed joinery follows the side walls and leaves the hatch and rear deck clear.
+const LOCKERS=[Vector3(1.255,2.68,1.29),Vector3(-1.255,2.68,1.78)]
+const LOCKER_SIZE=[Vector3(.38,.34,2.28),Vector3(.38,.34,1.34)]
+static func trim(n):
+	for j in 2:
+		var center=LOCKERS[j]
+		var side=signf(center.x)
+		var width=LOCKER_SIZE[j].z
+		var count=3 if j==0 else 2
+		G.part(n,center,LOCKER_SIZE[j],"885a3d","oak",.03)
+		for i in count:
+			var z=center.z+width*((i+.5)/count-.5)
+			G.part(n,Vector3(side*1.056,2.695,z),Vector3(.047,.27,width/count-.02),"ffebc6","hide",.021)
+			G.part(n,Vector3(side*1.026,2.602,z),Vector3(.028,.023,.17),TEAL,"alloy",.008)
+		G.part(n,Vector3(side*1.18,2.502,center.z),Vector3(.045,.016,width-.1),"ffe09b")
+		G.part(n,Vector3(side*1.42,1.21,3.98),Vector3(.044,.92,3.22),"c99060","oak",.012)
+		G.part(n,Vector3(side*1.393,1.603,3.98),Vector3(.072,.049,3.22),"79462f","oak")
+		for i in 4:
+			G.part(n,Vector3(side*1.394,.87+i*.19,3.98),Vector3(.012,.009,3.216),"956039","oak")
+		G.part(n,Vector3(side*1.35,2.788,4.04),Vector3(.143,.12,3.03),"bb8050","oak",.032)
+		G.part(n,Vector3(side*.86,2.84,1.13),Vector3(.043,.036,2.73),"c28850","oak")
+	# Narrow timber ceiling seams, a woven threshold mat and a warm backsplash.
+	for z in [2.59,3.61,4.63,5.46]:
+		G.part(n,Vector3(0,2.848,z),Vector3(2.63,.023,.053),"d39e6c","oak",.008)
+	G.part(n,Vector3(.93,.713,-.51),Vector3(.87,.012,.77),"266466","hide",.005)
+	for side in [-1,1]:
+		for i in 3:
+			G.box(n,Vector3(.93,.72,-.51+side*(.27+i*.036)),Vector3(.84,.002,.014),"ffd498")
+	G.part(n,Vector3(1.431,2.03,1.29),Vector3(.026,.84,2.26),"b87649","oak")
+	for j in 7:
+		G.box(n,Vector3(1.416,1.68+j*.109,1.29),Vector3(.006,.007,2.25),"8a542f")
+	# Window sill and rail beside the bed.
+	G.part(n,Vector3(-1.39,1.577,.225),Vector3(.106,.039,1.6),"bd8455","oak")
+	G.part(n,Vector3(-1.42,1.319,.78),Vector3(.046,.46,2.65),"417370","hide",.02)
+	for i in 11:
+		G.part(n,Vector3(-1.39,1.32,-.4+i*.235),Vector3(.03,.423,.221),"508681","hide",.014)
+
+static func kitchenette(n):
+	G.part(n,Vector3(0,-.549,0),Vector3(.55,.082,1.50),"253b41")
+	G.part(n,Vector3(0,-.13,0),Vector3(.60,.756,1.56),"22474a")
+	G.part(n,Vector3(0,.264,0),Vector3(.67,.077,1.64),"d49658","oak",.027)
+	for j in 2:
+		var z=-.37+j*.517
+		G.part(n,Vector3(-.307,-.124,z),Vector3(.035,.70,.493),"407f7c")
+		G.part(n,Vector3(-.335,.117,z),Vector3(.017,.024,.177),"edb464","alloy",.007)
+	for i in 3:
+		var y=.113-i*.236
+		G.part(n,Vector3(-.307,y,.526),Vector3(.035,.217,.45),"eec592","oak")
+		G.part(n,Vector3(-.333,y,.526),Vector3(.018,.024,.13),TEAL,"alloy",.007)
+	G.part(n,Vector3(-.306,-.125,-.716),Vector3(.036,.70,.145),"407f7c")
+	# Inset basin with chrome rim and a bent mixer tap.
+	G.part(n,Vector3(-.028,.309,-.407),Vector3(.452,.027,.54),"c2c4b7","steel",.012)
+	G.part(n,Vector3(-.028,.323,-.407),Vector3(.383,.012,.466),"3f5b61","alloy",.006)
+	G.cyl(n,Vector3(.032,.33,-.407),.039,.005,"bbc1b8")
+	rod(n,Vector3(.239,.30,-.407),Vector3(.239,.535,-.407),.018,"bfc7b9")
+	rod(n,Vector3(.239,.535,-.407),Vector3(.051,.535,-.407),.019,"bfc7b9")
+	rod(n,Vector3(.051,.535,-.407),Vector3(.051,.486,-.407),.02,"aabfbb")
+	G.cyl(n,Vector3(.239,.318,-.407),.041,.035,TEAL)
+	G.part(n,Vector3(0,.314,.364),Vector3(.496,.032,.669),"182e39","alloy")
+	for z in [.22,.503]:
+		G.cyl(n,Vector3(.019,.334,z),.129,.012,"768988",1.,28)
+		G.cyl(n,Vector3(.019,.341,z),.112,.009,"203641",1.,28)
+		G.cyl(n,Vector3(-.177,.348,z),.031,.039,GOLD)
+
+static func bed(n):
+	# The mattress, quilt and drawers move with the floor-mounted bed.
+	G.part(n,Vector3(0,-.355,0),Vector3(.71,.07,1.92),"573b2b","oak")
+	G.part(n,Vector3(0,-.161,0),Vector3(.776,.324,2.01),"885435","oak")
+	for side in [-1,1]:
+		for j in 3:
+			var z=(j-1)*.647
+			G.part(n,Vector3(.393*side,-.17,z),Vector3(.034,.251,.622),"d59a60","oak")
+			G.part(n,Vector3(.412*side,-.117,z),Vector3(.016,.034,.125),TEAL,"alloy")
+	G.part(n,Vector3(0,.011,0),Vector3(.84,.054,2.06),"f0c489","oak",.016)
+	G.part(n,Vector3(0,.12,0),Vector3(.811,.178,2.018),"fff3d8","hide",.071)
+	G.part(n,Vector3(0,.241,.291),Vector3(.834,.12,1.457),"297473","hide",.053)
+	G.part(n,Vector3(0,.293,-.343),Vector3(.833,.079,.236),"9ccfc1","hide",.034)
+	G.part(n,Vector3(0,.289,-.726),Vector3(.664,.177,.434),"fff4dc","hide",.085)
+	G.part(n,Vector3(0,.308,.69),Vector3(.837,.04,.48),"e28b43","hide",.018)
+	for s in [-1,1]:
+		for i in 2:
+			G.part(n,Vector3(0,.329,.69+s*(.146+.042*i)),Vector3(.818,.006,.021),CREAM,"hide",.002)
+	for i in 6:
+		G.part(n,Vector3((i-2.5)*.125,.302,.09),Vector3(.006,.004,.493),"52948c","hide",.001)
+
 static func build(n,k):
 	match k:
-		0:
-			G.part(n,Vector3(0,-.442,0),Vector3(.49,.066,1.01),"193e4a")
-			G.part(n,Vector3(0,-.025,0),Vector3(.53,.77,1.05),TEAL)
-			G.part(n,Vector3(0,.365,0),Vector3(.64,.09,1.16),WOOD,"oak",.031)
-			for side in [-1,1]:
-				for i in 3:
-					G.part(n,Vector3(side*.277,.19-.209*i,0),Vector3(.03,.195,.96),"3d8280")
-					G.part(n,Vector3(side*.301,.2-.209*i,0),Vector3(.018,.026,.26),GOLD,"steel")
-			G.part(n,Vector3(0,.426,.23),Vector3(.43,.03,.51),"ffe0a6","oak")
-			G.cyl(n,Vector3(.12,.442,-.28),.058,.065,CREAM)
-		1:
-			# A sagging woven sling with suspension cords and a pillow.
-			for i in 24:
-				var z=(i-11.5)*.073
-				var panel=G.part(n,Vector3(0,-.22+z*z*.43,z),Vector3(.58,.056,.087),["ce6a42","e58c50","f2d693","e58c50"][i%4],"hide",.012)
-				panel.rotation.x=-atan(.86*z)
-			for side in [-1,1]:
-				rod(n,Vector3(-.287,.1,side*.87),Vector3(.287,.1,side*.87),.03,WOOD)
-				for i in 5:rod(n,Vector3(i*.128-.256,.1,side*.87),Vector3(-.28,.39,side*1.045),.009,CREAM)
-			G.part(n,Vector3(0,.02,-.59),Vector3(.49,.15,.32),"ffe4ac","hide",.07).rotation.x=.49
+		0:kitchenette(n)
+		1:bed(n)
 		2:
 			G.cyl(n,Vector3(0,.046,0),.224,.077,TEAL,1.,40)
 			G.cyl(n,Vector3(0,.003,0),.225,.031,GOLD,1.,40)

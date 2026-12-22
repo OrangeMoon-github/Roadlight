@@ -96,7 +96,7 @@ func solo():
 	pt.y=grid.FLOOR
 	point(car.to_global(pt))
 	await ticks(28)
-	check(grid.preview(p,cargo.goods)==0 and grid.selection.visible and grid.dots[0].visible,"placement preview")
+	check(grid.preview(p,cargo.goods)==0 and grid.selection.visible and grid.area.visible,"placement preview")
 	var hp=cargo.goods[1].hp
 	w.act(p,"use",0)
 	check(p.held==-1 and grid.cells[1]==0 and !cargo.goods.has(1),"secure rotated coil")
@@ -104,7 +104,7 @@ func solo():
 	check(grid.loads[0].hp==hp and hp==100,"gentle lift preserves health %d"%hp)
 	check(!grid.put(1,0) and !grid.put(15,2) and grid.put(16,2),"overlap, boundary, 2x2")
 	grid.shock(5.)
-	check(hud.hits.size()==2 and hud.hits[-1].loss==11,"damage once per rack anchor")
+	check(hud.hits.size()==2 and hud.hits[-1].loss==11,"damage once per load anchor")
 	var hit=hud.hits[-1]
 	hit.age=.41
 	check(hud.trail(hit)>89 and hud.trail(hit)<100,"animated delayed wear segment")
@@ -181,7 +181,7 @@ func solo():
 	car.position.z=GameState.END_Z+.12
 	car.speed=14.
 	await ticks(4)
-	check(grid.cells[19]==-1 and grid.loads.is_empty(),"end collision destroys installed load")
+	check(grid.cells[25]==-1 and grid.loads.is_empty(),"end collision destroys installed load")
 	grid.put(4,1)
 	grid.put(16,2)
 	check(grid.sell()==80 and grid.total()==0,"sell unique loads")
@@ -194,7 +194,7 @@ func solo():
 	file.store_string(JSON.stringify(legacy))
 	file.close()
 	w.menu("load")
-	check(grid.loads.size()==8 and grid.cells[31]==28 and cargo.goods.size()==2 and cargo.goods.has(14),"M1 migration")
+	check(grid.loads.size()==8 and grid.cells[63]==54 and cargo.goods.size()==2 and cargo.goods.has(14),"M1 migration")
 
 func pair(host):
 	w.menu("host" if host else "join")

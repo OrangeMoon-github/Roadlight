@@ -1,6 +1,6 @@
 extends Node
-const VERSION=4
-const DEFAULT_PATH="user://roadlight_3.json"
+const VERSION=5
+const DEFAULT_PATH="user://roadlight_31.json"
 var path=DEFAULT_PATH
 
 func save_station(grid,cargo):
@@ -28,16 +28,19 @@ func save_station(grid,cargo):
 func read_station():
 	var source=path
 	if path==DEFAULT_PATH and !FileAccess.file_exists(path):
-		source="user://roadlight_2.json" if FileAccess.file_exists("user://roadlight_2.json") else "user://roadlight_1.json"
+		for previous in ["user://roadlight_3.json","user://roadlight_2.json","user://roadlight_1.json"]:
+			if FileAccess.file_exists(previous):
+				source=previous
+				break
 	if !FileAccess.file_exists(source):return {}
 	var d=JSON.parse_string(FileAccess.get_file_as_string(source))
-	if !(d is Dictionary) or (d.get("version")!=2 and d.get("version")!=3 and d.get("version")!=VERSION):return {}
+	if !(d is Dictionary) or int(d.get("version",0)) not in [2,3,4,VERSION]:return {}
 	for key in ["state","grid"]:
 		if !(d.get(key) is Array):return {}
 		for n in d[key]:
 			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:return {}
 	if d.state.size()!=7 or d.state[4]<1 or d.state[4]>4:return {}
-	if d.version==VERSION:
+	if d.version>=4:
 		if !(d.get("cabin") is Array) or d.cabin.size()!=9 or !(d.get("survivor") is Array) or d.survivor.size()!=6:return {}
 		if !(d.survivor[3] is Array) or d.survivor[3].size()%2:return {}
 		d.survivor[3]=PackedByteArray(d.survivor[3])
@@ -58,13 +61,14 @@ func restore(data,grid,cargo):
 	var car=grid.get_parent()
 	GameState.unpack(data.state)
 	GameState.parked=true
-	if data.has("cabin"):car.cabin.sync(data.cabin)
+	if data.version==4:car.cabin.restore_legacy(data.cabin)
+	elif data.version==VERSION:car.cabin.sync(data.cabin)
 	if data.version==2:
 		GameState.leg=clampi(GameState.leg,1,GameState.STOPS)
 		car.position.z=-GameState.leg*GameState.DISTANCE
 		# Every old slot has its own 2x2 block, so migration always fits.
 		for i in 8:
-			if data.grid[i]>=0:grid.put(i*4,int(data.grid[i]))
+			if data.grid[i]>=0:grid.put(grid.legacy_cell(i*4),int(data.grid[i]))
 		cargo.populate(GameState.leg)
 		for id in cargo.goods.keys():
 			if float(id%10) not in data.remaining:cargo.remove(id)
@@ -75,7 +79,10 @@ func restore(data,grid,cargo):
 	car.opened=[data.switches[1],data.switches[2]]
 	car.opening=[float(car.opened[0]),float(car.opened[1])]
 	car.refresh_controls()
-	grid.sync(data.grid)
+	var rows=data.grid.duplicate()
+	if data.version<5:
+		for i in range(0,rows.size(),3):rows[i]=grid.legacy_cell(int(rows[i]))
+	grid.sync(rows)
 	cargo.stations=int(data.stations)
 	for r in data.loose:
 		var b=cargo.create(int(r[0]),int(r[1]),Vector3(r[3],r[4],r[5]))

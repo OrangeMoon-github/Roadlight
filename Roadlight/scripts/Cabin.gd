@@ -1,11 +1,11 @@
 extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const F=preload("res://scripts/Fixtures.gd")
-const LABEL=["备餐岛台","帆布吊床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳"]
+const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳"]
 const QUALITY=["三级","二级","一级","特级"]
 const MOUNT=["地面","墙壁","天花板"]
-const MODE=[0,1,2,1,1,0]
-const SIZE=[Vector3(.64,.95,1.16),Vector3(.64,.84,2.12),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42)]
+const MODE=[0,0,2,1,1,0]
+const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42)]
 const WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
 const HATCH=Vector3(0,2.91,1.30)
 var pieces=[]
@@ -31,6 +31,7 @@ var world
 func _ready():
 	car=get_parent()
 	world=car.get_parent()
+	F.trim(self)
 	outline.shader=preload("res://shaders/outline.gdshader")
 	for k in SIZE.size():
 		var n=G.group(self)
@@ -78,7 +79,7 @@ func _ready():
 func reset():
 	zone.degrees=22.
 	pieces.clear()
-	var positions=[Vector3(1.015,1.195,1.31),Vector3(-1.125,1.17,1.32),Vector3(.62,2.775,2.44),Vector3(1.305,2.15,1.44),Vector3(1.39,1.94,.32),Vector3.ZERO]
+	var positions=[Vector3(1.075,1.31,1.24),Vector3(-.985,1.11,.81),Vector3(.55,2.775,2.268),Vector3(1.305,2.187,1.44),Vector3(1.39,2.13,.32),Vector3.ZERO]
 	for k in SIZE.size():
 		pieces.append({"pos":positions[k],"rot":2 if k in [3,4] else 0,"on":k==2,"wear":0,"placed":k!=5,"grade":0})
 		refresh(k)
@@ -208,8 +209,13 @@ func valid(box):
 	for c in car.controls:
 		if c.key in ["side","rear"] and box.grow(.13).has_point(c.p):return false
 	if box.intersects(AABB(Vector3(-.55,.70,.69),Vector3(1.10,2.25,1.22))):return false
+	var grid=world.grid
+	if box.intersects(AABB(Vector3(-grid.WIDTH*.5,.70,grid.FRONT),Vector3(grid.WIDTH,.55,grid.DEPTH))):return false
 	for side in [-1,1]:
-		if box.intersects(AABB(Vector3(.54 if side>0 else -1.445,.71,2.58),Vector3(.905,1.04,2.98))):return false
+		if box.intersects(AABB(Vector3(1.23 if side>0 else -1.45,.70,3.94),Vector3(.22,.5,1.24))):return false
+	for j in F.LOCKERS.size():
+		var size=F.LOCKER_SIZE[j]
+		if box.intersects(AABB(F.LOCKERS[j]-size*.5,size).grow(.031)):return false
 	for i in WINDOWS.size():
 		var s=Vector3(.18,1.31 if i<2 else 1.04,rails[i]*2)
 		if box.intersects(AABB(WINDOWS[i]-s*.5,s)):return false
@@ -281,7 +287,7 @@ func action(p,act):
 			if other.sleeping:return
 		p.sleeping=true
 		p.bed_return=p.offset
-		p.offset=pieces[1].pos-Vector3.UP*.1
+		p.offset=pieces[1].pos+Vector3.UP*.30
 		p.update_pose()
 	elif k in [2,3]:
 		pieces[k].on=!pieces[k].on
@@ -310,6 +316,30 @@ func pack():
 	for d in pieces:rows.append([d.pos.x,d.pos.y,d.pos.z,d.rot,d.on,d.wear,d.placed,d.grade])
 	return rows
 
+func restore_legacy(data):
+	# Keep old switches, grades, wear and reclaimed furniture. Replace obsolete
+	# kitchen and hammock transforms, then validate custom placements in order.
+	reset()
+	var defaults=pack()
+	for d in pieces:d.placed=false
+	for k in pieces.size():
+		var row=data[k+3]
+		if !row[6]:continue
+		var at=Vector3(row[0],row[1],row[2])
+		if k<2 or !valid(bounds(k,at,int(row[3]))):
+			var fallback=defaults[k+3]
+			at=Vector3(fallback[0],fallback[1],fallback[2])
+			for j in 4:row[j]=fallback[j]
+			if k==5 or !valid(bounds(k,at,int(row[3]))):
+				row[6]=false
+				row[4]=false
+				continue
+		pieces[k].pos=at
+		pieces[k].rot=int(row[3])
+		pieces[k].placed=true
+	reset()
+	sync(data)
+
 func sync(data):
 	open=data[0]
 	shades=int(data[1])
@@ -331,7 +361,7 @@ func describe(p,ui):
 	ghost.hide()
 	if p.sleeping or p.climb!=0.:
 		select(null)
-		ui.detail.text="吊床休息中 · 生命缓慢恢复" if p.sleeping else "攀爬中"
+		ui.detail.text="床上休息中 · 生命缓慢恢复" if p.sleeping else "攀爬中"
 		ui.bottom.text="E 起身" if p.sleeping else "正在穿过天窗"
 		ui.inspector.clear()
 		return

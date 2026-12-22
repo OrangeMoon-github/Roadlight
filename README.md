@@ -10,11 +10,19 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3-cabin.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3.1-deck.zip)
 
-## M3 房车生活
+## M3.1 车尾装货
 
-转身就能看到右侧墙上的温度计、风扇和备餐岛台，另一边是帆布吊床。靠近后按 E 操作。抬头对准车顶的橙色把手按 E，天窗打开后对准梯子再按 E 就能上车顶。
+空手时，车尾是完整的木地板。用重力枪举起货物，靠近打开的车门或走进车厢，就会出现薄荷绿点阵和同色圆角边框。整个 8×8 区域都能装货，大件可以横跨正中。放下、投出或固定后，地板上的提示会消失。
+
+| 空手 | 举起电芯 | 在正中固定 |
+| --- | --- | --- |
+| ![空手](Screens/EmptyDeck.png) | ![点阵及总边界](Screens/CargoGuide.png) | ![固定后](Screens/Load.png) |
+
+## 房车生活
+
+侧门旁的厨台带水槽和灶台，墙上有风扇和温度计。对面是靠窗单人床，上方有吊柜。靠近后按 E 操作。抬头对准车顶的橙色把手按 E，天窗打开后对准梯子再按 E 就能上车顶。
 
 ![伸缩梯和天窗](Screens/Ladder.png)
 ![从车顶俯瞰公路](Screens/Roof.png)
@@ -24,7 +32,7 @@
 ![锤子与家具轮廓](Screens/Hammer.png)
 ![自由放置矮凳](Screens/Install.png)
 
-生命和体力各有三段。体力随时间、奔跑和跳跃减少，吃东西可以解锁被体力限制的生命上限。休息时可在当前生命段内自愈，睡吊床可跨段回血。起点和回收站的补给台上有食物和水。按 Tab 取出平板，点选物品后按 R 旋转，按 E 使用。
+生命和体力各有三段。体力随时间、奔跑和跳跃减少，吃东西可以解锁被体力限制的生命上限。休息时可在当前生命段内自愈，上床休息可跨段回血。起点和回收站的补给台上有食物和水。按 Tab 取出平板，点选物品后按 R 旋转，按 E 使用。
 
 ![旋转一份便当，预览它在背包里的占位](Screens/Tablet.png)
 
@@ -41,13 +49,14 @@
 截图由 Godot 运行测试场景生成，装载示例预先摆放了部分箱子。
 
 ![从驾驶位低头操作灯光、车门和喇叭](Screens/Panel.png)
-![后门装货与点阵预览](Screens/Load.png)
+![床下抽屉和靠窗床垫](Screens/Bed.png)
 ![上坡时的前方视野](Screens/Hill.png)
 ![暮色下开前灯驶向第三站](Screens/Night.png)
 ![站旁的房车](Screens/Rig.png)
 
 ## 版本与资源
 
+- [m3.1-deck](https://github.com/OrangeMoon-github/Roadlight/tree/m3.1-deck) 使用一整片隐藏货区、新厨台和靠窗单人床。兼容读取 M3 存档。
 - [m3-cabin](https://github.com/OrangeMoon-github/Roadlight/tree/m3-cabin) 保存扩大后的房车、生存状态、家具、主货区温度和平板背包。兼容读取 M1、M2 和 M2.1 存档。
 - [m2.1-lakeside](https://github.com/OrangeMoon-github/Roadlight/tree/m2.1-lakeside) 保存材质、货物模型、悬浮信息和受损反馈版本。可读取 M2 存档。
 - [m2-free-roam](https://github.com/OrangeMoon-github/Roadlight/tree/m2-free-roam) 保存自由上下车、四轮悬挂和多格货物版本。后续开发在 main 继续。
