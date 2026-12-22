@@ -19,6 +19,10 @@ func _ready():
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "details" in OS.get_cmdline_user_args():
+		await details(p)
+		get_tree().quit()
+		return
 	if "inspect" in OS.get_cmdline_user_args():
 		await inspect(p)
 		get_tree().quit()
@@ -170,3 +174,36 @@ func layout(p):
 	await snap("Bed")
 	aim_at(p,Vector3(1.03,1.646,1.))
 	await snap("Kitchen")
+
+func details(p):
+	var room=w.car.cabin
+	await snap("Seat")
+	p.seat()
+	w.look=Vector2(1.12,-.69)
+	await snap("DriverSide")
+	p.seat()
+	p.offset=Vector3(-.18,.72,.12)
+	p.update_pose()
+	aim_at(p,room.models[3].global_position)
+	await snap("Fan")
+	w.act(p,"hammer",0)
+	await snap("FanHammer")
+	w.act(p,"hammer",0)
+	p.offset=Vector3(0,.72,2.49)
+	p.update_pose()
+	aim_at(p,Vector3(-.92,1.35,.74))
+	await snap("Bed")
+	aim_at(p,Vector3(1.03,1.646,1.))
+	await snap("Kitchen")
+	p.offset=Vector3(.05,.72,-.95)
+	p.update_pose()
+	w.act(p,"hammer",0)
+	aim_at(p,Vector3(1.,1.43,1.18))
+	await snap("Hammer")
+	w.act(p,"hammer",0)
+	room.open=true
+	p.offset=Vector3(0,.72,.25)
+	p.update_pose()
+	aim_at(p,Vector3(0,2.38,1.6))
+	while room.extension<1.:await get_tree().physics_frame
+	await snap("Ladder")

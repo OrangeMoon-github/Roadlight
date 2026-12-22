@@ -17,6 +17,9 @@ var shades=0
 var open=false
 var hatch
 var ladder
+var ladder_hit
+const LADDER_TOP=Vector3(0,2.89,1.72)
+const LADDER_HEIGHT=2.146
 var hatch_hit
 var extension=0.
 var outline=ShaderMaterial.new()
@@ -54,7 +57,8 @@ func _ready():
 	G.part(hatch,Vector3(0,0,-.58),Vector3(.94,.084,1.03),"5e969e")
 	G.part(hatch,Vector3(0,-.086,-.96),Vector3(.34,.075,.067),"ffb145")
 	hatch_hit=G.collider(car,HATCH,Vector3(1.04,.16,1.16))
-	ladder=G.group(self,Vector3(0,2.89,1.72))
+	ladder=G.group(self,LADDER_TOP)
+	ladder_hit=G.collider(car,LADDER_TOP,Vector3(.736,LADDER_HEIGHT,.10))
 	for x in [-.34,.34]:G.part(ladder,Vector3(x,-1.073,0),Vector3(.046,2.146,.063),"aec4c1","steel")
 	for i in 7:G.part(ladder,Vector3(0,-.18-i*.30,0),Vector3(.71,.045,.088),"eeab49","alloy")
 	for s in [-1,1]:
@@ -85,7 +89,7 @@ func reset():
 		refresh(k)
 	open=false
 	shades=0
-	extension=0.
+	set_extension(0.)
 	ghost.hide()
 	select(null)
 
@@ -124,15 +128,43 @@ func select(n):
 func _process(dt):
 	if pieces[3].on:models[3].get_node("Rotor").rotation.x+=dt*14.
 	models[4].get_node("Degrees").text="%.1f°C"%zone.degrees
-	extension=move_toward(extension,1. if open else 0.,dt*1.43)
-	hatch.rotation.x=extension*1.65
-	hatch_hit.disabled=extension>.8
-	ladder.scale.y=.04+.96*extension
-	ladder.visible=extension>.03
 	for i in curtains.size():
 		var n=curtains[i]
 		n.scale.z=move_toward(n.scale.z,1. if shades&(1<<i) else .105,dt*1.9)
 		n.position.z=(1.-n.scale.z)*rails[i]
+
+# The rigid-body collider, local walking and interaction all use this envelope.
+func ladder_bounds(progress):
+	var height=LADDER_HEIGHT*(.04+.96*progress)
+	return AABB(LADDER_TOP-Vector3(.368,height,.05),Vector3(.736,height,.10))
+
+func set_extension(value):
+	extension=value
+	hatch.rotation.x=extension*1.65
+	hatch_hit.disabled=extension>.8
+	ladder.scale.y=.04+.96*extension
+	ladder.visible=extension>.03
+	ladder_hit.disabled=!ladder.visible
+	var box=ladder_bounds(extension)
+	ladder_hit.shape.size=box.size
+	ladder_hit.position=box.get_center()
+
+func advance_ladder(dt):
+	var next=move_toward(extension,1. if open else 0.,dt*1.43)
+	if next==extension:return
+	if next>extension:
+		for p in world.players.values():
+			if p.inside and !p.roof and p.climb==0. and ladder_bounds(next).intersects(player_box(p.offset)):
+				open=false
+				world.note(p,"梯子下方有人，自动收回")
+				return
+	set_extension(next)
+
+func player_box(q):
+	return AABB(q-Vector3(.21,0,.21),Vector3(.42,1.75,.42))
+
+func behind_ladder(p):
+	return !p.roof and p.offset.z>LADDER_TOP.z
 
 func bounds(k,pos,rot):
 	var s=SIZE[k]
@@ -159,8 +191,8 @@ func hit(p):
 		elif i==11:
 			box=AABB(HATCH-Vector3(.56,.14,.61),Vector3(1.12,.32,1.22))
 		else:
-			if !open or p.roof:continue
-			box=AABB(Vector3(-.37,.72,1.64),Vector3(.74,2.15,.17))
+			if !ladder.visible or p.roof:continue
+			box=ladder_bounds(extension)
 		var pt=box.intersects_segment(a,b)
 		if pt!=null and pt.distance_squared_to(a)<best:
 			result=i
@@ -168,11 +200,13 @@ func hit(p):
 	return result
 
 func blocked(q):
+	var person=player_box(q)
+	if ladder.visible and ladder_bounds(extension).intersects(person):return true
 	for i in pieces.size():
 		var d=pieces[i]
 		if !d.placed:continue
 		var b=bounds(i,d.pos,d.rot)
-		if b.intersects(AABB(q-Vector3(.21,0,.21),Vector3(.42,1.75,.42))):return true
+		if b.intersects(person):return true
 	return false
 
 func candidate(p,k):
@@ -273,7 +307,8 @@ func action(p,act):
 		return
 	if k<0 or act not in ["grab","use"]:return
 	if k==11 or k==12:
-		if open and (p.roof or k==12):
+		if k==12 and !open:return
+		if open and (p.roof or (k==12 and !behind_ladder(p))):
 			if extension<.98:return
 			p.climb=-1. if p.roof else 1.
 			p.progress=0.
@@ -306,7 +341,7 @@ func tick(dt,grid):
 		if GameState.fuel<=0:pieces[3].on=false
 	var temps=[]
 	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
-	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on)
+	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on,pieces[3].grade)
 
 func outdoor():
 	return 22.-36.*smoothstep(290.,540.,-car.position.z)
@@ -355,7 +390,15 @@ func sync(data):
 			d.placed=r[6]
 			refresh(k)
 		d.wear=int(r[5])
-		d.grade=int(r[7])
+		d.grade=clampi(int(r[7]),0,QUALITY.size()-1)
+
+func inspect_piece(k):
+	var d=pieces[k]
+	var status="开启" if d.on else "关闭"
+	var info=["补给便当   $5","睡觉可缓慢恢复生命","照明   "+status,
+		"风扇%s    /    最多降温 %d°C"%[status,zone.fan_limit(d.grade)],
+		"主货区    %.1f °C"%zone.degrees,"折叠座具"][k]
+	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":MOUNT[MODE[k]],"info":info}
 
 func describe(p,ui):
 	ghost.hide()
@@ -368,9 +411,8 @@ func describe(p,ui):
 	if p.held>=0 or !p.inside or p.driving():
 		select(null)
 		return
-	var k=hit(p)
+	var k=ui.inspector.cabin_focus
 	if p.hammer:
-		ui.inspector.clear()
 		ui.bottom.text="左键 敲击   滚轮 选家具   右键 拆除模式   R 旋转   E 安装   H 收锤"
 		ui.detail.text="小锤 · 拆除模式"
 		if p.plan>=0:
@@ -384,21 +426,20 @@ func describe(p,ui):
 				ghost_mat.albedo_color=Color("49f5b580" if spot.ok else "ff624480")
 				ui.detail.text+="   ·   "+("可安装" if spot.ok else "空间不足")
 			return
-	if k<0 or (p.hammer and k>=6) or (!p.hammer and car.target(p)!=""):
-		select(null)
-		return
-	ui.inspector.clear()
+	select(models[k] if p.hammer and k>=0 and k<6 else null)
+	if k<0:return
 	if k<6:
-		select(models[k])
-		var d=pieces[k]
-		var verb=["补给便当  $5","睡觉","关灯" if d.on else "开灯","关闭  ·  消耗燃油" if d.on else "开机  ·  消耗燃油","%.1f °C"%zone.degrees,"装饰"][k]
-		ui.detail.text=LABEL[k]+"  ·  "+QUALITY[d.grade]+"    /    "+("拆除  %d / 3"%d.wear if p.hammer else verb)
-		if !p.hammer:ui.bottom.text="E 互动     H 装备小锤     Tab 打开背包"
+		if p.hammer:
+			ui.detail.text="拆除  %d / 3"%pieces[k].wear
+			return
+		var running=pieces[k].on
+		var verb=["补给便当","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇 · 消耗燃油","读取温度",""][k]
+		ui.detail.text=""
+		ui.bottom.text=("E "+verb+"     " if verb else "")+"H 装备小锤     Tab 打开背包"
 	elif !p.hammer:
 		if k<11:
-			select(curtains[k-6])
 			ui.detail.text="窗帘  ·  "+("拉开" if shades&(1<<(k-6)) else "合上")
-		else:
-			select(ladder if k==12 else hatch)
-			ui.detail.text="下到车内" if p.roof else "爬上车顶" if k==12 else "关闭天窗并收梯" if open else "开启天窗并放下伸缩梯"
+		elif p.roof:ui.detail.text="下到车内"
+		elif k==12 and !behind_ladder(p):ui.detail.text="爬上车顶" if extension>=.98 else "梯子伸缩中"
+		else:ui.detail.text="关闭天窗并收梯" if open else "开启天窗并放下伸缩梯"
 		ui.bottom.text="E / 左键 互动"

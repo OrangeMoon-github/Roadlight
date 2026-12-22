@@ -1,4 +1,4 @@
-# 余晖公路 · M3.1 房车生活
+# 余晖公路 · M3.2 房车生活
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -27,17 +27,23 @@
 | scripts/Thermal.gd | 每个模块实例各自维护温度。当前房车只有一个主舱，整个车尾均计入主舱 |
 | scripts/Survival.gd | 三段生命、体力、热伤害与燃烧、背包占格，预留 cold_exposure 信号 |
 | scripts/Tablet.gd、Supplies.gd | 平板交互、物资拾取与领取位掩码 |
-| scripts/Inspection.gd | 将货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
+| scripts/Inspection.gd | 将家具与货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
 | scripts/CargoMesh.gd | 三种货物的几何细节，按材质合并表面并复用网格 |
 | scripts/Hud.gd、Sound.gd | 中文界面、情境提示、合成引擎声与提示音 |
 
 房主计算物理、抓取归属、货舱占用与结算。客机上行发送移动输入、视角和交互请求，交互使用可靠 RPC。房主通过 MultiplayerSynchronizer 以约 20 Hz 下发状态，客户端在本地更新视角。散落或手持货物每件 17 字节，固定货物每件 3 字节，整帧使用 DEFLATE 压缩，增加物资或人数时需重新测量整个同步包，避免超过 Godot 默认的 1350 字节限制。当前未做高延迟下的运动预测与回滚。
 
+## 车舱交互
+
+- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M3.2。
+- Inspection 统一管理准星信息卡，Cabin 只在小锤拆除模式标记可拆卸家具。
+- Thermal.FAN_DROP 按品质设置最大温差。先计算天气、通风和货物共同决定的自然平衡温度，再按风扇档次减去固定温差，最后平滑趋近目标。没有独立的风扇停冷温度。
+
 ## 货物信息和受损反馈
 
 在 data/*.tres 里设置 category，可选的 traits 字符串数组每项显示一行。物品温度直接读取 temperature，旋转后的尺寸取自货舱占格逻辑。traits 只负责展示，不改变数值。新增中文词条时须在 Roadlight.otf 中包含对应字形。
 
-房主在 LoadBody 的碰撞扣减和 VehicleGrid.shock 的每个货物锚点发出受损事件。Main 使用可靠 RPC 通知搭档，包含变更前后的耐久和撞击位置。散货用原 ID，固定货物用负数 −1 − 锚点索引。信息卡跟随目标，未瞄准时小条持续 1.6 秒。货物破碎后，短条保留在最后的世界位置。双方需使用同一游戏版本。M3.1 存档格式为版本 5，主机保存自己的背包和共享车舱。
+房主在 LoadBody 的碰撞扣减和 VehicleGrid.shock 的每个货物锚点发出受损事件。Main 使用可靠 RPC 通知搭档，包含变更前后的耐久和撞击位置。散货用原 ID，固定货物用负数 −1 − 锚点索引。信息卡跟随目标，未瞄准时小条持续 1.6 秒。货物破碎后，短条保留在最后的世界位置。双方需使用同一游戏版本。M3.2 沿用 M3.1 的版本 5 存档，主机保存自己的背包和共享车舱。
 
 ## 湖岸画面
 
@@ -66,6 +72,7 @@ blender -b -t 3 -P Source/build_rv.py
 godot --headless --import
 godot --headless --fixed-fps 60 res://tests/CabinTest.tscn
 godot --headless --fixed-fps 60 res://tests/DeckTest.tscn
+godot --headless --fixed-fps 60 res://tests/DetailTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```
@@ -84,6 +91,7 @@ godot --fixed-fps 12 res://tests/Preview.tscn
 godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin
 godot --fixed-fps 8 res://tests/Preview.tscn -- layout
+godot --fixed-fps 10 res://tests/Preview.tscn -- details
 ```
 
 发布预设已排除 tests 目录。重新导出需要安装同版导出模板。字体来自 Noto Sans CJK SC 的字形子集，新增文案时可替换成完整字体，授权见 assets/OFL.txt。

@@ -219,7 +219,7 @@ func make_frame():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken]
+		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -245,6 +245,7 @@ func apply_frame(bytes):
 	horn_seen=data[14]
 	car.wheel_travel=data[15]
 	supplies.sync(data[16])
+	car.cabin.set_extension(data[17])
 	car.refresh_controls()
 	var live=[]
 	for row in data[7]:
@@ -510,6 +511,7 @@ func _physics_process(dt):
 			p.axes=Vector2.ZERO
 	var axes_driver=players[car.driver].axes if car.driver in players else Vector2.ZERO
 	car.drive(dt,axes_driver)
+	car.cabin.advance_ladder(dt)
 	check_station()
 	cargo.tick()
 	for p in players.values():

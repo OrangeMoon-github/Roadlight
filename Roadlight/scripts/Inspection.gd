@@ -9,6 +9,7 @@ const SUB=Color("b4ccd1")
 const INK=Color("0b202b")
 const LOSS=Color("ff855a")
 const LIFE=1.6
+var cabin_focus=-1
 var focus=null
 var card={}
 var control_tip={}
@@ -27,6 +28,7 @@ func _ready():
 	panel.shadow_offset=Vector2(0,3)
 
 func clear():
+	cabin_focus=-1
 	focus=null
 	control_tip={}
 	card={}
@@ -114,14 +116,47 @@ func control_label(camera,car,control):
 			rect.position.x=clampf(meter_pos.x-gap-width if pt.x<meter_pos.x else meter_pos.x+gap,8.,size.x-width-8.)
 	return {"text":text,"lit":lit,"rect":rect,"tip":pt}
 
+func furniture_card(camera,cabin,k):
+	var d=cabin.pieces[k]
+	var box=cabin.bounds(k,d.pos,d.rot)
+	# Use the visible face for very close objects and ceiling fittings.
+	var origin=cabin.to_local(camera.global_position)
+	var ray=cabin.global_basis.inverse()*(-camera.global_basis.z)
+	var point=box.intersects_segment(origin,origin+ray*3.5)
+	if point==null:point=box.get_center()
+	var pin=camera.unproject_position(cabin.to_global(point))
+	var top=box.get_center()+Vector3.UP*box.size.y*.5
+	var world_top=cabin.to_global(top)
+	if !camera.is_position_behind(world_top):
+		var label_anchor=camera.unproject_position(world_top)
+		if label_anchor.y>154. and label_anchor.y<pin.y:
+			pin=label_anchor
+	pin=pin.clamp(Vector2(24,24),size-Vector2(24,140))
+	var pos=Vector2(clampf(pin.x-132.,14.,size.x-278.),maxf(66.,pin.y-126.))
+	if pos.x<336. and pos.y<275.:pos.x=336.
+	if pos.y+96.>pin.y-10.:
+		pos.x=pin.x+64. if pin.x<size.x*.5 else pin.x-328.
+		pos.x=clampf(pos.x,336.,size.x-278.)
+		pos.y=maxf(96.,pin.y-48.)
+	return {"fixture":cabin.inspect_piece(k),"rect":Rect2(pos,Vector2(264,96)),"tip":pin}
+
 func update_view(camera,p,cargo,grid,control,dt):
 	var occupied=[]
 	cargo.muted_markers.clear()
 	bars.clear()
 	card={}
-	control_tip=control_label(camera,p.car,control) if p.held<0 else {}
+	cabin_focus=-1
+	var can_inspect=p.held<0 and !p.sleeping and p.climb==0. and p.plan<0
+	if can_inspect and (control.is_empty() or p.hammer):
+		cabin_focus=p.car.cabin.hit(p)
+	control_tip=control_label(camera,p.car,control) if can_inspect and !p.hammer else {}
 	if !control_tip.is_empty():occupied.append(control_tip.rect)
-	focus=target(camera,p,cargo,grid,control.get("key",""))
+	focus=null
+	if cabin_focus>=0 and cabin_focus<6:
+		card=furniture_card(camera,p.car.cabin,cabin_focus)
+		occupied.append(card.rect.grow(10))
+	elif cabin_focus<0 and !p.hammer and !p.sleeping and p.climb==0.:
+		focus=target(camera,p,cargo,grid,control.get("key",""))
 	if focus!=null:
 		var body=resolve(focus,cargo,grid)
 		var k=kind_of(focus,body,grid)
@@ -213,16 +248,24 @@ func _draw():
 		draw_circle(rect.position+Vector2(16,18),4,tint)
 		words(rect.position+Vector2(29,24),control_tip.text,16,CREAM)
 	if card.is_empty():return
-	var d=Cargo.TYPES[card.kind]
 	var pos=card.rect.position.round()
-	var c=d.color.lightened(.17)
-	var hit=hits.get(focus)
+	var c=Color("82efd3") if card.has("fixture") else Cargo.TYPES[card.kind].color.lightened(.17)
 	var pin=card.tip.round()-Vector2(0,4)
-	if pin.y>card.rect.end.y:
-		draw_line(Vector2(clampf(pin.x,pos.x+12.,pos.x+244.),card.rect.end.y),pin,c,1.75,true)
+	if pin.y>card.rect.end.y or card.has("fixture"):
+		var edge=pin.clamp(pos,card.rect.end)
+		draw_line(edge,pin,c,1.75,true)
 		draw_colored_polygon(PackedVector2Array([pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5),pin-Vector2(5,0)]),c)
 	draw_style_box(panel,Rect2(pos,card.rect.size))
 	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),c)
+	if card.has("fixture"):
+		var f=card.fixture
+		words(pos+Vector2(16,31),f.title,21,CREAM)
+		words(pos+Vector2(168,30),"品质  "+f.grade,15,c,80,HORIZONTAL_ALIGNMENT_RIGHT)
+		words(pos+Vector2(16,55),"家具   /   "+f.mount,14,SUB)
+		words(pos+Vector2(16,80),f.info,16,CREAM)
+		return
+	var d=Cargo.TYPES[card.kind]
+	var hit=hits.get(focus)
 	words(pos+Vector2(16,31),d.title,21,CREAM)
 	words(pos+Vector2(142,29),d.category,15,c,98,HORIZONTAL_ALIGNMENT_RIGHT)
 	words(pos+Vector2(16,54),"占格 %d×%d    /    压油 %d L"%[card.footprint.x,card.footprint.y,d.liters],14,SUB)

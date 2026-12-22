@@ -206,6 +206,9 @@ func pair(host):
 		w.players[1].seat()
 		w.car.cabin.pieces[3].on=true
 		w.car.cabin.shades=4
+		w.car.cabin.open=true
+		w.car.cabin.set_extension(1.)
+		w.car.cabin.pieces[3].grade=1
 		w.supplies.sync(2)
 	for i in 720:
 		if w.players.size()==2:break
@@ -229,6 +232,7 @@ func pair(host):
 		await ticks(35)
 	else:
 		check(w.car.cabin.shades==4 and w.car.cabin.pieces[3].on and w.supplies.taken==2,"cabin and pickups replicated")
+		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
 		w.request.rpc_id(1,"repack",72,Vector2.ZERO)
 		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
 		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
@@ -240,6 +244,18 @@ func pair(host):
 		check(p.life.items[0]==[0,32,1],"remote inventory move")
 		check(w.car.opening[0]<.05,"door replicated")
 		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
+		# Walk into the extended ladder, then stow it from the passenger client.
+		for i in 58:
+			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
+			await ticks(1)
+		check(p.inside and p.offset.z>1.32 and p.offset.z<1.47,"host blocks passenger at ladder")
+		angles=point(w.car.to_global(w.car.cabin.HATCH))
+		w.send_input.rpc_id(1,Vector2.ZERO,angles,false)
+		w.request.rpc_id(1,"use",0,angles)
+		for i in 88:
+			if w.car.cabin.ladder_hit.disabled:break
+			await ticks(1)
+		check(w.car.cabin.ladder_hit.disabled,"passenger retracts ladder")
 		for i in 310:
 			if !p.inside:break
 			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)

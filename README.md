@@ -10,9 +10,23 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3.1-deck.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3.2 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3.2-cabin.zip)
 
-## M3.1 车尾装货
+## M3.2 车内交互
+
+对准家具，悬浮卡显示名称、品质、安装位置和当前状态。按 H 装备小锤后，可拆卸家具还会显示薄荷绿轮廓。
+
+| 空手查看 | 拿锤拆装 |
+| --- | --- |
+| ![查看风扇状态和降温幅度](Screens/Fan.png) | ![风扇轮廓和拆卸进度](Screens/FanHammer.png) |
+
+风扇的品质决定最大降幅。相同环境下，三级风扇最多让主舱比不开风扇时低 3°C。在凉爽的天气里开风扇也会继续降温。
+
+驾驶座左边的侧柜有软扶手、杯架和地图槽。伸缩梯放下后会挡住人和货物。从驾驶室一侧对准梯子按 E 上车顶，从车尾一侧按 E 收梯。
+
+![从主驾驶座看向左侧边柜](Screens/DriverSide.png)
+
+## 车尾装货
 
 空手时，车尾是完整的木地板。用重力枪举起货物，靠近打开的车门或走进车厢，就会出现薄荷绿点阵和同色圆角边框。整个 8×8 区域都能装货，大件可以横跨正中。放下、投出或固定后，地板上的提示会消失。
 
@@ -56,6 +70,7 @@
 
 ## 版本与资源
 
+- [m3.2-cabin](https://github.com/OrangeMoon-github/Roadlight/tree/m3.2-cabin) 添加家具悬浮卡、梯子碰撞、驾驶位左侧柜和分级风扇。沿用 M3.1 存档。
 - [m3.1-deck](https://github.com/OrangeMoon-github/Roadlight/tree/m3.1-deck) 使用一整片隐藏货区、新厨台和靠窗单人床。兼容读取 M3 存档。
 - [m3-cabin](https://github.com/OrangeMoon-github/Roadlight/tree/m3-cabin) 保存扩大后的房车、生存状态、家具、主货区温度和平板背包。兼容读取 M1、M2 和 M2.1 存档。
 - [m2.1-lakeside](https://github.com/OrangeMoon-github/Roadlight/tree/m2.1-lakeside) 保存材质、货物模型、悬浮信息和受损反馈版本。可读取 M2 存档。

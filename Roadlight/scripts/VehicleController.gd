@@ -82,9 +82,7 @@ func _ready():
 	G.part(dash,Vector3(0,.694,1.25),Vector3(2.86,.022,8.72),"a47256","oak",0.004)
 	for i in range(11):
 		G.box(dash,Vector3((i-5)*.24,.708,1.25),Vector3(.009,.003,8.72),"64473e")
-	G.part(dash,Vector3(-.78,.89,-1.32),Vector3(.447,.42,.86),"255058","enamel",0.025)
-	G.part(dash,Vector3(-.78,1.127,-1.32),Vector3(.49,.075,.94),"fab155","enamel",0.02)
-	G.sign_text(dash,Vector3(-.546,.90,-1.32),"TRADE","fff4cc",.117,PI/2)
+	build_driver_console()
 	G.box(dash,Vector3(.01,2.83,-1.66),Vector3(.21,.033,1.38),"fff5da")
 
 	for wheel in wheels:
@@ -145,6 +143,46 @@ func reset_car():
 
 func control(key,p,radius,node=null):
 	controls.append({"key":key,"p":p,"r":radius,"node":node})
+
+func build_driver_console():
+	# Join the wheel housing to the dash without covering glass or curtain rails.
+	var n=G.group(dash)
+	n.name="DriverConsole"
+	G.part(n,Vector3(-1.106,.985,-1.938),Vector3(.613,.55,1.913),"285462","enamel",.042)
+	G.collider(self,Vector3(-1.106,1.017,-1.938),Vector3(.613,.612,1.913))
+	G.part(n,Vector3(-1.106,1.268,-1.938),Vector3(.64,.069,1.94),"c7844b","oak",.026)
+	G.part(n,Vector3(-1.365,1.335,-1.957),Vector3(.072,.103,1.71),"74492e","oak",.019)
+	# Two soft leather panels with contrasting piping for the left elbow.
+	G.part(n,Vector3(-.958,1.352,-1.645),Vector3(.293,.113,.769),"824432","hide",.052)
+	G.part(n,Vector3(-.958,1.391,-1.645),Vector3(.29,.076,.766),"db8b45","hide",.034)
+	for side in [-1,1]:
+		G.part(n,Vector3(-.958+.106*side,1.429,-1.645),Vector3(.005,.003,.665),"fad994","hide",.001)
+	# Rear-facing locker and recessed pull.
+	G.part(n,Vector3(-1.105,.991,-.969),Vector3(.515,.425,.033),"417774","enamel")
+	G.part(n,Vector3(-1.105,1.107,-.944),Vector3(.196,.058,.021),"143442","rubber")
+	G.part(n,Vector3(-1.105,1.125,-.932),Vector3(.167,.014,.018),"e3b769","alloy",.006)
+	for i in 4:
+		G.part(n,Vector3(-1.105,.849+.035*i,-.949),Vector3(.314,.012,.012),"173c48","rubber",.005)
+	# Rubber cup wells, a lidded travel mug and a folded map in the side tray.
+	for z in [-2.177,-2.438]:
+		G.cyl(n,Vector3(-.985,1.309,z),.119,.022,"a8b8b5",1.,32)
+		G.cyl(n,Vector3(-.985,1.321,z),.101,.01,"18323e",1.,32)
+	G.cyl(n,Vector3(-.985,1.429,-2.177),.079,.215,"dc8e33",1.10,32)
+	G.cyl(n,Vector3(-.985,1.449,-2.177),.087,.101,"235257",1.02,32)
+	G.cyl(n,Vector3(-.985,1.548,-2.177),.093,.035,"20343d",1.,32)
+	G.part(n,Vector3(-.954,1.57,-2.177),Vector3(.075,.018,.038),"bfc6bb","alloy",.008)
+	G.part(n,Vector3(-1.218,1.317,-1.664),Vector3(.189,.033,.63),"173742","rubber")
+	for i in 3:
+		var page=G.group(n,Vector3(-1.216,1.343+i*.009,-1.71+i*.077))
+		page.rotation.y=.04+i*.051
+		G.part(page,Vector3.ZERO,Vector3(.142,.009,.288),"efd7a2","hide",.004)
+		G.box(page,Vector3(.018,.006,-.036),Vector3(.077,.003,.182),"91b89a")
+		G.box(page,Vector3(-.041,.006,.015),Vector3(.019,.003,.21),"be7346")
+	# Dash end and the outboard air vent.
+	G.part(n,Vector3(-1.206,1.373,-2.879),Vector3(.385,.168,.465),"2b444b","hide",.03)
+	G.part(n,Vector3(-1.189,1.366,-2.634),Vector3(.268,.129,.05),"182e38","rubber")
+	for i in 4:
+		G.part(n,Vector3(-1.189,1.324+.027*i,-2.603),Vector3(.236,.009,.023),"819897","alloy",.004)
 
 func build_controls():
 	# Seat, arm rests and the ribbed fabric back are all in RV space.
