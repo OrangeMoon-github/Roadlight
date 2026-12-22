@@ -131,7 +131,7 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 2.1   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 3   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -211,9 +211,9 @@ func update_game(p,car,grid,slot,count,cargo,camera,dt):
 	speed.visible=p.driving()
 	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
 	notes.text=("倒车" if car.speed<-.1 else "前进")+"   /   "+("灯亮" if car.headlights else "灯灭")+"   /   "+("门开" if true in car.opened else "门关")
-	manifest.visible=p.held>=0 or (p.inside and !p.driving())
+	manifest.visible=p.held>=0 or (p.inside and p.offset.z>2.24 and !p.roof and !p.hammer)
 	if manifest.visible:
-		stop.text="A  %.1f °C       B  %.1f °C"%grid.temperature
+		stop.text="主货区   /   左右货架"
 		for i in 32:
 			var el=cargo_slots[i]
 			var id=grid.cells[i]
@@ -257,8 +257,7 @@ func update_game(p,car,grid,slot,count,cargo,camera,dt):
 			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
 			if car.position.z<GameState.END_Z+9:detail.text="测试路终点 · 按 S 倒车"
 	elif p.inside:
-		bottom.text="T 出售    C 压油    R 升级    滚轮 选格" if shop else "走过打开的车门上下车    ·    对准驾驶座按 E"
-		if key=="":detail.text="瞄准按钮或门框拉杆按 E   ·   空格 跳跃"
+		bottom.text="T 出售    C 压油    R 升级    滚轮 选格" if shop else "E 互动    H 小锤    Tab 背包    空格 跳跃"
 	else:
 		bottom.text="左键 抓货    Shift 奔跑    空格 跳跃    E 操作拉杆"
 		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))

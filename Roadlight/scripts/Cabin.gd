@@ -1,0 +1,374 @@
+extends Node3D
+const G=preload("res://scripts/Geo.gd")
+const F=preload("res://scripts/Fixtures.gd")
+const LABEL=["备餐岛台","帆布吊床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳"]
+const QUALITY=["三级","二级","一级","特级"]
+const MOUNT=["地面","墙壁","天花板"]
+const MODE=[0,1,2,1,1,0]
+const SIZE=[Vector3(.64,.95,1.16),Vector3(.64,.84,2.12),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42)]
+const WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
+const HATCH=Vector3(0,2.91,1.30)
+var pieces=[]
+var models=[]
+var colliders=[]
+var curtains=[]
+var rails=[]
+var shades=0
+var open=false
+var hatch
+var ladder
+var hatch_hit
+var extension=0.
+var outline=ShaderMaterial.new()
+var highlighted
+var corners
+var ghost
+var ghost_mat=StandardMaterial3D.new()
+var zone=preload("res://scripts/Thermal.gd").new()
+var car
+var world
+
+func _ready():
+	car=get_parent()
+	world=car.get_parent()
+	outline.shader=preload("res://shaders/outline.gdshader")
+	for k in SIZE.size():
+		var n=G.group(self)
+		F.build(n,k)
+		models.append(n)
+		colliders.append(G.collider(car,Vector3.ZERO,SIZE[k]))
+	for i in WINDOWS.size():
+		var n=G.group(self,WINDOWS[i])
+		var half=.83 if i<2 else .755 if i==2 else 1.
+		var h=.63 if i<2 else .51
+		F.rod(n,Vector3(0,h,-half),Vector3(0,h,half),.018,"e6b657")
+		var fold=G.group(n)
+		for j in 16:
+			var z=half*((j+.5)/8.-1.)
+			G.part(fold,Vector3(.012*(j%2),0,z),Vector3(.035,h*2,half/8.+.006),"488880" if j%2 else "346760","hide",.01)
+		curtains.append(fold)
+		rails.append(half)
+	hatch=G.group(self,Vector3(0,3.012,1.88))
+	G.part(hatch,Vector3(0,0,-.58),Vector3(1.10,.065,1.21),"2a4956")
+	G.part(hatch,Vector3(0,0,-.58),Vector3(.94,.084,1.03),"5e969e")
+	G.part(hatch,Vector3(0,-.086,-.96),Vector3(.34,.075,.067),"ffb145")
+	hatch_hit=G.collider(car,HATCH,Vector3(1.04,.16,1.16))
+	ladder=G.group(self,Vector3(0,2.89,1.72))
+	for x in [-.34,.34]:G.part(ladder,Vector3(x,-1.073,0),Vector3(.046,2.146,.063),"aec4c1","steel")
+	for i in 7:G.part(ladder,Vector3(0,-.18-i*.30,0),Vector3(.71,.045,.088),"eeab49","alloy")
+	for s in [-1,1]:
+		G.part(self,HATCH+Vector3(s*.55,.109,0),Vector3(.065,.05,1.18),"edaf5e")
+		G.part(self,HATCH+Vector3(0,.109,s*.594),Vector3(1.12,.05,.052),"edaf5e")
+	corners=G.group(self)
+	var ink=StandardMaterial3D.new()
+	ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color=Color("61ffcc")
+	for i in 24:
+		var edge=G.box(corners,Vector3.ZERO,Vector3.ONE,"61ffcc")
+		edge.material_override=ink
+		edge.cast_shadow=0
+	corners.hide()
+	ghost=G.box(self,Vector3.ZERO,Vector3.ONE,"75ecbb")
+	ghost_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghost_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghost.material_override=ghost_mat
+	ghost.cast_shadow=0
+	reset()
+
+func reset():
+	zone.degrees=22.
+	pieces.clear()
+	var positions=[Vector3(1.015,1.195,1.31),Vector3(-1.125,1.17,1.32),Vector3(.62,2.775,2.44),Vector3(1.305,2.15,1.44),Vector3(1.39,1.94,.32),Vector3.ZERO]
+	for k in SIZE.size():
+		pieces.append({"pos":positions[k],"rot":2 if k in [3,4] else 0,"on":k==2,"wear":0,"placed":k!=5,"grade":0})
+		refresh(k)
+	open=false
+	shades=0
+	extension=0.
+	ghost.hide()
+	select(null)
+
+func refresh(k):
+	var d=pieces[k]
+	var n=models[k]
+	n.visible=d.placed
+	n.position=d.pos
+	n.rotation.y=d.rot*PI*.5
+	colliders[k].transform=n.transform
+	colliders[k].disabled=!d.placed
+	if k==2:
+		n.get_node("Light").visible=d.on
+		n.get_node("Bulb").material_override.emission_enabled=d.on
+
+func select(n):
+	if n==highlighted:return
+	for obj in [highlighted,n]:
+		if obj:
+			for child in obj.find_children("*","MeshInstance3D",true,false):
+				child.material_overlay=outline if obj==n else null
+	highlighted=n
+	var k=models.find(n)
+	corners.visible=k>=0
+	if k<0:return
+	var b=bounds(k,n.position,pieces[k].rot).grow(.018)
+	for i in 8:
+		var dir=Vector3(1 if i&1 else -1,1 if i&2 else -1,1 if i&4 else -1)
+		for axis in 3:
+			var edge=corners.get_child(i*3+axis)
+			var dim=Vector3.ONE*.011
+			dim[axis]=minf(.098,b.size[axis]*.34)
+			edge.scale=dim
+			edge.position=n.position+dir*(b.size-dim)*.5
+
+func _process(dt):
+	if pieces[3].on:models[3].get_node("Rotor").rotation.x+=dt*14.
+	models[4].get_node("Degrees").text="%.1f°C"%zone.degrees
+	extension=move_toward(extension,1. if open else 0.,dt*1.43)
+	hatch.rotation.x=extension*1.65
+	hatch_hit.disabled=extension>.8
+	ladder.scale.y=.04+.96*extension
+	ladder.visible=extension>.03
+	for i in curtains.size():
+		var n=curtains[i]
+		n.scale.z=move_toward(n.scale.z,1. if shades&(1<<i) else .105,dt*1.9)
+		n.position.z=(1.-n.scale.z)*rails[i]
+
+func bounds(k,pos,rot):
+	var s=SIZE[k]
+	if rot%2:s=Vector3(s.z,s.y,s.x)
+	return AABB(pos-s*.5,s)
+
+func hit(p):
+	if !p.inside or p.driving():return -1
+	var a=to_local(p.eye())
+	var b=a+global_basis.inverse()*p.aim()*3.25
+	var best=INF
+	var result=-1
+	for i in range(13):
+		var box
+		if i<6:
+			var d=pieces[i]
+			if !d.placed or p.roof:continue
+			box=bounds(i,d.pos,d.rot)
+		elif i<11:
+			if p.roof:continue
+			var j=i-6
+			var span=Vector3(.12,1.28 if j<2 else 1.03,rails[j]*2)
+			box=AABB(WINDOWS[j]-span*.5,span)
+		elif i==11:
+			box=AABB(HATCH-Vector3(.56,.14,.61),Vector3(1.12,.32,1.22))
+		else:
+			if !open or p.roof:continue
+			box=AABB(Vector3(-.37,.72,1.64),Vector3(.74,2.15,.17))
+		var pt=box.intersects_segment(a,b)
+		if pt!=null and pt.distance_squared_to(a)<best:
+			result=i
+			best=pt.distance_squared_to(a)
+	return result
+
+func blocked(q):
+	for i in pieces.size():
+		var d=pieces[i]
+		if !d.placed:continue
+		var b=bounds(i,d.pos,d.rot)
+		if b.intersects(AABB(q-Vector3(.21,0,.21),Vector3(.42,1.75,.42))):return true
+	return false
+
+func candidate(p,k):
+	var a=to_local(p.eye())
+	var ray=global_basis.inverse()*p.aim()
+	var axis=0 if MODE[k]==1 else 1
+	var plane=1.445*signf(ray.x) if axis==0 else .72 if MODE[k]==0 else 2.86
+	var t=(plane-a[axis])/ray[axis] if absf(ray[axis])>=.015 else INF
+	if axis==0 and ray.z>.015:
+		var rear=(5.64-a.z)/ray.z
+		if rear<t:
+			t=rear
+			axis=2
+	if t<0 or t>3.8:return {}
+	var pos=a+ray*t
+	var rot=p.place_rot if axis==1 else 1 if axis==2 else 2 if ray.x>0 else 0
+	pos[axis]-=signf(ray[axis])*(SIZE[k].y if axis==1 else SIZE[k].x)*.5
+	var box=bounds(k,pos,rot)
+	return {"pos":pos,"rot":rot,"size":box.size,"ok":valid(box)}
+
+func valid(box):
+	if !AABB(Vector3(-1.446,.719,-2.50),Vector3(2.892,2.142,8.141)).encloses(box):return false
+	# Reserve driver equipment, boarding, door levers and ladder clearance.
+	for obstacle in [
+		AABB(Vector3(-1.45,.70,-2.51),Vector3(1.53,1.53,1.70)),
+		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
+		AABB(Vector3(1.24,.71,-2.68),Vector3(.21,.5,1.24)),
+		AABB(Vector3(1.20,.70,-1.11),Vector3(.25,2.16,1.14)),
+		AABB(Vector3(-.03,.70,-1.41),Vector3(.50,1.81,1.49)),
+		AABB(Vector3(-.30,.70,5.21),Vector3(.60,1.81,.45)),
+		AABB(Vector3(-.83,.70,5.50),Vector3(1.66,2.16,.15)),
+		AABB(Vector3(-.28,.70,.25),Vector3(.56,2.16,.5))]:
+		if box.intersects(obstacle):return false
+	for c in car.controls:
+		if c.key in ["side","rear"] and box.grow(.13).has_point(c.p):return false
+	if box.intersects(AABB(Vector3(-.55,.70,.69),Vector3(1.10,2.25,1.22))):return false
+	for side in [-1,1]:
+		if box.intersects(AABB(Vector3(.54 if side>0 else -1.445,.71,2.58),Vector3(.905,1.04,2.98))):return false
+	for i in WINDOWS.size():
+		var s=Vector3(.18,1.31 if i<2 else 1.04,rails[i]*2)
+		if box.intersects(AABB(WINDOWS[i]-s*.5,s)):return false
+	for i in pieces.size():
+		var d=pieces[i]
+		if d.placed and box.intersects(bounds(i,d.pos,d.rot).grow(.008)):return false
+	for p in world.players.values():
+		if p.sleeping and box.intersects(AABB(p.bed_return-Vector3(.23,0,.23),Vector3(.46,1.78,.46))):return false
+		if p.inside and !p.roof and box.intersects(AABB(p.offset-Vector3(.23,0,.23),Vector3(.46,1.78,.46))):return false
+	for body in world.cargo.goods.values():
+		var size=world.cargo.dimensions(body.get_meta("kind"))
+		var body_bounds=global_transform.affine_inverse()*body.global_transform*AABB(-size*.5,size)
+		if box.intersects(body_bounds.grow(.015)):return false
+	return true
+
+func cycle(p,direction=1):
+	for j in 7:
+		p.plan=posmod(p.plan+1+direction,7)-1
+		if p.plan<0 or !pieces[p.plan].placed:return
+
+func action(p,act):
+	var k=hit(p)
+	if p.hammer:
+		if act=="rotate":
+			p.place_rot=(p.place_rot+1)%4
+			return
+		if act in ["next","prev"]:
+			cycle(p,1 if act=="next" else -1)
+			return
+		if act=="throw":
+			p.plan=-1
+			return
+		if act=="use" and p.plan>=0:
+			var d=pieces[p.plan]
+			var spot=candidate(p,p.plan)
+			if !d.placed and spot.get("ok",false):
+				d.placed=true
+				d.pos=spot.pos
+				d.rot=spot.rot
+				refresh(p.plan)
+				p.plan=-1
+			else:world.note(p,"位置被占用或安装面不符")
+		elif act=="grab" and k>=0 and k<6 and p.plan<0 and p.strike<=0.:
+			for other in world.players.values():
+				if k==1 and other.sleeping:return
+			p.strike=.32
+			var d=pieces[k]
+			d.wear+=1
+			if d.wear>=3:
+				d.wear=0
+				d.on=false
+				d.placed=false
+				refresh(k)
+				world.note(p,LABEL[k]+" 已回收 · 滚轮选择后重新安装")
+		return
+	if k<0 or act not in ["grab","use"]:return
+	if k==11 or k==12:
+		if open and (p.roof or k==12):
+			if extension<.98:return
+			p.climb=-1. if p.roof else 1.
+			p.progress=0.
+		else:
+			for other in world.players.values():
+				if other.roof or other.climb!=0.:return
+			open=!open
+	elif k>=6:shades^=1<<(k-6)
+	elif k==1:
+		for other in world.players.values():
+			if other.sleeping:return
+		p.sleeping=true
+		p.bed_return=p.offset
+		p.offset=pieces[1].pos-Vector3.UP*.1
+		p.update_pose()
+	elif k in [2,3]:
+		pieces[k].on=!pieces[k].on
+		refresh(k)
+	elif k==4:world.note(p,"主货区   %.1f °C"%zone.degrees)
+	elif k==0:
+		if GameState.credits<5:world.note(p,"需要 $5 补充旅行便当")
+		elif p.life.add(2):
+			GameState.credits-=5
+			world.note(p,"旅行便当已放入背包")
+		else:world.note(p,"背包空间不足")
+
+func tick(dt,grid):
+	if pieces[3].on:
+		GameState.fuel=maxf(0.,GameState.fuel-dt*.065)
+		if GameState.fuel<=0:pieces[3].on=false
+	var temps=[]
+	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
+	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on)
+
+func outdoor():
+	return 22.-36.*smoothstep(290.,540.,-car.position.z)
+
+func pack():
+	var rows=[open,shades,zone.degrees]
+	for d in pieces:rows.append([d.pos.x,d.pos.y,d.pos.z,d.rot,d.on,d.wear,d.placed,d.grade])
+	return rows
+
+func sync(data):
+	open=data[0]
+	shades=int(data[1])
+	zone.degrees=data[2]
+	for k in pieces.size():
+		var r=data[k+3]
+		var d=pieces[k]
+		var pos=Vector3(r[0],r[1],r[2])
+		if d.pos!=pos or d.rot!=r[3] or d.on!=r[4] or d.placed!=r[6]:
+			d.pos=pos
+			d.rot=int(r[3])
+			d.on=r[4]
+			d.placed=r[6]
+			refresh(k)
+		d.wear=int(r[5])
+		d.grade=int(r[7])
+
+func describe(p,ui):
+	ghost.hide()
+	if p.sleeping or p.climb!=0.:
+		select(null)
+		ui.detail.text="吊床休息中 · 生命缓慢恢复" if p.sleeping else "攀爬中"
+		ui.bottom.text="E 起身" if p.sleeping else "正在穿过天窗"
+		ui.inspector.clear()
+		return
+	if p.held>=0 or !p.inside or p.driving():
+		select(null)
+		return
+	var k=hit(p)
+	if p.hammer:
+		ui.inspector.clear()
+		ui.bottom.text="左键 敲击   滚轮 选家具   右键 拆除模式   R 旋转   E 安装   H 收锤"
+		ui.detail.text="小锤 · 拆除模式"
+		if p.plan>=0:
+			select(null)
+			var spot=candidate(p,p.plan)
+			ui.detail.text=LABEL[p.plan]+"  /  "+MOUNT[MODE[p.plan]]
+			if !spot.is_empty():
+				ghost.show()
+				ghost.position=spot.pos
+				ghost.scale=spot.size
+				ghost_mat.albedo_color=Color("49f5b580" if spot.ok else "ff624480")
+				ui.detail.text+="   ·   "+("可安装" if spot.ok else "空间不足")
+			return
+	if k<0 or (p.hammer and k>=6) or (!p.hammer and car.target(p)!=""):
+		select(null)
+		return
+	ui.inspector.clear()
+	if k<6:
+		select(models[k])
+		var d=pieces[k]
+		var verb=["补给便当  $5","睡觉","关灯" if d.on else "开灯","关闭  ·  消耗燃油" if d.on else "开机  ·  消耗燃油","%.1f °C"%zone.degrees,"装饰"][k]
+		ui.detail.text=LABEL[k]+"  ·  "+QUALITY[d.grade]+"    /    "+("拆除  %d / 3"%d.wear if p.hammer else verb)
+		if !p.hammer:ui.bottom.text="E 互动     H 装备小锤     Tab 打开背包"
+	elif !p.hammer:
+		if k<11:
+			select(curtains[k-6])
+			ui.detail.text="窗帘  ·  "+("拉开" if shades&(1<<(k-6)) else "合上")
+		else:
+			select(ladder if k==12 else hatch)
+			ui.detail.text="下到车内" if p.roof else "爬上车顶" if k==12 else "关闭天窗并收梯" if open else "开启天窗并放下伸缩梯"
+		ui.bottom.text="E / 左键 互动"

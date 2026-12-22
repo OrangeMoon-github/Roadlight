@@ -132,7 +132,7 @@ func update_view(camera,p,cargo,grid,control,dt):
 			var turn=grid.loads[-1-focus].turn if focus<0 else p.turn if p.held==focus else 0
 			var footprint=grid.size_of(k,turn)
 			var extra=Array(d.traits)
-			if d.heat>0:extra.push_front("舱温 +%d °C"%d.heat)
+			extra.push_front("物品温度  %d °C"%d.temperature)
 			var h=110+extra.size()*21
 			var center=clampf(pt.x,142.,size.x-142.)
 			var rect=Rect2(center-128.,maxf(68.,pt.y-h-23.),256.,h)

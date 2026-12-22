@@ -31,13 +31,13 @@ static func pull(player,goods):
 	var length=1.04 if player.inside else 2.16
 	var desired=player.eye()+player.aim()*length-Vector3.UP*.16
 	var local=player.car.to_local(player.eye())
-	if !player.inside and local.z>3. and local.z<5.6 and absf(local.x)<1.6 and player.car.opening[1]>.8:
+	if !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
 		# Stage the box above the sill while the player picks a floor location.
 		var staging=player.car.to_local(desired)
 		staging.x=clampf(staging.x,-.44,.44)
 		staging.y=clampf(staging.y,1.19,2.24)
 		desired=player.car.to_global(staging)
-	elif !player.inside and local.x>1 and local.x<3.3 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
+	elif !player.inside and local.x>1.4 and local.x<3.7 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
 		var staging=player.car.to_local(desired)
 		staging.z=-.51
 		staging.y=clampf(staging.y,1.18,2.24)

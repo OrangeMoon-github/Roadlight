@@ -77,7 +77,7 @@ func _ready():
 	await wait_ticks(23)
 	await key(KEY_D,false)
 	check(p.inside,"closed side blocks")
-	await aim_at(w.car.to_global(Vector3(1.,1.64,-1.155)))
+	await aim_at(w.car.to_global(Vector3(1.33,1.64,-1.155)))
 	await tap(KEY_E)
 	await wait_ticks(28)
 	check(w.car.opening[0]>.95,"lever opened")

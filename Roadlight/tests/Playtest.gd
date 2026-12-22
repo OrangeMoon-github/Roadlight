@@ -48,7 +48,7 @@ func solo():
 		w.act(p,"grab",0)
 	check(car.headlights and !car.opened[0] and !car.opened[1] and car.horn_serial==1,"standing switches")
 	for key in ["side","rear","lamp"]:car.operate(key)
-	p.offset=Vector3(0,.72,2.88)
+	p.offset=Vector3(0,.72,5.38)
 	p.yaw=0
 	p.axes=Vector2.DOWN
 	await ticks(15)
@@ -70,7 +70,7 @@ func solo():
 	p.position=Vector3(2.,0,-.51)
 	point(cargo.goods[1].position)
 	await ticks(4)
-	check(hud.focus==1 and hud.card.get("hp")==100 and hud.card.extra.size()==1,"hover shows coil and heat property")
+	check(hud.focus==1 and hud.card.get("hp")==100 and hud.card.extra.size()==1,"hover shows coil and item temperature")
 	var coil=cargo.TYPES[1]
 	coil.traits.append("测试属性")
 	await ticks(3)
@@ -90,11 +90,12 @@ func solo():
 	check(p.held==1,"gravity grab")
 	check(hud.focus==1 and !hud.card.is_empty(),"carried info follows the load")
 	w.act(p,"rotate",0)
+	await ticks(4)
+	check(hud.card.get("footprint")==Vector2i(2,1),"rotated dimensions on hover card")
 	var pt=grid.center(0,1,1)
 	pt.y=grid.FLOOR
 	point(car.to_global(pt))
 	await ticks(28)
-	check(hud.card.get("footprint")==Vector2i(2,1),"rotated dimensions on hover card")
 	check(grid.preview(p,cargo.goods)==0 and grid.selection.visible and grid.dots[0].visible,"placement preview")
 	var hp=cargo.goods[1].hp
 	w.act(p,"use",0)
@@ -120,7 +121,9 @@ func solo():
 	check(car.headlights and !car.opened[1] and cargo.goods[2].hp==79,"save switches and loose hp")
 	check(grid.cells[1]==0 and grid.loads[0].turn==1 and grid.loads[0].hp==hp-11,"save load orientation and hp")
 	p.inside=false
-	p.position=Vector3(2.,0,-.51)
+	p.inside=true
+	p.offset=Vector3(0,.72,3.15)
+	p.update_pose()
 	point(grid.installed[0].global_position)
 	await ticks(4)
 	check(hud.focus==-1 and hud.card.get("hp")==89,"inspect mounted load after restore")
@@ -131,6 +134,7 @@ func solo():
 	check(grid.cells[0]==0 and grid.loads[0].hp==hp-11,"refasten without repair")
 	check(grid.compress(1) and grid.cells[0]==-1 and GameState.fuel>60,"compress from secondary tile")
 	if !grid.loads.has(16):return
+	p.inside=false
 	p.position=Vector3(5.4,0,-1.4)
 	point(Vector3(7,.16,-.8))
 	var b=cargo.create(70,0,Vector3(7,4,0))
@@ -200,6 +204,9 @@ func pair(host):
 		w.grid.put(16,1,1,68)
 		w.car.operate("lamp")
 		w.players[1].seat()
+		w.car.cabin.pieces[3].on=true
+		w.car.cabin.shades=4
+		w.supplies.sync(2)
 	for i in 720:
 		if w.players.size()==2:break
 		await ticks(1)
@@ -215,22 +222,25 @@ func pair(host):
 		check(!w.car.opened[0],"passenger operated door")
 		w.grid.shock(5.)
 		p.axes=Vector2.UP
-		for i in 320:
+		for i in 400:
 			if w.players.size()<2 or !w.players.values()[1].inside:break
 			await ticks(1)
 		check(w.players.size()==2 and !w.players.values()[1].inside and w.car.speed>3.,"passenger walked out in motion")
 		await ticks(35)
 	else:
+		check(w.car.cabin.shades==4 and w.car.cabin.pieces[3].on and w.supplies.taken==2,"cabin and pickups replicated")
+		w.request.rpc_id(1,"repack",72,Vector2.ZERO)
 		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
 		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
-		var angles=point(w.car.to_global(Vector3(.928,1.64,-1.155)))
+		var angles=point(w.car.to_global(Vector3(1.328,1.64,-1.155)))
 		w.request.rpc_id(1,"use",0,angles)
 		for i in 330:
 			if w.car.opening[0]<.05:break
 			await ticks(1)
+		check(p.life.items[0]==[0,32,1],"remote inventory move")
 		check(w.car.opening[0]<.05,"door replicated")
 		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
-		for i in 210:
+		for i in 310:
 			if !p.inside:break
 			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
 			await ticks(1)

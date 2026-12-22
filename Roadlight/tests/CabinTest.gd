@@ -1,0 +1,205 @@
+extends Node
+var w
+var p
+var room
+var failed=false
+
+func check(value,description):
+	if !value:failed=true
+	print("PASS " if value else "FAIL ",description)
+
+func ticks(n):
+	for i in n:await get_tree().physics_frame
+
+func aim(local):
+	p.update_pose()
+	var dir=(w.car.to_global(local)-p.eye()).normalized()
+	p.pitch=asin(dir.y)
+	p.yaw=atan2(-dir.x,-dir.z)-w.car.rotation.y
+	p.update_pose()
+	w.look=Vector2(p.yaw,p.pitch)
+
+func act(action="use"):
+	w.act(p,action,0)
+
+func key(code):
+	for down in [true,false]:
+		var e=InputEventKey.new()
+		e.keycode=code
+		e.pressed=down
+		Input.parse_input_event(e)
+		await ticks(2)
+
+func click(tile):
+	for down in [true,false]:
+		var e=InputEventMouseButton.new()
+		e.button_index=MOUSE_BUTTON_LEFT
+		e.pressed=down
+		e.position=w.tablet.origin()+w.tablet.GRID+Vector2(tile%8,tile/8)*64+Vector2(20,20)
+		get_viewport().push_input(e,true)
+		await ticks(2)
+
+func survival():
+	var s=preload("res://scripts/Survival.gd").new()
+	s.hurt(49.)
+	s.tick(4.,22.,false,false)
+	check(s.hp==41.,"healing delay")
+	for i in 40:s.tick(1.,22.,false,false)
+	check(s.hp==60.,"passive healing stays in segment")
+	s.tick(4.,22.,false,true)
+	check(s.hp==68.,"sleep crosses segment")
+	s.food=60.
+	s.tick(.1,22.,false,false)
+	check(s.hp==60. and s.cap()==60.,"one segment locked")
+	s.food=30.
+	s.tick(.1,22.,false,false)
+	check(s.hp==30. and s.cap()==30.,"two segments locked")
+	s.consume(1)
+	check(s.cap()==60. and s.hp==30.,"eating unlocks without healing")
+	var food=s.food
+	s.tick(1.,22.,true,false)
+	check(food-s.food>1.,"running drains faster")
+	s.tick(1.,-8.,false,false)
+	check(s.hp<30. and s.cold_time>0.,"cold exposure")
+	food=s.food
+	s.tick(1.,40.,false,false)
+	check(s.hp<29. and s.cold_time==0 and s.food<food-.2,"heat drains health and food")
+	for i in 8:s.tick(1.,56.,false,false)
+	check(s.burning>0. and s.consume(3) and s.burning==0.,"extreme heat and water")
+	var separate=preload("res://scripts/Thermal.gd").new()
+	w.grid.put(0,1)
+	w.grid.put(16,1)
+	room.tick(30.,w.grid)
+	check(room.zone.degrees>36. and separate.degrees==22.,"both racks heat only their own module")
+	w.grid.clear_all()
+	room.zone.degrees=22.
+
+func tablet():
+	p.life.food=55.
+	await key(KEY_TAB)
+	await ticks(14)
+	check(w.tablet.opened,"tablet opens")
+	await click(0)
+	await key(KEY_R)
+	check(w.tablet.selected==0 and w.tablet.turn==1,"tablet select and rotate")
+	await click(2)
+	check(p.life.items[0]==[0,0,0] and w.tablet.selected==0,"occupied tile rejected")
+	await click(32)
+	check(p.life.items[0]==[0,32,1] and w.tablet.selected==-1,"repack 2x1")
+	await click(2)
+	await key(KEY_E)
+	check(p.life.items.size()==5 and p.life.food>78.,"eat from tablet")
+	await key(KEY_ESCAPE)
+	check(!w.tablet.opened and !w.paused,"tablet escape")
+
+func reinstall(k,target):
+	aim(room.pieces[k].pos)
+	check(room.hit(p)==k,"aim "+room.LABEL[k])
+	for i in 3:
+		act("grab")
+		act("grab")
+		if i==0:check(room.pieces[k].wear==1,"hammer cooldown")
+		await ticks(21)
+	check(!room.pieces[k].placed and room.colliders[k].disabled,"removed "+room.LABEL[k])
+	act("next")
+	check(p.plan==k,"cycle to removed piece")
+	aim(target)
+	check(room.candidate(p,k).get("ok",false),"valid "+room.MOUNT[room.MODE[k]])
+	act()
+	check(room.pieces[k].placed and p.plan==-1 and !room.colliders[k].disabled,"installed "+room.LABEL[k])
+	act("throw")
+
+func _ready():
+	SaveSystem.path="user://cabin_test_%d.json"%OS.get_process_id()
+	w=preload("res://scenes/Main.tscn").instantiate()
+	add_child(w)
+	w.auto_test=true
+	w.menu("solo")
+	await ticks(16)
+	p=w.players[1]
+	room=w.car.cabin
+	survival()
+	await tablet()
+	p.offset=Vector3(0,.72,-.2)
+	var before=p.life.food
+	act("jump")
+	await ticks(25)
+	check(p.life.food<before-1.49,"jump drains energy")
+	aim(room.WINDOWS[2])
+	act()
+	check(room.shades==4,"independent curtain")
+	aim(room.pieces[3].pos)
+	var fuel=GameState.fuel
+	act()
+	await ticks(15)
+	check(room.pieces[3].on and GameState.fuel<fuel and room.zone.degrees<22.,"fan consumes fuel and cools")
+	act()
+	aim(room.pieces[2].pos)
+	act()
+	check(!room.pieces[2].on,"switch lamp")
+	p.life.hp=29.8
+	aim(room.pieces[1].pos)
+	act()
+	await ticks(20)
+	check(p.sleeping and p.life.hp>30.,"hammock heals")
+	act()
+	check(!p.sleeping and p.offset.z<0.,"return from hammock")
+	aim(room.HATCH)
+	act()
+	await ticks(55)
+	check(room.open and room.extension>.98,"hatch and ladder")
+	aim(Vector3(0,1.65,1.72))
+	act()
+	await ticks(90)
+	check(p.roof and p.offset.y>3.,"climb up")
+	aim(room.HATCH)
+	act()
+	await ticks(90)
+	check(!p.roof and p.offset.y<1.,"climb down")
+	p.offset=Vector3(0,.72,-.2)
+	aim(room.HATCH)
+	act()
+	await ticks(55)
+	check(!room.open and !room.ladder.visible,"retract ladder")
+	await key(KEY_H)
+	check(p.hammer,"equip hammer")
+	p.offset=Vector3(0,.72,4.)
+	aim(Vector3(0,2.,5.64))
+	check(!room.candidate(p,4).get("ok",true),"rear doorway excluded")
+	aim(Vector3(-1.1,2.,5.64))
+	var rear=room.candidate(p,4)
+	check(rear.get("ok",false) and rear.rot==1,"rear wall placement")
+	p.offset=Vector3(0,.72,-.2)
+	check(!room.valid(room.bounds(5,room.pieces[0].pos,0)),"overlap blocked")
+	check(!room.valid(room.bounds(5,Vector3(0,.94,1.3),0)),"ladder access protected")
+	check(!room.valid(room.bounds(5,Vector3(1.4,.94,2.3),0)),"through wall blocked")
+	await reinstall(3,Vector3(1.445,2.13,1.391))
+	await reinstall(2,Vector3(.62,2.86,2.44))
+	await reinstall(0,Vector3(.996,.72,1.323))
+	check(absf(room.pieces[0].pos.x-.996)<.001,"no grid snap")
+	act("prev")
+	act("rotate")
+	aim(Vector3(-.51,.72,2.16))
+	act()
+	check(room.pieces[5].placed and room.pieces[5].rot==1,"rotate spare stool")
+	act("hammer")
+	GameState.credits=10
+	aim(room.pieces[0].pos)
+	act()
+	check(GameState.credits==5 and p.life.items.size()==6,"buy food")
+	p.inside=false
+	p.position=Vector3(5.25,0.,2.55)
+	aim(w.car.to_local(w.supplies.goods[1].global_position+Vector3.UP*.14))
+	act()
+	act()
+	check(w.supplies.taken==2 and p.life.items.size()==7,"pick up water only once")
+	var saved=p.life.items.duplicate(true)
+	var hp=p.life.hp
+	w.finish("")
+	await ticks(3)
+	w.menu("load")
+	p=w.players[1]
+	check(w.supplies.taken==2 and !w.supplies.goods[1].visible,"supplies save")
+	check(room.shades==4 and room.pieces[5].placed and !room.pieces[2].on,"cabin save")
+	check(p.life.items==saved and absf(p.life.hp-hp)<.01,"survivor save")
+	get_tree().quit(1 if failed else 0)

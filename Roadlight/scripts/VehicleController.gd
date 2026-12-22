@@ -10,6 +10,8 @@ var dash
 var steer
 var km
 var shell
+var cabin
+var springs=[]
 
 
 func _ready():
@@ -17,10 +19,12 @@ func _ready():
 	collision_mask = 0
 	# Compound shell instead of one solid box. Cargo can pass through open doors.
 	for row in [
-		[0,.55,0,2.28,.29,6.46],[0,2.93,0,2.28,.17,6.46],
-		[0,1.78,-3.16,2.26,2.2,.17],[-1.1,1.78,0,.12,2.2,6.4],
-		[1.1,1.78,-2.12,.12,2.2,2.16],[1.1,1.78,1.6,.12,2.2,3.2],
-		[-.98,1.78,3.19,.34,2.2,.13],[.98,1.78,3.19,.34,2.2,.13]]:
+		[0,.55,1.25,3.08,.29,8.96],
+		[0,2.93,-1.25,3.08,.17,3.94],[0,2.93,3.81,3.08,.17,3.86],
+		[-1.03,2.93,1.3,1.02,.17,1.16],[1.03,2.93,1.3,1.02,.17,1.16],
+		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,1.78,1.25,.12,2.2,8.9],
+		[1.5,1.78,-2.12,.12,2.2,2.16],[1.5,1.78,2.85,.12,2.2,5.7],
+		[-1.18,1.78,5.69,.74,2.2,.13],[1.18,1.78,5.69,.74,2.2,.13]]:
 		G.collider(self,Vector3(row[0],row[1],row[2]),Vector3(row[3],row[4],row[5]))
 	shell = CAM.instantiate()
 	add_child(shell)
@@ -75,15 +79,27 @@ func _ready():
 		G.part(steer,Vector3(0,.013*i-.026,.061),Vector3(.094-.005*(i-2)**2,.008,.006),"f5b651","alloy",.002)
 	G.part(dash,Vector3(.22,1.511,-2.718),Vector3(.543,.22,.08),"152535","alloy",0.023)
 	km=G.sign_text(dash,Vector3(.22,1.51,-2.671),"00  KM/H","78f6cf",.09)
-	G.part(dash,Vector3(0,.694,-.28),Vector3(1.94,.022,5.47),"a47256","oak",0.004)
-	for i in range(7):
-		G.box(dash,Vector3((i-3)*.24,.708,-.28),Vector3(.009,.003,5.47),"64473e")
+	G.part(dash,Vector3(0,.694,1.25),Vector3(2.86,.022,8.72),"a47256","oak",0.004)
+	for i in range(11):
+		G.box(dash,Vector3((i-5)*.24,.708,1.25),Vector3(.009,.003,8.72),"64473e")
 	G.part(dash,Vector3(-.78,.89,-1.32),Vector3(.447,.42,.86),"255058","enamel",0.025)
 	G.part(dash,Vector3(-.78,1.127,-1.32),Vector3(.49,.075,.94),"fab155","enamel",0.02)
 	G.sign_text(dash,Vector3(-.546,.90,-1.32),"TRADE","fff4cc",.117,PI/2)
-	G.box(dash,Vector3(.01,2.83,0),Vector3(.21,.033,2.8),"fff5da")
+	G.box(dash,Vector3(.01,2.83,-1.66),Vector3(.21,.033,1.38),"fff5da")
 
+	for wheel in wheels:
+		var spring=G.group(self,Vector3(signf(wheel.position.x)*1.57,1.30,wheel.position.z))
+		springs.append(spring)
+		G.part(spring,Vector3(0,-.14,0),Vector3(.043,.28,.043),"b4bcb3","steel")
+		for i in 36:
+			var a=i*TAU/8.
+			var b=(i+1)*TAU/8.
+			var start=Vector3(.067*cos(a),-.0075*i,.067*sin(a))
+			var end=Vector3(.067*cos(b),-.0075*(i+1),.067*sin(b))
+			preload("res://scripts/Fixtures.gd").rod(spring,start,end,.012,"ed9332")
 	build_controls()
+	cabin=preload("res://scripts/Cabin.gd").new()
+	add_child(cabin)
 	reset_car()
 
 signal impact(strength:float)
@@ -110,6 +126,7 @@ const LABELS={"seat":"主驾驶座","lamp":"车灯","horn":"喇叭","side":"侧�
 const SEAT=Vector3(-.42,.72,-1.66)
 
 func reset_car():
+	if cabin:cabin.reset()
 	transform=Transform3D.IDENTITY
 	speed=0.
 	driver=0
@@ -160,7 +177,7 @@ func build_controls():
 		G.sign_text(dash,pos+Vector3(0,.003,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.053)
 	# Levers on each side of the door frames, usable from both sides.
 	for i in 2:
-		var pos=Vector3(1.095,1.64,-1.155) if i==0 else Vector3(.928,1.61,3.205)
+		var pos=Vector3(1.495,1.64,-1.155) if i==0 else Vector3(.928,1.61,5.705)
 		for signum in [-1,1]:
 			var normal=Vector3.RIGHT if i==0 else Vector3.BACK
 			var pad=pos+normal*.104*signum
@@ -170,7 +187,7 @@ func build_controls():
 	for s in [-1,1]:
 		var spot=SpotLight3D.new()
 		add_child(spot)
-		spot.position=Vector3(.758*s,1.15,-3.4)
+		spot.position=Vector3(1.1*s,1.15,-3.4)
 		spot.rotation.x=-.105
 		spot.light_color=Color("ffe4af")
 		spot.light_energy=26.
@@ -178,8 +195,8 @@ func build_controls():
 		spot.spot_angle=26.
 		spot.spot_attenuation=.62
 		beams.append(spot)
-	G.part(dash,Vector3(1.29,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
-	G.part(dash,Vector3(0,.37,3.52),Vector3(1.49,.08,.39),"324951","steel",0.016)
+	G.part(dash,Vector3(1.69,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
+	G.part(dash,Vector3(0,.37,6.02),Vector3(1.49,.08,.39),"324951","steel",0.016)
 
 func target(p):
 	return aimed_control(p).get("key","")
@@ -245,8 +262,9 @@ func _process(dt):
 		if horn_time==0.:refresh_controls()
 	for i in wheels.size():
 		var n=wheels[i]
-		n.rotate_x(-speed*dt/.405)
-		n.position.y=.405+wheel_travel[i]
+		n.rotate_x(-speed*dt/.52)
+		n.position.y=.52+wheel_travel[i]
+		springs[i].scale.y=clampf((.26-wheel_travel[i])/.27,.58,1.85)
 	km.text="%02d  KM/H"%roundi(abs(speed)*3.6)
 
 func controls_tick(dt):
@@ -266,6 +284,7 @@ func suspend(dt):
 	for i in wheels.size():
 		var mount=wheels[i].position
 		mount.y=0
+		var arm=mount.z-1.25
 		var base=to_global(mount)
 		var ray=PhysicsRayQueryParameters3D.create(base+Vector3.UP*.86,base-Vector3.UP*1.2,1)
 		var hit=get_world_3d().direct_space_state.intersect_ray(ray)
@@ -273,15 +292,15 @@ func suspend(dt):
 		wheel_travel[i]=clampf(travel,-.24,.077)
 		if travel<-.24:continue
 		contacts+=1
-		var velocity_at=heave-pitch_speed*mount.z+roll_speed*mount.x
+		var velocity_at=heave-pitch_speed*arm+roll_speed*mount.x
 		if airborne:
 			var closing=-(motion+Vector3.UP*velocity_at).dot(hit.normal)
 			landing_speed=maxf(landing_speed,closing)
 		var force=clampf(15.+travel*158.-velocity_at*16.,0.,166.)
 		accel+=force*.25
-		torque+=Vector2(-mount.z*force/4.24,mount.x*force)*.25
+		torque+=Vector2(-arm*force/10.96,mount.x*force*.5)*.25
 	# Absorb roughly a metre of free fall, or the equivalent on a ramp.
-	if landing_speed>5.5:
+	if landing_speed>6.:
 		shock(landing_speed*1.55)
 	heave+=accel*dt
 	position.y+=heave*dt
@@ -318,7 +337,7 @@ func drive(dt:float,axes:Vector2):
 	steer.rotation.z=-axes.x*.61
 	var before=position
 	position+=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed*dt
-	var wall=4.41-2.6*absf(sin(rotation.y))
+	var wall=4.06-5.25*absf(sin(rotation.y))
 	if absf(position.x)>wall:
 		position.x=clampf(position.x,-wall,wall)
 		if position.x*speed*turn<0:

@@ -1,6 +1,16 @@
 extends CharacterBody3D
 const G=preload("res://scripts/Geo.gd")
 const SEAT=Vector3(-.42,.72,-1.66)
+var life=preload("res://scripts/Survival.gd").new()
+var roof=false
+var climb=0.
+var progress=0.
+var sleeping=false
+var bed_return=Vector3.ZERO
+var hammer=false
+var strike=0.
+var plan=-1
+var place_rot=0
 var peer:int
 var inside=true
 var offset=Vector3(.22,.72,-.18)
@@ -51,10 +61,14 @@ func update_pose():
 			offset=SEAT
 		position=car.to_global(offset)
 	rotation.y=yaw+(car.rotation.y if inside else 0)
+	if sleeping:
+		var bed=car.cabin.pieces[1]
+		avatar.global_transform=car.global_transform*Transform3D(Basis(Vector3.UP,bed.rot*PI*.5)*Basis(Vector3.RIGHT,-PI/2),bed.pos+Vector3(0,.08,.84).rotated(Vector3.UP,bed.rot*PI*.5))
+	else:avatar.transform=Transform3D.IDENTITY
 	head.rotation.x=pitch
 
 func eye():
-	return position+Vector3.UP*(1.31 if driving() else 1.59)
+	return position+Vector3.UP*(.46 if sleeping else 1.31 if driving() else 1.59)
 
 var lift=0.
 var jump_speed=0.
@@ -66,13 +80,14 @@ func aim():
 	return -Basis.from_euler(Vector3(pitch,rotation.y,0)).z
 
 func jump():
-	if driving() or !grounded:return
+	if driving() or sleeping or climb!=0. or !grounded or life.food<1.5:return
+	life.food-=1.5
 	grounded=false
 	if inside:jump_speed=2.94
 	else:velocity.y=5.95
 
 func seat():
-	if held>=0 or !inside:return false
+	if held>=0 or !inside or sleeping or roof or hammer:return false
 	if driving():
 		car.driver=0
 		offset=Vector3(.24,.72,-1.16)
@@ -99,7 +114,18 @@ func exit_walk(q):
 	update_pose()
 
 func step(dt):
-	if driving():
+	strike=maxf(0.,strike-dt)
+	if plan>=0 and car.cabin.pieces[plan].placed:plan=-1
+	if climb!=0.:
+		progress=minf(1.,progress+dt*.77)
+		var h=smoothstep(0.,1.,progress) if climb>0 else 1.-smoothstep(0.,1.,progress)
+		offset=Vector3(0,lerpf(.72,3.04,h),1.25-.74*smoothstep(.92,1.,h))
+		if progress>=1.:
+			roof=climb>0
+			climb=0.
+		update_pose()
+		return
+	if sleeping or driving():
 		update_pose()
 		return
 	door_grace-=dt
@@ -110,38 +136,54 @@ func step(dt):
 		grounded=lift<=0.
 		if grounded:jump_speed=0.
 		var q=offset+direction*dt*2.85
+		if roof:
+			q.y=3.04+lift
+			q.z=clampf(q.z,-2.85,5.35)
+			q.x=clampf(q.x,-1.22,1.22)
+			if car.cabin.open and absf(q.x)<.62 and q.z>.64 and q.z<2.06:
+				q.x=offset.x
+				q.z=offset.z
+			offset=q
+			update_pose()
+			return
 		q.y=.72+lift
 		var side=car.opening[0]>.85 and absf(q.z+.51)<.365
 		var rear=car.opening[1]>.8 and absf(q.x)<.48
-		if side and q.x>1.21:
-			q.x=1.59
+		if side and q.x>1.61:
+			q.x=1.99
 			exit_walk(q)
 			return
-		if rear and q.z>3.23:
-			q.z=3.77
+		if rear and q.z>5.73:
+			q.z=6.27
 			exit_walk(q)
 			return
-		q.z=clampf(q.z,-2.26,3.3 if rear else 2.91)
-		q.x=clampf(q.x,-.78,1.3 if side else .78)
-		if q.z>.04 and q.z<2.81:q.x=clampf(q.x,-.279,.279)
+		q.z=clampf(q.z,-2.26,5.8 if rear else 5.41)
+		q.x=clampf(q.x,-1.18,1.7 if side else 1.18)
+		if q.z>2.46 and q.z<5.34:q.x=clampf(q.x,-.35,.35)
 		if q.z< -1.08:q.x=maxf(q.x,.09)
 		elif q.z<-.77:q.x=maxf(q.x,-.28)
+		if car.cabin.blocked(q):
+			if !car.cabin.blocked(Vector3(q.x,q.y,offset.z)):q.z=offset.z
+			elif !car.cabin.blocked(Vector3(offset.x,q.y,q.z)):q.x=offset.x
+			else:
+				q.x=offset.x
+				q.z=offset.z
 		offset=q
 	else:
 		var local=car.to_local(position)
 		var move=car.global_basis.inverse()*direction
-		var side=car.opening[0]>.85 and absf(local.z+.51)<.365 and local.x>1.05 and local.x<1.72 and move.x<-.2
-		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>3.1 and local.z<3.88 and move.z<-.2
+		var side=car.opening[0]>.85 and absf(local.z+.51)<.365 and local.x>1.45 and local.x<2.12 and move.x<-.2
+		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>5.6 and local.z<6.38 and move.z<-.2
 		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
 			inside=true
-			offset=Vector3(.88,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,2.98)
+			offset=Vector3(1.23,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
 			yaw-=car.rotation.y
 			velocity=Vector3.ZERO
 			lift=0.
 			jump_speed=0.
 			grounded=true
 		else:
-			var goal=direction*(7.5 if running and held<0 else 4.75)
+			var goal=direction*(7.5 if running and held<0 and life.food>0 else 4.75)
 			var rate=dt*(38. if grounded else 14.)
 			velocity.x=move_toward(velocity.x,goal.x,rate)
 			velocity.z=move_toward(velocity.z,goal.z,rate)
@@ -154,7 +196,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot]
 
 func sync(row,local):
 	inside=row[1]
@@ -165,4 +207,12 @@ func sync(row,local):
 		pitch=row[5]
 	held=row[6]
 	turn=row[7]
+	life.sync(row[8])
+	roof=row[9]
+	climb=row[10]
+	sleeping=row[11]
+	hammer=row[12]
+	strike=row[13]
+	plan=row[14]
+	place_rot=row[15]
 	update_pose()

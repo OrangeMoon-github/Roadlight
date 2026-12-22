@@ -8,8 +8,6 @@ const FLOOR=.746
 var cells=PackedInt32Array()
 var loads={}
 var installed={}
-var temperature=[22.,22.]
-var timer=0.
 var dots=[]
 var selection
 var phantom
@@ -46,8 +44,8 @@ func tint(color):
 	return m
 
 func at(i):
-	var x=(-.69 if i<16 else .69)+(i%2-.5)*TILE
-	return Vector3(x,FLOOR,.30+floori((i%16)/2.)*TILE)
+	var x=(-.87 if i<16 else .87)+(i%2-.5)*TILE
+	return Vector3(x,FLOOR,2.89+floori((i%16)/2.)*TILE)
 
 func code(i):
 	return ("A" if i<16 else "B")+str(i%16+1)
@@ -79,8 +77,8 @@ func can_reach(p):
 	if p.inside:return true
 	var a=to_local(p.eye())
 	var car=get_parent()
-	var rear=car.opening[1]>.8 and a.z>3. and a.z<5.9 and absf(a.x)<1.68
-	var side=car.opening[0]>.85 and a.x>1. and a.x<3.4 and absf(a.z+.51)<1.08
+	var rear=car.opening[1]>.8 and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
+	var side=car.opening[0]>.85 and a.x>1.4 and a.x<3.8 and absf(a.z+.51)<1.08
 	return rear or side
 
 # A raised lid can obscure the floor several tiles behind the actual load.
@@ -113,7 +111,7 @@ func aim(p,k,angle):
 	var t=(FLOOR-a.y)/ray.y
 	if t<0 or t>4.6:return -1
 	var hit=a+ray*t
-	if hit.z<-.08 or hit.z>2.91 or absf(hit.x)>1.23:return -1
+	if hit.z<2.52 or hit.z>5.46 or absf(hit.x)>1.23:return -1
 	if !can_reach(p):return -1
 	var bay=0 if hit.x<0 else 1
 	var s=size_of(k,angle)
@@ -159,8 +157,6 @@ func erase(i):
 
 func clear_all():
 	for i in loads.keys():erase(i)
-	temperature=[22.,22.]
-	timer=0.
 	selection.hide()
 	for g in dots:g.hide()
 
@@ -174,16 +170,6 @@ func shock(strength):
 		if !d.hp:
 			broken.emit(d.kind,installed[i].global_position)
 			erase(i)
-
-func tick(dt):
-	timer+=dt
-	if timer<1.:return
-	timer-=1.
-	for bay in 2:
-		var target=22.
-		for i in loads:
-			if i/16==bay:target+=Cargo.TYPES[loads[i].kind].heat
-		temperature[bay]=lerpf(temperature[bay],target,.18)
 
 func total():
 	var sum=0

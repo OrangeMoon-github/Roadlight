@@ -2,7 +2,7 @@
 
 第一人称房车回收游戏，支持单人和双人 IP 直连。沿着一条贯穿三座回收站的湖岸公路出发。可以一路开过去，也可以随时起身、走到车尾、开门下车，或把方向盘交给搭档。
 
-![起步时的主驾驶座与仪表台](Screens/Seat.png)
+![从驾驶舱望向房车内部](Screens/Cabin.png)
 
 ## 开始游戏
 
@@ -10,11 +10,27 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M2.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m2.1-lakeside.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3-cabin.zip)
 
-## M2.1 画面和交互
+## M3 房车生活
 
-对准货物即可查看名称、类别、占格、耐久、售价、压油量和温升。悬浮信息会跟随箱体移动，受损时橙色区段标记刚刚失去的耐久。下面的画面里，准星对着电芯，左侧马达摔落后损失了 26 点耐久。
+转身就能看到右侧墙上的温度计、风扇和备餐岛台，另一边是帆布吊床。靠近后按 E 操作。抬头对准车顶的橙色把手按 E，天窗打开后对准梯子再按 E 就能上车顶。
+
+![伸缩梯和天窗](Screens/Ladder.png)
+![从车顶俯瞰公路](Screens/Roof.png)
+
+按 H 拿出小锤，对准家具左键敲三下回收。滚轮选择已回收的家具和备用矮凳，在地面、墙壁或天花板上自由选位置。绿色预览表示可以按 E 安装。
+
+![锤子与家具轮廓](Screens/Hammer.png)
+![自由放置矮凳](Screens/Install.png)
+
+生命和体力各有三段。体力随时间、奔跑和跳跃减少，吃东西可以解锁被体力限制的生命上限。休息时可在当前生命段内自愈，睡吊床可跨段回血。起点和回收站的补给台上有食物和水。按 Tab 取出平板，点选物品后按 R 旋转，按 E 使用。
+
+![旋转一份便当，预览它在背包里的占位](Screens/Tablet.png)
+
+## 货物和交互
+
+对准货物即可查看名称、类别、占格、耐久、售价、压油量和物品温度。悬浮信息会跟随箱体移动，受损时橙色区段标记刚刚失去的耐久。下面的画面里，准星对着电芯，左侧马达摔落后损失了 26 点耐久。
 
 ![瞄准电芯时旁边的马达落地受损](Screens/Impact.png)
 
@@ -32,6 +48,7 @@
 
 ## 版本与资源
 
+- [m3-cabin](https://github.com/OrangeMoon-github/Roadlight/tree/m3-cabin) 保存扩大后的房车、生存状态、家具、主货区温度和平板背包。兼容读取 M1、M2 和 M2.1 存档。
 - [m2.1-lakeside](https://github.com/OrangeMoon-github/Roadlight/tree/m2.1-lakeside) 保存材质、货物模型、悬浮信息和受损反馈版本。可读取 M2 存档。
 - [m2-free-roam](https://github.com/OrangeMoon-github/Roadlight/tree/m2-free-roam) 保存自由上下车、四轮悬挂和多格货物版本。后续开发在 main 继续。
 - [m1-lakeside](https://github.com/OrangeMoon-github/Roadlight/tree/m1-lakeside) 保存第一版湖岸光影移植。[m1-original](https://github.com/OrangeMoon-github/Roadlight/tree/m1-original) 保存初始 M1 荒漠版。

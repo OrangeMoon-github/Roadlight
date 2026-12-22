@@ -31,10 +31,14 @@ var transition=false
 var queued=[]
 var auto_test=false
 var audio
+var supplies=preload("res://scripts/Supplies.gd").new()
+var tablet
+var hammer
 
 func _ready():
 	desert=preload("res://scripts/Desert.gd").new()
 	add_child(desert)
+	add_child(supplies)
 	car=preload("res://scripts/VehicleController.gd").new()
 	add_child(car)
 	grid=preload("res://scripts/VehicleGrid.gd").new()
@@ -45,6 +49,7 @@ func _ready():
 	camera.near=.035
 	add_child(camera)
 	gun=Gun.view_model(camera)
+	hammer=preload("res://scripts/Fixtures.gd").hammer(camera)
 	audio=preload("res://scripts/Sound.gd").new()
 	add_child(audio)
 	car.honked.connect(audio.horn)
@@ -58,6 +63,10 @@ func _ready():
 	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
+	tablet=preload("res://scripts/Tablet.gd").new()
+	ui.game.add_child(tablet)
+	tablet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tablet.command.connect(issue)
 	ui.chosen.connect(menu)
 	cargo.damaged.connect(report_damage)
 	grid.damaged.connect(report_damage)
@@ -82,6 +91,8 @@ func show_title():
 	camera.position=Vector3(7.3,1.87,-8.64)
 	camera.look_at(Vector3(1.76,2.03,1.42))
 	gun.hide()
+	hammer.hide()
+	tablet.toggle(false)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
 func menu(mode):
@@ -114,13 +125,15 @@ func start(load_save=false):
 	GameState.reset()
 	car.reset_car()
 	var data=SaveSystem.read_station() if load_save else {}
+	supplies.sync(int(data.get("taken",0)))
 	if data:
 		SaveSystem.restore(data,grid,cargo)
 	else:
 		cargo.populate(0)
-	create_player(1)
+	var host=create_player(1)
+	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
-	toast("对准橙色主驾座椅按 E 入座 · 站起来可直接走过打开的车门")
+	toast("E 互动    /    H 小锤    /    Tab 随身背包")
 
 func play():
 	transition=true
@@ -207,8 +220,8 @@ func make_frame():
 	for p in players.values():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
-		car.driver,rows,cargo.pack(),grid.pack(),grid.temperature,car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_travel]
+		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
+		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -226,13 +239,14 @@ func apply_frame(bytes):
 	car.driver=data[6]
 	cargo.sync(data[8])
 	grid.sync(data[9])
-	grid.temperature=data[10]
+	car.cabin.sync(data[10])
 	car.opened=data[11]
 	car.opening=data[12]
 	car.headlights=data[13]
 	if horn_seen>=0 and horn_seen!=data[14]:car.sound_horn()
 	horn_seen=data[14]
 	car.wheel_travel=data[15]
+	supplies.sync(data[16])
 	car.refresh_controls()
 	var live=[]
 	for row in data[7]:
@@ -324,6 +338,38 @@ func adjust_view(p):
 	else:face.rpc_id(p.peer,angle)
 
 func act(p,action,cell):
+	if p.climb!=0.:return
+	if p.sleeping:
+		if action in ["use","jump"]:
+			p.sleeping=false
+			p.offset=p.bed_return
+			p.update_pose()
+		return
+	if action=="eat":
+		if !p.life.consume(cell):note(p,"当前无法使用")
+		return
+	if action=="repack":
+		if cell>=0 and !p.life.move(cell/80,cell%40,(cell/40)%2):note(p,"背包位置冲突")
+		return
+	if action=="use" and !p.inside:
+		var supply=supplies.target(p)
+		if supply>=0:
+			note(p,supplies.pickup(p,supply))
+			return
+	if action=="hammer":
+		if p.held<0 and !p.driving() and !p.roof:
+			p.hammer=!p.hammer
+			p.plan=-1
+		return
+	if p.inside and !p.driving() and p.held<0:
+		if p.hammer and action in ["use","grab","throw","next","prev","rotate"]:
+			car.cabin.action(p,action)
+			return
+		if action in ["use","grab"] and car.target(p)=="" and car.cabin.hit(p)>=0:
+			car.cabin.action(p,action)
+			return
+	if p.hammer and action!="jump":return
+	if p.roof and action!="jump":return
 	if cell<0 or cell>=grid.COUNT:return
 	if action=="jump":
 		p.jump()
@@ -399,7 +445,14 @@ func act(p,action,cell):
 		_:return
 	SaveSystem.save_station(grid,cargo)
 
+func issue(action,cell):
+	if multiplayer.is_server():queued.append([1,action,cell,look])
+	else:request.rpc_id(1,action,cell,look)
+
 func _unhandled_input(e):
+	if active and tablet.opened:
+		tablet.handle(e)
+		return
 	if e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_ESCAPE:
 		if active:
 			pause_game(!paused)
@@ -413,21 +466,22 @@ func _unhandled_input(e):
 		look.y=clampf(look.y-e.relative.y*.0023,-1.45,1.45)
 		return
 	var action=""
+	var me=players.get(multiplayer.get_unique_id())
+	if !me:return
 	if e is InputEventKey and e.pressed and !e.echo:
-		action={KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_C:"fuel",KEY_R:"rotate" if players.has(multiplayer.get_unique_id()) and players[multiplayer.get_unique_id()].held>=0 else "upgrade",KEY_M:"route"}.get(e.keycode,"")
+		if e.keycode in [KEY_TAB,KEY_B]:
+			if !me.sleeping and !me.driving() and me.climb==0.:tablet.toggle(true)
+			return
+		action={KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_C:"fuel",KEY_R:"rotate" if me.held>=0 or me.hammer else "upgrade",KEY_M:"route"}.get(e.keycode,"")
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: action="grab"
 			MOUSE_BUTTON_RIGHT: action="throw"
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
-				var me=players.get(multiplayer.get_unique_id())
-				if me and me.held>=0:action="rotate"
+				if me.hammer:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
+				elif me.held>=0:action="rotate"
 				else:slot=posmod(slot+(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),grid.COUNT)
-	if action!="":
-		if multiplayer.is_server():
-			queued.append([1,action,slot,look])
-		else:
-			request.rpc_id(1,action,slot,look)
+	if action!="":issue(action,slot)
 
 func _physics_process(dt):
 	if !active:
@@ -437,7 +491,7 @@ func _physics_process(dt):
 		return
 	var me=players[id]
 	var axes=Vector2.ZERO
-	if !paused:
+	if !paused and !tablet.opened:
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var sprint=Input.is_key_pressed(KEY_SHIFT)
 	if !auto_test:
@@ -466,7 +520,24 @@ func _physics_process(dt):
 		p.step(dt)
 		if was_inside!=p.inside:adjust_view(p)
 		if p.held>=0:Gun.pull(p,cargo.goods)
-	grid.tick(dt)
+	car.cabin.tick(dt,grid)
+	for p in players.values():
+		var temp=car.cabin.zone.degrees if p.inside and !p.roof else car.cabin.outdoor()
+		p.life.tick(dt,temp,!p.inside and p.running and p.axes.length()>.1 and p.held<0,p.sleeping)
+		if p.life.hp<=0:
+			Gun.release(p,cargo.goods,false)
+			if p.driving():car.driver=0
+			p.sleeping=false
+			p.roof=false
+			p.climb=0.
+			p.inside=true
+			p.offset=Vector3(.22,.72,-.18)
+			p.life.hp=30.
+			p.life.heat_time=0.
+			p.life.burning=0.
+			p.life.food=maxf(30.,p.life.food)
+			p.update_pose()
+			note(p,"体力不支 · 已回到驾驶舱")
 	autosave+=dt
 	if autosave>8.:
 		autosave=0.
@@ -489,12 +560,22 @@ func _process(dt):
 	else:
 		camera.position=camera.position.lerp(p.eye(),1.0-exp(-dt*28.0))
 	camera.rotation=Vector3(look.y,look.x+(car.rotation.y if p.inside else 0),0)
-	gun.visible=!p.driving() and (!p.inside or p.held>=0)
+	gun.visible=!tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
+	hammer.visible=p.hammer and !tablet.opened
+	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
 	var aiming=grid.preview(p,cargo.goods)
 	if aiming>=0:slot=aiming
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
 	ui.update_game(p,car,grid,slot,players.size(),cargo,camera,dt)
+	car.cabin.describe(p,ui)
+	var supply=supplies.target(p)
+	if supply>=0:
+		ui.detail.text=supplies.S.NAMES[supplies.KINDS[supply%3]]+"    /    E 放入背包"
+		ui.bottom.text="Tab 查看背包"
+	elif !p.inside and p.hammer:
+		ui.bottom.text="H 收锤   ·   进入车内安装家具"
+	tablet.update(p,dt)
 
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:SaveSystem.save_station(grid,cargo)

@@ -23,6 +23,10 @@ func _ready():
 		await inspect(p)
 		get_tree().quit()
 		return
+	if "cabin" in OS.get_cmdline_user_args():
+		await cabin(p)
+		get_tree().quit()
+		return
 	await snap("Seat")
 	p.seat()
 	w.look=Vector2(-.422,-.662)
@@ -40,11 +44,11 @@ func _ready():
 	w.car.position=Vector3(0,0,-180)
 	w.car.rotation=Vector3.ZERO
 	p.inside=false
-	p.position=Vector3(.08,.02,-175.6)
+	p.position=Vector3(.08,.02,-173.1)
 	w.grid.put(4,2,0,72)
 	w.grid.put(19,0,0,89)
 	w.grid.put(0,1,0,97)
-	w.cargo.create(50,1,Vector3(.3,1.32,-177.68))
+	w.cargo.create(50,1,Vector3(.3,1.32,-175.18))
 	p.held=50
 	p.turn=1
 	var b=w.cargo.goods[50]
@@ -92,3 +96,43 @@ func inspect(p):
 	print("Impact bars ",w.ui.inspector.bars.size())
 	aim_at(p,motor.position)
 	await snap("Motor")
+
+func cabin(p):
+	p.offset=Vector3(0,.72,-1.04)
+	p.update_pose()
+	aim_at(p,Vector3(.28,1.57,1.92))
+	await snap("Cabin")
+	w.act(p,"hammer",0)
+	aim_at(p,Vector3(1.,1.43,1.18))
+	await snap("Hammer")
+	w.act(p,"next",0)
+	aim_at(p,w.car.to_global(Vector3(-.47,.72,2.17)))
+	await snap("Install")
+	w.act(p,"throw",0)
+	p.life.food=55.
+	p.life.hp=49.
+	w.tablet.toggle(true)
+	w.tablet.selected=2
+	w.tablet.turn=1
+	get_viewport().warp_mouse(Vector2(580,354))
+	await snap("Tablet")
+	w.tablet.toggle(false)
+	w.act(p,"hammer",0)
+	w.car.cabin.open=true
+	p.offset=Vector3(0,.72,.25)
+	p.update_pose()
+	aim_at(p,Vector3(0,2.38,1.6))
+	await snap("Ladder")
+	p.roof=true
+	p.offset=Vector3(.27,3.04,-.58)
+	p.update_pose()
+	aim_at(p,Vector3(-.45,3.05,1.36))
+	await snap("Roof")
+	p.roof=false
+	p.inside=false
+	p.position=Vector3(7.64,1.02,-6.23)
+	aim_at(p,Vector3(0,1.42,1.13))
+	await snap("Camper")
+	p.position=Vector3(5.19,0.,2.22)
+	aim_at(p,w.supplies.goods[1].global_position+Vector3.UP*.18)
+	await snap("Supplies")

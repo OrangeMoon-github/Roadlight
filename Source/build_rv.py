@@ -69,14 +69,14 @@ def cut(o,tool):
     b.object=tool
     apply(o,b)
     bpy.data.objects.remove(tool,do_unlink=True)
-shell=box("Monocoque",(0,0,1.725),(2.30,6.5,2.55),.22)
-cut(shell,box('Interior',(0,0,1.77),(2.09,6.28,2.18),.115))
-cut(shell,box('Rear',(0,-3.25,1.73),(1.62,.65,2.12),.076))
-cut(shell,box('Side',(1.15,.51,1.73),(.68,1.02,2.12),.069))
-for y in (-2.06,2.06):
+shell=box("Monocoque",(0,-1.25,1.725),(3.10,9.,2.55),.22)
+cut(shell,box('Interior',(0,-1.25,1.77),(2.89,8.78,2.18),.115))
+cut(shell,box('Rear',(0,-5.75,1.73),(1.62,.65,2.12),.076))
+cut(shell,box('Side',(1.55,.51,1.73),(.68,1.02,2.12),.069))
+for y in (-4.56,2.06):
     for s in (-1,1):
-        cut(shell,drum('Arch',(1.06*s,y,.405),.482,.48,dark,r=0))
-        box("WheelWell",(.963*s,y,.773),(.25,.99,.265),.088,white)
+        cut(shell,drum('Arch',(1.46*s,y,.52),.683,.50,dark,r=0))
+        box("WheelWell",(1.36*s,y,.96),(.25,1.23,.46),.088,white)
 def window(pos,dims,axis):
     a=list(dims)
     a[axis]=.64
@@ -97,43 +97,55 @@ def window(pos,dims,axis):
             j=indices[1] if i==indices[0] else indices[0]
             if abs(v.co[i])>a[i]/2-.01 and abs(v.co[j])>a[j]/2-.01:
                 v.co[i]-=math.copysign(.033,v.co[i])
-window((0,3.19,2.047),(1.99,0,1.23),1)
+window((0,3.19,2.047),(2.74,0,1.23),1)
 for s in (-1,1):
-    window((s*1.094,2.105,2.07),(0,1.60,1.15),0)
-    window((s*1.094,-1.775,2.13),(0,1.94,.88),0)
-window((-1.094,.225,2.13),(0,1.49,.88),0)
+    window((s*1.494,2.105,2.07),(0,1.60,1.15),0)
+    window((s*1.494,-4.275,2.13),(0,1.94,.88),0)
+window((-1.494,.225,2.13),(0,1.49,.88),0)
+cut(shell,box("RoofOpening",(0,-1.3,2.95),(1.04,1.16,.7),.026))
+for sign in [-1,1]:
+    box("RoofRail",(1.28*sign,-1.25,3.06),(.088,8.15,.125),.03,trim)
+    for offset in range(8):
+        box("Marker",(1.55*sign,2.68-offset*1.1,2.72),(.05,.15,.064),.02,light)
+    box("MirrorStem",(1.68*sign,2.61,1.79),(.55,.066,.06),.018,trim)
+    box("Mirror",(1.93*sign,2.61,1.97),(.26,.14,.43),.063,trim)
+    box("MirrorGlass",(1.93*sign,2.54,1.97),(.2,.024,.35),.01,chrome)
 bevel(shell,.009,3)
 for s in (-1,1):
-    for y in (-2.06,2.06):
-        w=empty("Wheel_"+("R" if s==1 else "L")+("F" if y>0 else "B"),(1.004*s,y,.405))
+    for y in (-4.56,2.06):
+        w=empty("Wheel_"+("R" if s==1 else "L")+("F" if y>0 else "B"),(1.41*s,y,.52))
         w.parent=root
-        drum("Tyre",(0,0,0),.405,.282,dark,w,.061)
-        drum("Rim",(.117*s,0,0),.266,.073,chrome,w,.024)
-        drum("Inset",(.15*s,0,0),.205,.024,trim,w,.009)
-        drum("Hub",(.164*s,0,0),.123,.031,white,w)
+        drum("Tyre",(0,0,0),.52,.33,dark,w,.061)
+        drum("Rim",(.15*s,0,0),.335,.073,chrome,w,.024)
+        drum("Inset",(.181*s,0,0),.266,.024,trim,w,.009)
+        drum("Hub",(.197*s,0,0),.136,.031,white,w)
+        for j in range(32):
+            t=pi*j/16
+            pad=box("Tread",(0,.514*math.cos(t),.514*math.sin(t)),(.245,.019,.062),.007,dark,w)
+            pad.rotation_euler.x=t
         for j in range(6):
             t=pi*j/3
-            drum("Lug",(.168*s,.162*math.cos(t),.162*math.sin(t)),.017,.018,chrome,w,.005)
-    for a,b in ([(-3.01,-.01),(1.03,3.01)] if s==1 else [(-3.01,3.01)]):
-        box('BeltSide',(s*1.144,(a+b)/2,1.143),(.024,b-a,.317),.011,belt)
-        box('Pinstripe',(s*1.144,(a+b)/2,.934),(.019,b-a,.038),.008,trim)
-    box('RearStop',(s*.924,-3.238,1.196),(.15,.084,.441),.039,trim)
-    box('RearStopLens',(s*.924,-3.275,1.257),(.115,.045,.252),.02,red)
-    box('ReverseLens',(s*.924,-3.275,1.067),(.115,.045,.086),.02,light)
-    box('RoofMarker',(s*.807,3.21,2.792),(.148,.069,.065),.031,light)
-box('Nose',(0,3.235,1.143),(2.022,.09,.317),.043,belt)
+            drum("Lug",(.206*s,.195*math.cos(t),.195*math.sin(t)),.017,.018,chrome,w,.005)
+    for a,b in ([(-5.51,-.01),(1.03,3.01)] if s==1 else [(-5.51,3.01)]):
+        box('BeltSide',(s*1.544,(a+b)/2,1.36),(.024,b-a,.317),.011,belt)
+        box('Pinstripe',(s*1.544,(a+b)/2,1.164),(.019,b-a,.038),.008,trim)
+    box('RearStop',(s*1.21,-5.738,1.196),(.15,.084,.441),.039,trim)
+    box('RearStopLens',(s*1.21,-5.775,1.257),(.115,.045,.252),.02,red)
+    box('ReverseLens',(s*1.21,-5.775,1.067),(.115,.045,.086),.02,light)
+    box('RoofMarker',(s*1.22,3.21,2.792),(.148,.069,.065),.031,light)
+box('Nose',(0,3.235,1.143),(2.82,.09,.317),.043,belt)
 box('Grille',(0,3.278,1.143),(.96,.055,.21),.027,trim)
 for h in (1.09,1.145,1.2):
     box('Bar',(0,3.306,h),(.836,.018,.017),.007,chrome)
 for s in (-1,1):
-    box('Bezel',(.758*s,3.274,1.143),(.378,.093,.264),.044,dark)
-    box('Headlight',(.758*s,3.32,1.143),(.296,.045,.196),.022,light)
-    box('Bumper',(0,3.21*s,.626),(2.196,.199,.224),.095,trim)
-    box('BumperLip',(0,3.305*s,.65),(1.94,.051,.06),.024,chrome)
-box('Underbody',(0,0,.423),(1.67,5.81,.205),.075,trim)
+    box('Bezel',(1.1*s,3.274,1.143),(.378,.093,.264),.044,dark)
+    box('Headlight',(1.1*s,3.32,1.143),(.296,.045,.196),.022,light)
+    box('Bumper',(0,4.46*s-1.25,.626),(2.98,.199,.224),.095,trim)
+    box('BumperLip',(0,4.555*s-1.25,.65),(2.68,.051,.06),.024,chrome)
+box('Underbody',(0,-1.25,.423),(2.29,8.31,.205),.075,trim)
 for rear in [True,False]:
     w=1.596 if rear else 1.003
-    door=empty('TailDoor' if rear else 'SideDoor',(-.81,-3.34,1.73) if rear else (1.241,0,1.73))
+    door=empty('TailDoor' if rear else 'SideDoor',(-.81,-5.84,1.73) if rear else (1.641,0,1.73))
     door.parent=root
     door.rotation_euler.z=math.radians(-110 if rear else -87)
     box('DoorPanel',(w/2,0,0),(w,.099,2.081),.046,white,door)
