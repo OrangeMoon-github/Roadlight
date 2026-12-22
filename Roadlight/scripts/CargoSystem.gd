@@ -1,0 +1,119 @@
+extends Node3D
+const G=preload("res://scripts/Geo.gd")
+const TYPES = [preload("res://data/alloy.tres"),preload("res://data/coil.tres"),preload("res://data/motor.tres")]
+var goods = {}
+var start_points = {}
+var labels = {}
+
+static func model(parent,k):
+	var c=TYPES[k].color.to_html(false)
+	var n=G.group(parent)
+	G.box(n,Vector3.ZERO,Vector3(.43,.41,.43),"33414b")
+	for y in [-.191,.191]:
+		G.box(n,Vector3(0,y,0),Vector3(.48,.09,.48),c)
+	for i in 4:
+		var face=G.group(n)
+		face.rotation.y=i*PI/2
+		G.box(face,Vector3(.19,0,.214),Vector3(.06,.31,.048),"819099")
+		for j in k+1:
+			G.box(face,Vector3((j-k*.5)*.067,0,.219),Vector3(.038,.134,.02),c).rotation.z=-.29
+	G.cyl(n,Vector3(0,.234,0),.143,.028,"364151")
+	G.cyl(n,Vector3(0,.25,0),.084,.015,c)
+	return n
+
+func populate():
+	clear_all()
+	var rand=RandomNumberGenerator.new()
+	rand.seed=GameState.seed_id+GameState.leg*107
+	var list = [Vector2(6.6,-.5),Vector2(8,3.7),Vector2(9,-4),Vector2(13,2),Vector2(14,-3),Vector2(17,5),Vector2(17,-5),Vector2(18,0),Vector2(7.4,-8),Vector2(11,8)]
+	for i in (10 if GameState.scenic else 7):
+		var k=rand.randi_range(0,2)
+		if i<3:
+			k=i
+		var p=Vector3(list[i].x+rand.randf_range(-.49,.49),.33,list[i].y-GameState.DISTANCE+rand.randf_range(-.61,.61))
+		create(i,k,p)
+
+func create(id,k,p):
+	var rb=RigidBody3D.new()
+	add_child(rb)
+	rb.position=p
+	rb.collision_layer=4
+	rb.collision_mask=7
+	rb.freeze=!multiplayer.is_server()
+	rb.continuous_cd=true
+	rb.angular_damp=2.0
+	rb.linear_damp=.54
+	rb.set_meta("kind",k)
+	rb.set_meta("holder",0)
+	rb.set_meta("cid",id)
+	G.collider(rb,Vector3.ZERO,Vector3.ONE*.485)
+	model(rb,k)
+	var l=G.sign_text(self,p+Vector3.UP*.62,"◆",TYPES[k].color.to_html(false),.18)
+	l.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	l.outline_size=5
+	labels[id]=l
+	goods[id]=rb
+	start_points[id]=p
+	return rb
+
+func _process(_dt):
+	for i in goods:
+		var b=goods[i]
+		labels[i].position=b.position+Vector3.UP*.58
+		labels[i].visible=b.get_meta("holder")==0
+
+func remove(id):
+	if goods.has(id):
+		goods[id].collision_layer=0
+		goods[id].queue_free()
+		goods.erase(id)
+		labels[id].queue_free()
+		labels.erase(id)
+		start_points.erase(id)
+
+func clear_all():
+	for i in goods.keys():
+		remove(i)
+
+func reset_strays():
+	for id in goods:
+		var b=goods[id]
+		if b.get_meta("holder")==0 and (b.position.y<-.5 or start_points[id].distance_to(b.position)>27):
+			b.position=start_points[id]
+			b.linear_velocity=Vector3.ZERO
+
+# Each item uses 36 bytes. A full rich depot must fit a single sync datagram.
+const STRIDE=36
+func pack():
+	var bytes=PackedByteArray()
+	bytes.resize(goods.size()*STRIDE)
+	var i=0
+	for id in goods:
+		var b=goods[id]
+		bytes.encode_u16(i,id)
+		bytes.encode_u16(i+2,b.get_meta("kind"))
+		bytes.encode_u32(i+4,b.get_meta("holder"))
+		var p=b.position
+		var q=b.quaternion
+		var values=[p.x,p.y,p.z,q.x,q.y,q.z,q.w]
+		for j in 7:
+			bytes.encode_float(i+8+j*4,values[j])
+		i+=STRIDE
+	return bytes
+
+func sync(bytes:PackedByteArray):
+	if bytes.size()%STRIDE!=0:
+		return
+	var live=[]
+	for i in range(0,bytes.size(),STRIDE):
+		var id=bytes.decode_u16(i)
+		var p=Vector3(bytes.decode_float(i+8),bytes.decode_float(i+12),bytes.decode_float(i+16))
+		var q=Quaternion(bytes.decode_float(i+20),bytes.decode_float(i+24),bytes.decode_float(i+28),bytes.decode_float(i+32))
+		live.append(id)
+		if !goods.has(id):
+			create(id,bytes.decode_u16(i+2),p)
+		goods[id].transform=Transform3D(Basis(q.normalized()),p)
+		goods[id].set_meta("holder",bytes.decode_u32(i+4))
+	for id in goods.keys():
+		if id not in live:
+			remove(id)

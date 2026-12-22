@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1">
+   <stop stop-color="#204d59"/><stop offset="1" stop-color="#0d2130"/>
+ </linearGradient>
+ <linearGradient id="sun" x2="0" y2="1">
+   <stop stop-color="#ffe393"/><stop offset=".45" stop-color="#ffbc52"/><stop offset="1" stop-color="#ed6841"/>
+ </linearGradient>
+ <clipPath id="sunset"><circle cx="512" cy="487" r="305"/></clipPath>
+</defs>
+<rect x="87" y="100" width="850" height="840" rx="193" fill="#071c2a" fill-opacity=".35"/>
+<rect x="90" y="90" width="844" height="844" rx="190" fill="url(#sky)"/>
+<g clip-path="url(#sunset)" fill="url(#sun)">
+ <path d="M190 176H834V302H190ZM190 324H834V407H190ZM190 429H834V506H190ZM190 528H834V594H190ZM190 616H834V675H190ZM190 697H834V747H190Z"/>
+</g>
+<path d="M483 442H541L781 813H243Z" fill="#132e3d"/>
+<path d="M474 442H484L301 770H245ZM540 442H550L779 770H723Z" fill="#ffdc88"/>
+<path d="M506 465H518L521 505H503ZM500 548H524L531 623H493ZM486 686H538L550 820H474Z" fill="#fff1ce"/>
+</svg>

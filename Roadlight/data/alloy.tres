@@ -1,0 +1,9 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+[ext_resource type="Script" path="res://data/CargoData.gd" id="1"]
+[resource]
+script = ExtResource("1")
+title = "合金芯"
+color = Color(0.39,0.88,0.8,1)
+value = 25
+liters = 9
+heat = 0.0

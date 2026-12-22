@@ -1,0 +1,9 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+[ext_resource type="Script" path="res://data/CargoData.gd" id="1"]
+[resource]
+script = ExtResource("1")
+title = "旧马达"
+color = Color(1,0.79,0.28,1)
+value = 35
+liters = 7
+heat = 2.0

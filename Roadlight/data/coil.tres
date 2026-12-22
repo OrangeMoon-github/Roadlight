@@ -1,0 +1,9 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+[ext_resource type="Script" path="res://data/CargoData.gd" id="1"]
+[resource]
+script = ExtResource("1")
+title = "灼热电芯"
+color = Color(1,0.4,0.21,1)
+value = 45
+liters = 14
+heat = 22.0
