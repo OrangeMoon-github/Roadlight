@@ -1,10 +1,10 @@
-# 余晖公路 · M4.1 房车生活
+# 余晖公路 · M4.2 短车头与独立悬挂
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
 ## 当前范围
 
-三座回收站共用一条连续的试车路，车辆中心的 Z 范围为 −565 至 16 米。转向维持公路行驶方向，支持倒车，横向限制在护栏内。车身使用四轮射线、弹簧与阻尼计算升降、俯仰和侧倾，离地时受重力作用。碰撞伤害覆盖护栏、路端与硬着陆。当前不模拟翻车和车身变形，部分路边装饰没有碰撞。
+三座回收站共用一条连续的试车路，车辆中心的 Z 范围为 −565 至 16 米。转向维持公路行驶方向，支持倒车，横向限制在护栏内。四个车轮分别计算轮胎接触力、弹簧力与阻尼，车身根据悬挂反力升降、俯仰和侧倾，离地时受重力作用。碰撞伤害覆盖护栏、路端与硬着陆。当前不模拟翻车和车身变形，部分路边装饰没有碰撞。
 
 车内角色在局部坐标中移动，走到打开的门口时切换到车外物理。关闭的门阻挡通行。司机离座后自动刹车，角色跳跃受车内高度限制。重力枪操控的货物使用刚体接触检测，固定货物按占用格记录。耐久归零时发出 EventBus.cargo_destroyed，播放碎裂效果。货物爆炸和连锁伤害留待后续开发。
 
@@ -17,7 +17,9 @@
 | autoload/SaveSystem.gd | 版本化 JSON 存档，保存车辆位置、开关、站点生成记录、货物状态，兼容读取 M1、M2、M2.1 和 M3 系列 |
 | scripts/Main.gd | 场景生命周期、输入、服务器校验和同步、站点操作 |
 | scripts/PlayerController.gd | 车外角色物理、车内局部位置、驾驶位与车门 |
-| scripts/VehicleController.gd | CharacterBody3D、贴地射线、车速与转向、车体材质和驾驶舱 |
+| scripts/VehicleController.gd | CharacterBody3D、车身姿态、车速与转向、车体材质和驾驶舱 |
+| scripts/WheelUnit.gd | 独立轮心高度与速度、胎面采样、弹簧与减振器、轮胎碰撞体和联机姿态 |
+| scripts/TireItem.gd | 单条轮胎的名称、品质、耐久与存档校验 |
 | scripts/VehicleGrid.gd | 连续 8×8 货区，举货时用 cargo_area.gdshader 绘制点阵及圆角边框 |
 | scripts/GravityGun.gd、CargoSystem.gd、LoadBody.gd | 射线抓取、刚体牵引、投掷、拾取所有权、货物网络编码 |
 | data/*.tres | 货名、颜色、价格、压油量、物品温度、占格和高度，可在检查器修改 |
@@ -40,7 +42,7 @@
 
 ## 车舱交互
 
-- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4.1。
+- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4.2。
 - Inspection 统一管理准星信息卡，Cabin 只在小锤拆除模式标记可拆卸家具。
 - Thermal.FAN_DROP 按品质设置最大温差。先计算天气、通风和货物共同决定的自然平衡温度，再按风扇档次减去固定温差，最后平滑趋近目标。没有独立的风扇停冷温度。
 
@@ -52,6 +54,10 @@
 
 ## 湖岸画面
 
+起点前方的两个减速带使用与显示网格相同的三角面碰撞。各轮沿滚动方向采样三个点，按轮胎圆弧求支撑高度。VehicleController.suspend 以至少 360 Hz 的子步长积分车身和车轮，压缩与伸展极限分别为 16.3 和 27 厘米。前轮按内外侧采用不同的转向角。
+
+轮位键 LF、RF、LB、RB 分别对应左前、右前、左后和右后。主机在停车时可调用 VehicleController.exchange_tire(key, item) 传入独立的 TireItem，成功返回旧轮胎，失败返回 null。装入同一实例两次会被拒绝。换胎菜单和爆胎效果尚未实现。旧档缺少 tires 字段时沿用新车默认配置。
+
 路面、地面碰撞和路旁植被共用 GameState.elevation。每 180 米包含 4.2 米长坡、1.55 米短坡和一组起伏路。路左是湖面，路右是缓坡和装货区。积沙与物资数量由路线设置控制。日照根据车辆位置由早晨过渡到夜晚，倒车时倒推，停车后风和云继续移动。车头两束暖色聚光灯由中控台「车灯」按钮 控制，仪表台另有常亮小灯。
 
 - Geo.gd 缓存带倒角的零件和可平铺高度纹理。finish.gdshader 使用物体局部坐标投射纹理，由 FINISHES 配置金属度、粗糙度、微表面凹凸和清漆。road.gdshader 按世界坐标生成路面颗粒、磨损标线与轮迹。
@@ -61,7 +67,7 @@
 
 ## 模型
 
-assets/Camper.glb 是独立中性灰白车壳，根节点位于地面中心，车头在 Godot 中朝向 −Z。含车头约 10 × 3.1 × 3 米，打开的门扇、保险杠和轮毂会超出主壳。四轮和双门分别有变换节点。游戏运行时重新指派材质并驱动车轮及弹簧，并另行搭建仪表、方向盘和货格。
+assets/Camper.glb 是独立中性灰白车壳，根节点位于地面中心，车头在 Godot 中朝向 −Z。含车头约 9.5 × 3.1 × 3 米，打开的门扇、保险杠和轮毂会超出主壳。四轮和双门分别有变换节点。游戏运行时重新指派材质并驱动车轮及弹簧，并另行搭建仪表、方向盘和货格。
 
 压缩包的 Source/Camper.blend 可直接编辑。若要从脚本重新生成，请先备份模型文件，再从解压根目录运行以下命令。脚本会重写 .blend 和 .glb。
 
@@ -79,6 +85,7 @@ godot --headless --fixed-fps 60 res://tests/CabinTest.tscn
 godot --headless --fixed-fps 60 res://tests/DeckTest.tscn
 godot --headless --fixed-fps 60 res://tests/DetailTest.tscn
 godot --headless --fixed-fps 60 res://tests/MotorTest.tscn
+godot --headless --fixed-fps 60 res://tests/AxleTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```
@@ -97,11 +104,14 @@ godot --fixed-fps 12 res://tests/Preview.tscn
 godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
 godot --fixed-fps 10 res://tests/Preview.tscn -- showroom
 godot --fixed-fps 10 res://tests/Preview.tscn -- motor
+godot --fixed-fps 10 res://tests/Preview.tscn -- axles
 godot --fixed-fps 10 res://tests/Preview.tscn -- cockpit
 godot --fixed-fps 10 res://tests/Preview.tscn -- inventory
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin
 godot --fixed-fps 8 res://tests/Preview.tscn -- layout
 godot --fixed-fps 10 res://tests/Preview.tscn -- details
+# 向 user://ramp 写入 102 张连续画面。以 24 fps 播放可看到 0.4 倍速悬挂运动。
+godot --fixed-fps 60 res://tests/SuspensionDemo.tscn
 ```
 
 发布预设已排除 tests 目录。重新导出需要安装同版导出模板。字体来自 Noto Sans CJK SC 的字形子集，新增文案时可替换成完整字体，授权见 assets/OFL.txt。

@@ -10,7 +10,17 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4.1-cockpit.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4.2 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4.2-suspension.zip)
+
+## M4.2 短车头与独立悬挂
+
+车头最前端收回约 66 厘米，格栅、灯组和保险杠靠近风挡下沿。四个车轮各自承受路面冲击，弹簧和减振器随轮心上下运动。开局沿路直行，右轮先压上第一块减速带，随后左轮压上第二块。双人模式下，搭档可以站在路边观察车轮和车身的相对运动。
+
+| 前轮与减振器 | 瞄准轮胎查看信息 |
+| --- | --- |
+| ![前轮轮舱](Screens/Strut.png) | ![轮胎信息卡](Screens/Tire.png) |
+
+四条公路轮胎分别记录品质和耐久。普通过坡不会磨损轮胎，猛烈落地会伤到受冲击的轮胎。读入没有轮胎信息的旧档时，四个轮位各配一条满耐久的三级公路轮胎。当前可检查轮胎，换胎操作尚未开放。
 
 ## M4.1 驾驶舱与背包
 
@@ -103,10 +113,11 @@
 ![床下抽屉和靠窗床垫](Screens/Bed.png)
 ![上坡时的前方视野](Screens/Hill.png)
 ![暮色下开前灯驶向第三站](Screens/Night.png)
-![站旁的房车](Screens/Rig.png)
+![短车头与前后轮拱](Screens/Profile.png)
 
 ## 版本与资源
 
+- [m4.2-suspension](https://github.com/OrangeMoon-github/Roadlight/tree/m4.2-suspension) 缩短车头，加入四轮独立悬挂、轮胎信息卡和错位减速带。
 - [m4.1-cockpit](https://github.com/OrangeMoon-github/Roadlight/tree/m4.1-cockpit) 更新木饰驾驶台和指针仪表，背包和柜子统一使用拖放和物品菜单。
 
 - [m4-motorhome](https://github.com/OrangeMoon-github/Roadlight/tree/m4-motorhome) 提供新房车、实时后视镜、车外压油与共享储物。首次继续可读取 M3.2 存档。

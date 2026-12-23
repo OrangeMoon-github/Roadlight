@@ -11,6 +11,9 @@ var last_road=[]
 func _ready():
 	add_child(meadow)
 	build_road()
+	# Staggered wheel tracks on the flat approach to the first hill.
+	test_hump(Vector3(1.41,0,-11.))
+	test_hump(Vector3(-1.41,0,-15.))
 	for side in [-1,1]:
 		for i in range(-4,50):
 			var z=-12.*i
@@ -165,3 +168,35 @@ func set_road():
 			G.box(cone,Vector3(0,.066,0),Vector3(.55,.132,.55),"303443")
 			G.cyl(cone,Vector3(0,.415,0),.238,.71,"ec562a",.19,12)
 			G.cyl(cone,Vector3(0,.464,0),.158,.132,"fff2c8",.76,12)
+
+func test_hump(at):
+	var body=StaticBody3D.new()
+	add_child(body)
+	body.position=at
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bands=[-.84,-.67,-.56,-.41,.41,.56,.67,.84]
+	var heights=[0.,1.,1.,1.,1.,1.,1.,0.]
+	for i in 24:
+		var a=-1.32+i*.11
+		var h0=.005+.153*pow(sin(PI*i/24.),2.)
+		var h1=.005+.153*pow(sin(PI*(i+1)/24.),2.)
+		for j in bands.size()-1:
+			var p=Vector3(bands[j],h0*heights[j],a)
+			var q=Vector3(bands[j+1],h0*heights[j+1],a)
+			var r=Vector3(bands[j],h1*heights[j],a+.11)
+			var s=Vector3(bands[j+1],h1*heights[j+1],a+.11)
+			var yellow=j in [1,5] or (j==3 and i in [3,4,19,20])
+			st.set_color(Color("ffc24f" if yellow else "303944"))
+			for v in [p,q,r,r,q,s]:st.add_vertex(v)
+	st.generate_normals()
+	var mesh=MeshInstance3D.new()
+	mesh.mesh=st.commit()
+	var mat=StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo=true
+	mat.roughness=.87
+	mesh.material_override=mat
+	body.add_child(mesh)
+	var shape=CollisionShape3D.new()
+	shape.shape=mesh.mesh.create_trimesh_shape()
+	body.add_child(shape)

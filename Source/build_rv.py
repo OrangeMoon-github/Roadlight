@@ -75,8 +75,12 @@ cut(shell,box('Rear',(0,-5.75,1.73),(1.62,.65,2.12),.076))
 cut(shell,box('Side',(1.55,.51,1.73),(.68,1.02,2.12),.069))
 for y in (-4.56,2.06):
     for s in (-1,1):
-        cut(shell,drum('Arch',(1.46*s,y,.52),.683,.50,dark,r=0))
-        box("WheelWell",(1.36*s,y,.96),(.25,1.23,.46),.088,white)
+        cut(shell,drum('Arch',(1.392*s,y,.52),.748,.68,dark,r=0))
+        # A hollow well with an inboard wall; leave the upper 20 cm clear for jounce.
+        box("WheelWell",((1.082 if y>0 else 1.177)*s,y,.893),(.06,1.486,.74),.044,white)
+        box("WheelWellTop",(1.29*s,y,1.288),(.50,1.47,.072),.033,white)
+        for side in (-1,1):
+            box("WheelWellEnd",(1.29*s,y+.721*side,.924),(.49,.052,.711),.024,white)
 def window(pos,dims,axis):
     a=list(dims)
     a[axis]=.64
@@ -153,9 +157,15 @@ for s in [-1,1]:
     box("DoorHandleInset",(s*1.558,1.39,1.392),(.034,.289,.091),.016,dark)
     box("DoorHandle",(s*1.586,1.38,1.398),(.048,.236,.048),.019,alloy)
     for y in (-4.56,2.06):
-        hoop('WheelArch',s*1.521,y,.52,.66,.728,.069*s,white,-.07,pi+.07,48)
-        hoop('Lip',s*1.546,y,.52,.646,.663,.041*s,dark,-.063,pi+.063,48)
-        box('SplashGuard',(s*1.414,y-.624,.348),(.298,.043,.434),.019,dark)
+        # The liner covers the inside of the aperture without filling the wheel travel.
+        plate=drum("WheelBackplate",(s*(1.127 if y>0 else 1.22),y,.52),.732,.014,dark,r=.002)
+        for v in plate.data.vertices:
+            v.co.x=min(v.co.x,.096)
+        plate.data.update()
+        hoop('ArchLiner',s*1.102,y,.52,.722,.748,.457*s,dark,-.10,pi+.10,56)
+        hoop('WheelArch',s*1.51,y,.52,.737,.799,.095*s,white,-.07,pi+.07,56)
+        hoop('Lip',s*1.55,y,.52,.723,.742,.046*s,trim,-.066,pi+.066,56)
+        box('SplashGuard',(s*1.414,y-.711,.348),(.298,.043,.434),.019,dark)
     for y,d in [(-2.88,1.65),(-1.46,.92),(.54,.58)]:
         if s>0 and y>0:continue
         box("Sill",(s*1.54,y,.572),(.076,d,.139),.029,trim)
@@ -187,13 +197,24 @@ for s in (-1,1):
     for y in (-4.56,2.06):
         w=empty("Wheel_"+("R" if s==1 else "L")+("F" if y>0 else "B"),(1.41*s,y,.52))
         w.parent=root
-        drum("Tyre",(0,0,0),.52,.33,dark,w,.061)
+        rubber=empty("Rubber_"+("R" if s==1 else "L")+("F" if y>0 else "B"),(0,0,0))
+        rubber.parent=w
+        drum("Tyre",(0,0,0),.51,.33,dark,rubber,.048)
+        # Raised sidewall beads and shoulder grooves.
+        for radius in (.364,.439):
+            bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=8,major_radius=radius,minor_radius=.006)
+            bead=bpy.context.object
+            bead.name='Bead'
+            bead.parent=rubber
+            bead.location=(.164*s,0,0)
+            bead.rotation_euler.y=pi/2
+            bead.data.materials.append(trim)
         drum("Rim",(.15*s,0,0),.337,.073,alloy,w,.024)
         drum("Inset",(.181*s,0,0),.267,.024,alloy,w,.009)
         drum("Hub",(.197*s,0,0),.114,.031,trim,w)
         for j in range(40):
             t=pi*j/20
-            pad=box("Tread",(0,.514*math.cos(t),.514*math.sin(t)),(.295,.021,.056),.007,dark,w)
+            pad=box("Tread",(0,.514*math.cos(t),.514*math.sin(t)),(.278,.012,.059),.005,dark,rubber)
             pad.rotation_euler.x=t
         for j in range(12):
             t=pi*j/6
@@ -203,38 +224,41 @@ for s in (-1,1):
             drum("Lug",(.206*s,.155*math.cos(t),.155*math.sin(t)),.022,.026,alloy,w,.005)
     for a,b in ([(-5.51,-.01),(1.03,3.01)] if s==1 else [(-5.51,3.01)]):
         box('BeltSide',(s*1.544,(a+b)/2,1.359),(.024,b-a,.189),.011,belt)
-        box('Pinstripe',(s*1.544,(a+b)/2,1.235),(.019,b-a,.021),.008,trim)
+        box('Pinstripe',(s*1.544,(a+b)/2,1.247),(.019,b-a,.016),.007,trim)
     box('RearStop',(s*1.21,-5.738,1.196),(.15,.084,.441),.039,trim)
     box('RearStopLens',(s*1.21,-5.775,1.257),(.115,.045,.252),.02,red)
     box('ReverseLens',(s*1.21,-5.775,1.067),(.115,.045,.086),.02,light)
 
-# Tapered bonnet. The stock windscreen remains transparent down to the cowl.
-hood=box('Bonnet',(0,3.473,1.016),(3.085,1.336,.836),.194,white)
-for v in hood.data.vertices:
-    t=(v.co.y+.668)/1.336
-    v.co.x*=1-.076*t
-    v.co.z-=.136*t
-hood.data.update()
-for s in (-1,1):
-    line('HoodCrease',(s*1.063,3.165,1.403),(s*.857,3.962,1.323),.023,alloy)
-    box('NoseStrake',(1.477*s,3.479,1.176),(.083,.874,.191),.035,belt).rotation_euler.z=s*.088
-    box('AccentJoin',(1.535*s,3.052,1.266),(.059,.34,.188),.023,belt).rotation_euler.x=-.61
-    box('Bezel',(1.018*s,4.092,1.041),(.667,.154,.354),.073,trim)
-    box('Reflector',(1.018*s,4.163,1.041),(.589,.047,.293),.021,alloy)
-    box('Headlight',(.955*s,4.194,1.059),(.363,.043,.203),.019,light)
-    box('Indicator',(1.234*s,4.18,1.062),(.123,.06,.203),.028,amber)
-    box('LampCover',(1.018*s,4.208,1.042),(.616,.074,.301),.036,lens)
-    box('FogHousing',(.98*s,4.215,.62),(.361,.06,.139),.029,dark)
-    box('FogLens',(.98*s,4.245,.63),(.218,.026,.077),.012,alloy)
-    box('FogGlass',(.98*s,4.268,.63),(.238,.032,.098),.014,lens)
-    box('RoofMarker',(s*1.16,2.626,2.794),(.161,.077,.057),.026,amber)
-box('GrilleSurround',(0,4.121,1.041),(1.314,.118,.459),.058,alloy)
-box('Grille',(0,4.174,1.041),(1.25,.084,.404),.041,dark)
-for j in range(6):
-    box('Bar',(0,4.221,.883+.062*j),(1.124+.011*j,.031,.022),.009,trim if j%2 else alloy)
-box('Bumper',(0,4.048,.634),(2.945,.366,.353),.12,trim)
-box('LowerIntake',(0,4.225,.699),(1.287,.047,.113),.02,dark)
-box('Plate',(0,4.243,.558),(.542,.045,.13),.02,alloy)
+# Short, sloping scuttle and a continuous front fascia. The windshield
+# sill is at 3.25 m and the bumper is the leading edge at 3.62 m.
+nose=box('Scuttle',(0,3.219,.96),(3.075,.52,.893),.163,white)
+for v in nose.data.vertices:
+    t=max(0.,(v.co.y+.055)/.315)
+    v.co.x*=1-.022*t
+    if v.co.z>.15:v.co.z-=.077*t
+nose.data.update()
+box('SillSeal',(0,3.254,1.423),(2.639,.052,.055),.022,trim)
+box('FrontBand',(0,3.444,1.171),(2.903,.124,.269),.058,belt)
+for s in [-1,1]:
+    box('Return',(s*1.533,3.142,1.329),(.047,.31,.187),.015,belt).rotation_euler.x=-.149
+    box('CornerBand',(s*1.473,3.362,1.278),(.051,.249,.161),.021,belt).rotation_euler.z=s*.571
+    box('Bezel',(s*1.034,3.476,1.061),(.679,.129,.339),.064,trim)
+    box('Reflector',(s*1.034,3.541,1.061),(.607,.039,.266),.018,alloy)
+    box('Headlight',(s*.955,3.556,1.061),(.378,.036,.182),.017,light)
+    box('Indicator',(s*1.243,3.56,1.061),(.127,.041,.197),.019,amber)
+    box('LampCover',(s*1.034,3.571,1.061),(.627,.047,.279),.023,lens)
+    box('FogHousing',(1.047*s,3.599,.635),(.317,.043,.113),.02,dark)
+    box('FogGlass',(1.047*s,3.616,.635),(.236,.023,.076),.011,lens)
+    box('RoofMarker',(s*1.16,2.643,2.77),(.161,.077,.057),.026,amber)
+box('GrilleSurround',(0,3.479,1.038),(1.359,.115,.394),.055,alloy)
+box('Grille',(0,3.536,1.038),(1.295,.081,.349),.038,dark)
+for j in range(5):
+    box('Bar',(0,3.578,.913+.062*j),(1.165+.014*j,.022,.017),.008,trim if j%2 else alloy)
+box('Badge',(0,3.587,1.039),(.191,.029,.106),.014,belt)
+box('BadgeInset',(0,3.604,1.039),(.104,.015,.025),.007,white)
+box('Bumper',(0,3.406,.645),(3.001,.393,.348),.138,trim)
+box('LowerIntake',(0,3.596,.696),(1.284,.04,.102),.019,dark)
+box('Plate',(0,3.611,.559),(.492,.028,.118),.013,alloy)
 box('RearBumper',(0,-5.716,.555),(2.985,.219,.221),.082,trim)
 box('BumperLip',(0,-5.827,.584),(2.66,.032,.044),.014,alloy)
 box('Underbody',(0,-1.25,.423),(2.29,8.31,.205),.075,trim)

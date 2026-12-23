@@ -221,7 +221,7 @@ func make_frame():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents(),supplies.dropped]
+		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents(),supplies.dropped]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -245,7 +245,7 @@ func apply_frame(bytes):
 	car.headlights=data[13]
 	if horn_seen>=0 and horn_seen!=data[14]:car.sound_horn()
 	horn_seen=data[14]
-	car.wheel_travel=data[15]
+	car.sync_wheels(data[15])
 	supplies.sync(data[16])
 	car.cabin.set_extension(data[17])
 	car.refinery.opened=data[18]

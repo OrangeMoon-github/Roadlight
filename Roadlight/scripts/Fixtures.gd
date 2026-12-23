@@ -40,10 +40,11 @@ static func console_locker(n):
 
 static func trim(n):
 	for side in [-1,1]:
-		G.part(n,Vector3(side*1.42,1.21,3.98),Vector3(.044,.92,3.22),"c99060","oak",.012)
+		G.part(n,Vector3(side*1.42,1.493,3.98),Vector3(.044,.365,3.22),"c99060","oak",.012)
+		for offset in [[3.09,1.44],[5.45,.28]]:
+			G.part(n,Vector3(side*1.42,1.03,offset[0]),Vector3(.044,.563,offset[1]),"c99060","oak",.012)
 		G.part(n,Vector3(side*1.393,1.603,3.98),Vector3(.072,.049,3.22),"79462f","oak")
-		for i in 4:
-			G.part(n,Vector3(side*1.394,.87+i*.19,3.98),Vector3(.012,.009,3.216),"956039","oak")
+		G.part(n,Vector3(side*1.394,1.44,3.98),Vector3(.012,.009,3.216),"956039","oak")
 		G.part(n,Vector3(side*1.35,2.788,4.04),Vector3(.143,.12,3.03),"bb8050","oak",.032)
 		G.part(n,Vector3(side*.86,2.84,1.13),Vector3(.043,.036,2.73),"c28850","oak")
 	# Narrow timber ceiling seams, a woven threshold mat and a warm backsplash.

@@ -213,6 +213,7 @@ func pair(host):
 		w.car.cabin.pieces[3].grade=1
 		w.supplies.sync(2)
 		w.car.cabin.lockers[6].items=[[2,1,1]]
+		w.car.wheels.LB.tire.hp=68
 		w.car.refinery.opened=true
 	for i in 720:
 		if w.players.size()==2:break
@@ -242,6 +243,7 @@ func pair(host):
 		check(w.car.cabin.shades==4 and w.car.cabin.pieces[3].on and w.supplies.taken==2,"cabin and pickups replicated")
 		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
 		check(w.car.refinery.opened and w.car.cabin.lockers[6].items==[[2,1,1]],"remote cap and locker")
+		check(w.car.wheels.LB.tire.hp==68 and w.car.contacts==4,"tire and contact replication")
 		var aim=point(w.car.to_global(w.car.cabin.pieces[6].pos))
 		w.request.rpc_id(1,"use",0,aim)
 		for i in 70:

@@ -2,7 +2,12 @@ extends CharacterBody3D
 const G = preload("res://scripts/Geo.gd")
 const CAM = preload("res://assets/Camper.glb")
 const PALETTE = {"Rubber":"222739","Trim":"274450","Belt":"429e98","Tail":"ee4933","Porcelain":"f5edda","Rim":"e39a52","Lamp":"fff4c2","Glass":"428e9f","Lens":"bddfe5","Amber":"ffa742","Nickel":"b9c7c8"}
-var wheels=[]
+const WheelUnit=preload("res://scripts/WheelUnit.gd")
+const Tire=preload("res://scripts/TireItem.gd")
+const SLOTS=["LF","RF","LB","RB"]
+const MID=1.25
+var wheels={}
+
 var speed := 0.0
 var driver := 0
 var in_sand=false
@@ -17,7 +22,7 @@ var cover=ShaderMaterial.new()
 var km
 var shell
 var cabin
-var springs=[]
+
 
 
 func _ready():
@@ -28,19 +33,28 @@ func _ready():
 	collision_mask = 0
 	# Compound shell instead of one solid box. Cargo can pass through open doors.
 	for row in [
-		[0,.94,-3.665,2.91,.93,1.01],
-		[0,.55,1.25,3.08,.29,8.96],
+		[0,.931,-3.372,2.94,.914,.46],
+		[0,.55,1.25,2.374,.29,8.96],
 		[0,2.93,-1.25,3.08,.17,3.94],[0,2.93,3.81,3.08,.17,3.86],
 		[-1.03,2.93,1.3,1.02,.17,1.16],[1.03,2.93,1.3,1.02,.17,1.16],
-		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,1.78,1.25,.12,2.2,8.9],
-		[1.5,1.78,-2.12,.12,2.2,2.16],[1.5,1.78,2.85,.12,2.2,5.7],
+		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,2.08,1.25,.12,1.60,8.9],
+		[1.5,2.08,-2.12,.12,1.60,2.16],[1.5,2.08,2.85,.12,1.6,5.7],
 		[-1.18,1.78,5.69,.74,2.2,.13],[1.18,1.78,5.69,.74,2.2,.13]]:
 		G.collider(self,Vector3(row[0],row[1],row[2]),Vector3(row[3],row[4],row[5]))
+	# Leave real openings for the four moving tire colliders.
+	for side in [-1,1]:
+		for span in [[-3.2,-2.80],[-1.32,-1.04],[0.,3.82],[5.30,5.68],[-1.04,0.]]:
+			if side>0 and span[0]==-1.04:continue
+			G.collider(self,Vector3(side*1.477,.87,(span[0]+span[1])*.5),Vector3(.159,.84,span[1]-span[0]))
+		for z in [-2.06,4.56]:
+			G.collider(self,Vector3(side*(1.07 if z<0 else 1.17),.873,z),Vector3(.086,.83,1.48))
+			G.collider(self,Vector3(side*1.365,1.28,z),Vector3(.35,.057,1.48))
+	var models={}
 	shell = CAM.instantiate()
 	add_child(shell)
 	for n in shell.find_children("*","Node3D"):
 		if n.name.begins_with("Wheel_"):
-			wheels.append(n)
+			models[String(n.name).trim_prefix("Wheel_")]=n
 		if n.name in [&"SideDoor",&"TailDoor"]:
 			var i=0 if n.name==&"SideDoor" else 1
 			doors[i]=n
@@ -73,23 +87,21 @@ func _ready():
 	km=cockpit.fascia
 	cluster=cockpit.cluster
 	steer=cockpit.wheel
-	G.part(dash,Vector3(0,.694,1.25),Vector3(2.86,.022,8.72),"a47256","oak",0.004)
-	for i in range(11):
+	G.part(dash,Vector3(0,.694,1.25),Vector3(2.1,.022,8.72),"a47256","oak",0.004)
+	for side in [-1,1]:
+		for seg in [[-2.966,.287],[1.245,5.12],[5.458,.304]]:
+			G.part(dash,Vector3(1.239*side,.694,seg[0]),Vector3(.378,.022,seg[1]),"a47256","oak",.004)
+		G.part(dash,Vector3(1.099*side,.694,4.56),Vector3(.098,.022,1.51),"a47256","oak",.004)
+	for i in range(1,10):
 		G.box(dash,Vector3((i-5)*.24,.708,1.25),Vector3(.009,.003,8.72),"64473e")
 	build_driver_console()
 	build_front_trim()
 	G.box(dash,Vector3(.01,2.83,-1.66),Vector3(.21,.033,1.38),"fff5da")
 
-	for wheel in wheels:
-		var spring=G.group(self,Vector3(signf(wheel.position.x)*1.57,1.30,wheel.position.z))
-		springs.append(spring)
-		G.part(spring,Vector3(0,-.14,0),Vector3(.043,.28,.043),"b4bcb3","steel")
-		for i in 36:
-			var a=i*TAU/8.
-			var b=(i+1)*TAU/8.
-			var start=Vector3(.067*cos(a),-.0075*i,.067*sin(a))
-			var end=Vector3(.067*cos(b),-.0075*(i+1),.067*sin(b))
-			preload("res://scripts/Fixtures.gd").rod(spring,start,end,.012,"ed9332")
+	for key in SLOTS:
+		var unit=WheelUnit.new()
+		unit.setup(self,models[key],key)
+		wheels[key]=unit
 	build_controls()
 	cabin=preload("res://scripts/Cabin.gd").new()
 	add_child(cabin)
@@ -110,7 +122,6 @@ var horn_time=0.
 var heave=0.
 var pitch_speed=0.
 var roll_speed=0.
-var wheel_travel=[0.,0.,0.,0.]
 var contacts=0
 var impact_wait=0.
 const OPEN_ANGLES=[-PI*.5,deg_to_rad(-110.)]
@@ -134,7 +145,8 @@ func reset_car():
 	headlights=false
 	horn_time=0.
 	in_sand=false
-	wheel_travel.fill(0.)
+	contacts=0
+	for unit in wheels.values():unit.reset()
 	refresh_controls()
 
 func control(key,p,radius,node=null):
@@ -156,8 +168,8 @@ func build_driver_console():
 	# Join the wheel housing to the dash without covering glass or curtain rails.
 	var n=G.group(dash)
 	n.name="DriverConsole"
-	G.part(n,Vector3(-1.106,.985,-2.134),Vector3(.613,.55,1.521),"44796f","enamel",.042)
-	G.collider(self,Vector3(-1.106,1.017,-2.134),Vector3(.613,.612,1.521))
+	G.part(n,Vector3(-.944,.985,-2.134),Vector3(.289,.55,1.521),"44796f","enamel",.042)
+	G.collider(self,Vector3(-.944,1.017,-2.134),Vector3(.289,.612,1.521))
 	G.part(n,Vector3(-1.106,1.268,-1.938),Vector3(.64,.069,1.94),"dc9d60","maple",.026)
 	G.part(n,Vector3(-1.365,1.335,-1.957),Vector3(.072,.103,1.71),"74492e","oak",.019)
 	# Two soft leather panels with contrasting piping for the left elbow.
@@ -194,7 +206,7 @@ func build_controls():
 	for s in [-1,1]:
 		var spot=SpotLight3D.new()
 		add_child(spot)
-		spot.position=Vector3(1.1*s,1.15,-4.31)
+		spot.position=Vector3(1.1*s,1.093,-3.65)
 		spot.rotation.x=-.105
 		spot.light_color=Color("ffe4af")
 		spot.light_energy=26.
@@ -271,11 +283,6 @@ func _process(dt):
 	if horn_time>0:
 		horn_time=maxf(0.,horn_time-dt)
 		if horn_time==0.:refresh_controls()
-	for i in wheels.size():
-		var n=wheels[i]
-		n.rotate_x(-speed*dt/.52)
-		n.position.y=.52+wheel_travel[i]
-		springs[i].scale.y=clampf((.26-wheel_travel[i])/.27,.58,1.85)
 	cluster.refresh(self)
 	cockpit.refresh()
 
@@ -284,42 +291,95 @@ func controls_tick(dt):
 		opening[i]=move_toward(opening[i],1. if opened[i] else 0.,dt*2.7)
 	refresh_controls()
 
-# Four downward probes. Spring compression and damping feed body height,
-# pitch and roll separately. An extended wheel exerts no force in the air.
-func suspend(dt):
-	var accel=-15.
-	var torque=Vector2.ZERO
-	var airborne=contacts==0
-	var landing_speed=0.
-	var motion=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed
+# Stable axle keys are shared by save files, wheel meshes and network snapshots.
+func tire_data():
+	var result={}
+	for key in SLOTS:result[key]=wheels[key].tire.pack()
+	return result
+
+func restore_tires(data):
+	for key in SLOTS:
+		if data.has(key):wheels[key].tire.restore(data[key])
+
+# A future garage/inventory can reclaim the old tire. Refuse duplicate mounts.
+func exchange_tire(key:String,item:Tire):
+	if !multiplayer.is_server() or absf(speed)>.12 or !wheels.has(key) or !item or !Tire.valid(item.pack()):return null
+	for unit in wheels.values():
+		if unit.tire==item:return null
+	var previous=wheels[key].tire
+	wheels[key].tire=item
+	return previous
+
+func wheel_snapshot():
+	var rows=[]
+	for key in SLOTS:rows.append(wheels[key].snapshot())
+	return rows
+
+func sync_wheels(data):
 	contacts=0
-	for i in wheels.size():
-		var mount=wheels[i].position
-		mount.y=0
-		var arm=mount.z-1.25
-		var base=to_global(mount)
-		var ray=PhysicsRayQueryParameters3D.create(base+Vector3.UP*.86,base-Vector3.UP*1.2,1)
-		var hit=get_world_3d().direct_space_state.intersect_ray(ray)
-		var travel=hit.position.y-base.y if hit else -1.2
-		wheel_travel[i]=clampf(travel,-.24,.077)
-		if travel<-.24:continue
-		contacts+=1
-		var velocity_at=heave-pitch_speed*arm+roll_speed*mount.x
-		if airborne:
-			var closing=-(motion+Vector3.UP*velocity_at).dot(hit.normal)
-			landing_speed=maxf(landing_speed,closing)
-		var force=clampf(15.+travel*158.-velocity_at*16.,0.,166.)
-		accel+=force*.25
-		torque+=Vector2(-arm*force/10.96,mount.x*force*.5)*.25
-	# Absorb roughly a metre of free fall, or the equivalent on a ramp.
-	if landing_speed>6.:
-		shock(landing_speed*1.55)
-	heave+=accel*dt
-	position.y+=heave*dt
-	pitch_speed+=(torque.x-rotation.x*7.-pitch_speed*2.)*dt
-	roll_speed+=(torque.y-rotation.z*12.-roll_speed*3.)*dt
-	rotation.x=clampf(rotation.x+pitch_speed*dt,-.43,.43)
-	rotation.z=clampf(rotation.z+roll_speed*dt,-.25,.25)
+	for i in SLOTS.size():
+		var unit=wheels[SLOTS[i]]
+		unit.sync(data[i])
+		if unit.contact:contacts+=1
+
+func wheel_target(camera):
+	var a=camera.global_position
+	var q=PhysicsRayQueryParameters3D.create(a,a-camera.global_basis.z*4.5,G.INTERACT_MASK)
+	var hit=get_world_3d().direct_space_state.intersect_ray(q)
+	if !hit or hit.collider!=self:return null
+	var node=shape_owner_get_owner(shape_find_owner(hit.shape))
+	return wheels.get(node.get_meta("wheel_slot",""))
+
+# Quarter-car model. Substep the tire contact stiffness at >= 360 Hz.
+func suspend(dt):
+	var motion=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed
+	var space=get_world_3d().direct_space_state
+	var center=to_global(Vector3(0,0,MID)).y
+	var units=wheels.values()
+	for unit in units:
+		var steer_angle=0.
+		if unit.arm<0:
+			var angle=steer.rotation.z*.275
+			steer_angle=atan(tan(angle)/(1.+unit.mount.x*tan(angle)/6.62))
+		unit.steer=move_toward(unit.steer,steer_angle,dt*1.91)
+		unit.sample(space,self,motion,dt)
+	var steps=maxi(1,ceili(dt*360.))
+	var h=dt/steps
+	var pitch=rotation.x
+	var roll=rotation.z
+	var airborne=contacts==0
+	for step in steps:
+		var accel=-WheelUnit.GRAVITY
+		var torque=Vector2.ZERO
+		var up=cos(pitch)*cos(roll)
+		var correction=0.
+		for unit in units:
+			var x=unit.mount.x
+			var rest=center+cos(pitch)*sin(roll)*x-sin(pitch)*unit.arm+up*Tire.RADIUS
+			var body_v=heave-pitch_speed*unit.arm+roll_speed*x
+			var force=unit.integrate(h,rest,body_v)
+			accel+=force*.25
+			torque+=Vector2(-unit.arm*force/10.96,x*force*.5)*.25
+			correction=maxf(correction,unit.ground-rest-up*WheelUnit.BUMP-.028)
+		heave+=accel*h
+		# A compressed bump stop transfers the remaining landing impulse.
+		if correction>0.:
+			center+=correction
+			heave=maxf(heave,-.45)
+		center+=heave*h
+		pitch_speed+=(torque.x-pitch*6.8-pitch_speed*2.1)*h
+		roll_speed+=(torque.y-roll*10.-roll_speed*2.7)*h
+		pitch=clampf(pitch+pitch_speed*h,-.43,.43)
+		roll=clampf(roll+roll_speed*h,-.25,.25)
+	rotation=Vector3(pitch,rotation.y,roll)
+	position.y=center+sin(pitch)*MID
+	contacts=0
+	var impact_speed=0.
+	for unit in units:
+		unit.finish(self,dt)
+		if unit.contact:contacts+=1
+		impact_speed=maxf(impact_speed,unit.peak_impact)
+	if airborne and impact_speed>6.:shock(impact_speed*1.55)
 
 func shock(strength):
 	if impact_wait<=0 and strength>3.:

@@ -64,6 +64,7 @@ func _ready():
 		await wait_ticks(1)
 	check(w.car.position.z< -186 and w.car.speed>0 and w.cargo.goods.has(10),"passed depot without stopping")
 	check(w.grid.loads.has(0) and w.grid.loads[0].hp==100,"normal hill driving protects loads")
+	for wheel in w.car.wheels.values():check(wheel.tire.hp==100,"normal hill driving protects "+wheel.slot)
 	await key(KEY_W,false)
 	await tap(KEY_E)
 	check(!p.driving() and w.car.speed>0,"leave driver while moving")

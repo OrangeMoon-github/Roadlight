@@ -75,7 +75,7 @@ func build_body():
 		var y=1.903-.026*x*x-.373*wing
 		for j in count:
 			var pt=profile[j]
-			st.add_vertex(Vector3(x,maxf(1.365,y+pt.y),-2.756+pt.x+.044*wing))
+			st.add_vertex(Vector3(x,maxf(1.365,y+pt.y),-2.756+pt.x*(.43 if pt.x<0 else 1.)+.044*wing))
 			if i>0:
 				var a=(i-1)*count+j
 				var b=(i-1)*count+(j+1)%count
@@ -90,11 +90,11 @@ func build_body():
 		for i in 4:
 			G.part(end,Vector3(0,-.0375+i*.025,.043),Vector3(.277,.009,.021),"636560","alloy",.004)
 		G.part(end,Vector3(0,0,.059),Vector3(.04,.026,.022),STEEL,"steel",.008)
-		G.part(self,Vector3(1.403*side,1.284,-1.978),Vector3(.081,.393,1.36),TEAL,"hide",.036)
+		G.part(self,Vector3(1.403*side,1.355,-1.978),Vector3(.081,.216,1.36),TEAL,"hide",.036)
 		G.part(self,Vector3(1.388*side,1.446,-1.97),Vector3(.088,.057,1.378),HONEY,"maple",.021)
 	# Passenger side padded lining and curved ledge over the wheel housing.
-	G.part(self,Vector3(1.329,1.0,-2.03),Vector3(.346,.589,1.502),TEAL,"hide",.064)
-	G.part(self,Vector3(1.324,1.302,-2.048),Vector3(.345,.067,1.48),HONEY,"maple",.032)
+	G.part(self,Vector3(1.07,1.0,-2.03),Vector3(.066,.589,1.502),TEAL,"hide",.064)
+	G.part(self,Vector3(1.258,1.302,-2.048),Vector3(.436,.067,1.48),HONEY,"maple",.032)
 	G.part(self,Vector3(1.291,1.338,-1.963),Vector3(.19,.026,.916),DARK,"rubber",.012)
 	G.part(self,Vector3(1.345,1.378,-2.424),Vector3(.056,.142,.333),STEEL,"alloy",.022)
 	G.part(self,Vector3(1.316,1.378,-2.424),Vector3(.014,.122,.295),DARK,"rubber",.006)

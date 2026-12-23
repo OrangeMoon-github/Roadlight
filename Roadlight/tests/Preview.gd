@@ -14,11 +14,15 @@ func _ready():
 	SaveSystem.path="user://preview_%d.json"%OS.get_process_id()
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
-	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args() or "showroom" in OS.get_cmdline_user_args():await snap("Title")
+	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args() or "showroom" in OS.get_cmdline_user_args() or "axles" in OS.get_cmdline_user_args():await snap("Title")
 	w.menu("solo")
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "axles" in OS.get_cmdline_user_args():
+		await axles(p)
+		get_tree().quit()
+		return
 	if "showroom" in OS.get_cmdline_user_args():
 		await showroom(p)
 		get_tree().quit()
@@ -346,3 +350,38 @@ func inventory(p):
 	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
 	tab.handle(motion)
 	await snap("Drag")
+
+func axles(p):
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.set_physics_process(false)
+	w.set_process(false)
+	w.gun.hide()
+	w.ui.game.hide()
+	w.camera.position=Vector3(8.33,2.28,-8.51)
+	w.camera.fov=31.
+	w.camera.look_at(Vector3(0,1.41,.51))
+	await snap("Short")
+	w.camera.position=Vector3(5.98,1.19,-3.71)
+	w.camera.fov=37.
+	w.camera.look_at(Vector3(1.35,.934,-2.224))
+	await snap("Strut")
+	w.camera.position=Vector3(-11.75,1.56,.90)
+	w.camera.fov=31.
+	w.camera.look_at(Vector3(0,1.51,.97))
+	await snap("Profile")
+	w.camera.position=Vector3(2.78,1.52,-5.18)
+	w.camera.fov=46
+	w.camera.look_at(Vector3(.73,1.23,-3.33))
+	w.car.operate("lamp")
+	await snap("Beam")
+	w.car.operate("lamp")
+	p.inside=false
+	p.position=Vector3(3.89,0,-2.53)
+	aim_at(p,w.car.wheels.RF.hub.global_position)
+	w.camera.fov=62.
+	w.set_process(true)
+	w.set_physics_process(true)
+	w.ui.game.show()
+	await snap("Tire")

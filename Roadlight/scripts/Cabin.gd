@@ -245,7 +245,7 @@ func valid(box,k=-1):
 	for obstacle in [
 		AABB(Vector3(-.10,.71,-2.52),Vector3(.84,.83,.654)),
 		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
-		AABB(Vector3(1.24,.71,-2.68),Vector3(.21,.5,1.24)),
+		AABB(Vector3(1.04,.71,-2.81),Vector3(.41,.61,1.50)),
 		AABB(Vector3(1.20,.70,-1.11),Vector3(.25,2.16,1.14)),
 		AABB(Vector3(-.03,.70,-1.41),Vector3(.50,1.81,1.49)),
 		AABB(Vector3(-.30,.70,5.21),Vector3(.60,1.81,.45)),
@@ -258,7 +258,7 @@ func valid(box,k=-1):
 	var grid=world.grid
 	if box.intersects(AABB(Vector3(-grid.WIDTH*.5,.70,grid.FRONT),Vector3(grid.WIDTH,.55,grid.DEPTH))):return false
 	for side in [-1,1]:
-		if box.intersects(AABB(Vector3(1.23 if side>0 else -1.45,.70,3.94),Vector3(.22,.5,1.24))):return false
+		if box.intersects(AABB(Vector3(1.15 if side>0 else -1.45,.70,3.80),Vector3(.30,.62,1.52))):return false
 	for i in WINDOWS.size():
 		var s=Vector3(.18,1.31 if i<2 else 1.04,rails[i]*2)
 		if box.intersects(AABB(WINDOWS[i]-s*.5,s)):return false

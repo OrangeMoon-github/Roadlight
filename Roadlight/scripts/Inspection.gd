@@ -148,6 +148,16 @@ func furniture_card(camera,cabin,k):
 		pos.y=maxf(96.,pin.y-48.)
 	return {"fixture":cabin.inspect_piece(k),"rect":Rect2(pos,Vector2(264,96)),"tip":pin}
 
+func tire_card(camera,unit):
+	var top=unit.hub.global_position+Vector3.UP*.52+unit.hub.global_basis.x*signf(unit.mount.x)*.162
+	var pin=camera.unproject_position(top)
+	var pos=Vector2(clampf(pin.x-142.,14.,size.x-298.),pin.y-163.)
+	if pos.y<76. or (pos.x<330. and pos.y<276.):
+		pin=camera.unproject_position(unit.hub.global_position)
+		pos=Vector2(pin.x-344. if pin.x>size.x*.56 else pin.x+60.,maxf(80.,pin.y-148.))
+		pos.x=clampf(pos.x,14.,size.x-298.)
+	return {"tire":unit.inspect(),"rect":Rect2(pos,Vector2(284,135)),"tip":pin}
+
 func update_view(camera,p,cargo,grid,control,dt):
 	var occupied=[]
 	cargo.muted_markers.clear()
@@ -160,7 +170,11 @@ func update_view(camera,p,cargo,grid,control,dt):
 	control_tip=control_label(camera,p.car,control) if can_inspect and !p.hammer else {}
 	if !control_tip.is_empty():occupied.append(control_tip.rect)
 	focus=null
-	if cabin_focus>=0 and cabin_focus<p.car.cabin.pieces.size():
+	var unit=p.car.wheel_target(camera) if !p.inside and can_inspect and control.is_empty() else null
+	if unit:
+		card=tire_card(camera,unit)
+		occupied.append(card.rect.grow(10))
+	elif cabin_focus>=0 and cabin_focus<p.car.cabin.pieces.size():
 		card=furniture_card(camera,p.car.cabin,cabin_focus)
 		occupied.append(card.rect.grow(10))
 	elif cabin_focus<0 and !p.hammer and !p.sleeping and p.climb==0.:
@@ -257,14 +271,24 @@ func _draw():
 		words(rect.position+Vector2(29,24),control_tip.text,16,CREAM)
 	if card.is_empty():return
 	var pos=card.rect.position.round()
-	var c=Color("82efd3") if card.has("fixture") else Cargo.TYPES[card.kind].color.lightened(.17)
+	var c=Color("82efd3") if card.has("fixture") or card.has("tire") else Cargo.TYPES[card.kind].color.lightened(.17)
 	var pin=card.tip.round()-Vector2(0,4)
-	if pin.y>card.rect.end.y or card.has("fixture"):
+	if pin.y>card.rect.end.y or card.has("fixture") or card.has("tire"):
 		var edge=pin.clamp(pos,card.rect.end)
 		draw_line(edge,pin,c,1.75,true)
 		draw_colored_polygon(PackedVector2Array([pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5),pin-Vector2(5,0)]),c)
 	draw_style_box(panel,Rect2(pos,card.rect.size))
 	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),c)
+	if card.has("tire"):
+		var t=card.tire
+		words(pos+Vector2(16,31),t.title,21,CREAM)
+		words(pos+Vector2(184,30),"品质  "+t.grade,15,c,84,HORIZONTAL_ALIGNMENT_RIGHT)
+		words(pos+Vector2(16,56),"车辆部件    /    "+t.position+"    /    "+t.state,15,SUB)
+		words(pos+Vector2(16,80),"悬挂  %s   %d cm"%[t.stroke,t.cm],16,c)
+		words(pos+Vector2(16,107),"耐久",15,CREAM)
+		words(pos+Vector2(164,107),"%d / 100"%t.hp,15,CREAM,104,HORIZONTAL_ALIGNMENT_RIGHT)
+		meter(pos+Vector2(16,116),252,t.hp,null)
+		return
 	if card.has("fixture"):
 		var f=card.fixture
 		words(pos+Vector2(16,31),f.title,21,CREAM)

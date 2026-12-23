@@ -15,7 +15,7 @@ func save_station(grid,cargo):
 	player_data[3]=Array(player_data[3])
 	var storage=[]
 	for bytes in car.cabin.contents():storage.append(Array(bytes))
-	var data={"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
+	var data={"tires":car.tire_data(),"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
 		"taken":car.get_parent().supplies.taken,"cabin":car.cabin.pack(),"survivor":player_data,"loose":loose,"stations":cargo.stations,
 		"car":[car.position.x,car.position.y,car.position.z,car.rotation.y],
 		"switches":[car.headlights,car.opened[0],car.opened[1]]}
@@ -54,6 +54,10 @@ func read_station():
 			if !(cells is Array) or cells.size()>80 or cells.size()%2:return {}
 			for n in cells:
 				if typeof(n) not in [TYPE_FLOAT,TYPE_INT]:return {}
+	if d.has("tires"):
+		if !(d.tires is Dictionary):return {}
+		for key in ["LF","RF","LB","RB"]:
+			if !preload("res://scripts/TireItem.gd").valid(d.tires.get(key)):return {}
 	if d.has("drops"):
 		if !(d.drops is Array) or d.drops.size()>preload("res://scripts/Supplies.gd").LIMIT:return {}
 		for row in d.drops:
@@ -77,6 +81,7 @@ func read_station():
 func restore(data,grid,cargo):
 	var car=grid.get_parent()
 	car.get_parent().supplies.sync_drops(data.get("drops",[]))
+	car.restore_tires(data.get("tires",{}))
 	GameState.unpack(data.state)
 	GameState.parked=true
 	if data.version==4:car.cabin.restore_legacy(data.cabin)
