@@ -1,4 +1,5 @@
 extends RefCounted
+const SECURED_LAYER=16
 const RAIL_LAYER=8
 const INTERACT_MASK=1|2|4|RAIL_LAYER
 static var paints := {}

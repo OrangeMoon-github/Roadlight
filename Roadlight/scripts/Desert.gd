@@ -91,6 +91,7 @@ func build_road():
 	add_child(ground)
 
 func pole(p):
+	G.wall(self,p+Vector3.UP*4,Vector3(.25,8.1,.25))
 	G.cyl(self,p+Vector3(0,4,0),.139,8.1,"794741")
 	G.box(self,p+Vector3(0,7.56,0),Vector3(3,.18,.2),"683d3a")
 	for x in [-1.22,1.22]:
@@ -128,6 +129,7 @@ func build_yard():
 			G.box(yard,Vector3(x,2.3,z),Vector3(.28,4.6,.31),"246063")
 			G.box(yard,Vector3(x,.52,z),Vector3(.66,1.04,.66),"e49c4e")
 			G.wall(yard,Vector3(x,2.3,z),Vector3(.65,4.6,.65))
+	G.wall(yard,Vector3(15.5,4.7,0),Vector3(10,.42,14))
 	G.box(yard,Vector3(15.5,4.7,0),Vector3(10,.42,14),"174a53")
 	G.box(yard,Vector3(15.5,4.97,0),Vector3(10.1,.13,14.1),"ffb44c")
 	G.box(yard,Vector3(15.5,5.08,0),Vector3(10.1,.09,14.1),"dd5336")
@@ -141,13 +143,6 @@ func build_yard():
 		G.box(yard,Vector3(10.51,5.78,i*1.8),Vector3(.18,1.7,.14),"523a38")
 	G.box(yard,Vector3(10.51,6.07,0),Vector3(.31,1.64,6.6),"f2b453")
 	post=G.sign_text(yard,Vector3(10.34,6.07,0),"SCRAP   /   01","342e37",.83,-PI/2)
-	for i in range(3):
-		for z in [-1,1]:
-			var p=Vector3(14+i*1.22,.51,z*8.6)
-			G.box(yard,p,Vector3(1.17,1.02,1.17),"97563f")
-			G.wall(yard,p,Vector3(1.17,1.02,1.17))
-			for k in [-.34,.34]:
-				G.box(yard,p+Vector3(k,0,0),Vector3(.1,1.07,1.23),"64433a")
 
 func set_road():
 	var key=[GameState.seed_id,GameState.scenic]

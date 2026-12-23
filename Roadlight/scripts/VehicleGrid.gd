@@ -156,6 +156,11 @@ func put(i,k,angle=0,hp=100):
 	var n=Cargo.model(self,k)
 	n.position=center(i,k,angle)
 	n.rotation.y=angle*PI*.5
+	# Hands pick the footprint via pointed_load, dynamic bodies hit the real case.
+	var solid=G.wall(n,Vector3.ZERO,Cargo.dimensions(k))
+	solid.collision_layer=G.SECURED_LAYER
+	solid.collision_mask=0
+	solid.name="Secured"
 	installed[i]=n
 	EventBus.cargo_installed.emit(0,i,k)
 	return true
@@ -164,6 +169,7 @@ func erase(i):
 	if i not in loads:return
 	for j in COUNT:
 		if cells[j]==i:cells[j]=-1
+	installed[i].get_node("Secured").collision_layer=0
 	installed[i].queue_free()
 	installed.erase(i)
 	loads.erase(i)

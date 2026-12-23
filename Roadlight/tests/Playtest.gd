@@ -214,6 +214,7 @@ func pair(host):
 		w.supplies.sync(2)
 		w.car.cabin.lockers[6].items=[[2,1,1]]
 		w.car.wheels.LB.tire.hp=68
+		w.props.bodies[260].position.x=9.8
 		w.car.refinery.opened=true
 	for i in 720:
 		if w.players.size()==2:break
@@ -237,6 +238,7 @@ func pair(host):
 		while Time.get_ticks_msec()<deadline:
 			if w.players.size()<2 or !w.players.values()[1].inside:break
 			await ticks(1)
+		if w.players.size()==2:print("exit host ",w.players.values()[1].offset," ",w.car.opening," ",w.car.speed)
 		check(w.players.size()==2 and !w.players.values()[1].inside and w.car.speed>3.,"passenger walked out in motion")
 		await ticks(35)
 	else:
@@ -244,6 +246,7 @@ func pair(host):
 		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
 		check(w.car.refinery.opened and w.car.cabin.lockers[6].items==[[2,1,1]],"remote cap and locker")
 		check(w.car.wheels.LB.tire.hp==68 and w.car.contacts==4,"tire and contact replication")
+		check(absf(w.props.bodies[260].position.x-9.8)<.04,"relocated barrel replicated")
 		var aim=point(w.car.to_global(w.car.cabin.pieces[6].pos))
 		w.request.rpc_id(1,"use",0,aim)
 		for i in 70:
@@ -265,6 +268,23 @@ func pair(host):
 		check(w.supplies.dropped.size()==1 and w.supplies.loose[0].get_parent()==w.car,"dropped kit replicated aboard")
 		check(w.car.opening[0]<.05,"door replicated")
 		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
+		# Pull the moving leaf from inside. The host computes its angle.
+		angles=point(w.car.leaf_hits[0].to_global(Vector3(.13,-.09,0)))
+		w.request.rpc_id(1,"grab",0,angles)
+		for i in 75:
+			if p.held==256:break
+			await ticks(1)
+		check(p.held==256 and w.car.hinges[0].holder==p.peer,"passenger takes door handle")
+		for i in 2:w.request.rpc_id(1,"farther",0,angles)
+		for i in 75:
+			if w.car.opening[0]>.11:break
+			await ticks(1)
+		check(w.car.opening[0]>.11 and p.held==256,"moving door responds to passenger tether")
+		w.request.rpc_id(1,"drop",0,angles)
+		for i in 55:
+			if p.held<0:break
+			await ticks(1)
+		check(p.held<0 and !w.car.hinges[0].holder,"passenger releases moving door")
 		# Walk into the extended ladder, then stow it from the passenger client.
 		for i in 58:
 			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
@@ -277,8 +297,13 @@ func pair(host):
 			if w.car.cabin.ladder_hit.disabled:break
 			await ticks(1)
 		check(w.car.cabin.ladder_hit.disabled,"passenger retracts ladder")
-		for i in 310:
+		var deadline=Time.get_ticks_msec()+13000
+		var last_send=0
+		while Time.get_ticks_msec()<deadline:
 			if !is_instance_valid(p) or !p.inside:break
-			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
+			if Time.get_ticks_msec()-last_send>=48:
+				w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
+				last_send=Time.get_ticks_msec()
 			await ticks(1)
+		if is_instance_valid(p):print("exit client ",p.offset," ",w.car.opening," ",w.car.speed)
 		check(is_instance_valid(p) and !p.inside and w.car.speed>3.,"moving exit replicated")

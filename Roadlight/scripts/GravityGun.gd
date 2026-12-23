@@ -1,39 +1,93 @@
 extends RefCounted
 const G=preload("res://scripts/Geo.gd")
+const DOOR=256
+const PROPS=260
 
-static func target(player):
-	if player.driving():
-		return null
-	var ray=PhysicsRayQueryParameters3D.create(player.eye(),player.eye()+player.aim()*8.5,G.INTERACT_MASK)
-	var hit=player.get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit and hit.collider.has_meta("cid") and !hit.collider.get_meta("holder"):
-		return hit.collider
-	return null
+static func resolve(p,goods):
+	if p.held in goods:return goods[p.held]
+	if p.held in [DOOR,DOOR+1]:return p.car.doors[p.held-DOOR]
+	return p.get_parent().props.bodies.get(p.held)
 
-static func grab(player):
-	if player.held>=0:
-		return false
-	var body=target(player)
-	if !body:
-		return false
-	body.set_meta("holder",player.peer)
-	player.held=body.get_meta("cid")
-	body.gravity_scale=0
-	body.sleeping=false
-	player.turn=0
+static func pick(p):
+	if p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
+	var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*8.5,G.INTERACT_MASK|G.SECURED_LAYER)
+	var hit=p.get_world_3d().direct_space_state.intersect_ray(ray)
+	if !hit:return {}
+	var b=hit.collider
+	if b==p.car:
+		var shape=b.shape_owner_get_owner(b.shape_find_owner(hit.shape))
+		if !shape.has_meta("leaf"):return {}
+		var i=shape.get_meta("leaf")
+		if b.hinges[i].holder:return {}
+		return {"body":b.doors[i],"id":DOOR+i,"point":hit.position}
+	if b.get_meta("holder",0):return {}
+	if !b.has_meta("pid") and !b.has_meta("cid"):return {}
+	return {"body":b,"id":b.get_meta("pid",b.get_meta("cid",-1)),"point":hit.position}
+
+static func target(p):
+	return pick(p).get("body")
+
+static func grab(p):
+	if p.held>=0:return false
+	var hit=pick(p)
+	if !hit:return false
+	p.held=hit.id
+	p.pin=hit.body.to_local(hit.point)
+	p.turn=0
+	p.reach=p.eye().distance_to(hit.point)
+	p.manual_reach=p.held>=DOOR
+	p.occluded=0.
+	p.lock_rotation=false
+	if p.held in [DOOR,DOOR+1]:
+		return p.car.hinges[p.held-DOOR].take(p.peer)
+	if hit.body.has_meta("drop"):p.get_parent().supplies.detach(hit.body)
+	hit.body.set_meta("holder",p.peer)
+	p.add_collision_exception_with(hit.body)
+	hit.body.gravity_scale=0
+	hit.body.sleeping=false
+	if p.held<DOOR:p.reach=1.04 if p.inside else 2.16
 	return true
 
-static func pull(player,goods):
-	if player.held not in goods:
+static func controls(p,action):
+	if p.held<0:return false
+	if action in ["closer","farther"]:
+		p.manual_reach=true
+		p.reach=clampf(p.reach+(.36 if action=="farther" else -.36),.57,8.1)
+		return true
+	if action=="rotate" and p.held not in [DOOR,DOOR+1]:
+		p.turn=(p.turn+1)%4
+		p.lock_rotation=true
+		return true
+	return false
+
+static func pull(player,goods,dt):
+	var body=resolve(player,goods)
+	if !body:
 		player.held=-1
 		return
-	var body=goods[player.held]
-	var length=1.04 if player.inside else 2.16
-	var desired=player.eye()+player.aim()*length-Vector3.UP*.16
+	var pin=body.to_global(player.pin)
+	# Give a rapidly swinging leaf a little grace when the handle passes a jamb.
+	var ray=PhysicsRayQueryParameters3D.create(player.eye(),pin,G.INTERACT_MASK|G.SECURED_LAYER)
+	var hit=player.get_world_3d().direct_space_state.intersect_ray(ray)
+	var door=player.held in [DOOR,DOOR+1]
+	var hidden=hit and hit.collider!=body
+	if door and hit and hit.collider==player.car:
+		var shape=player.car.shape_owner_get_owner(player.car.shape_find_owner(hit.shape))
+		hidden=shape!=player.car.leaf_hits[player.held-DOOR]
+	player.occluded=player.occluded+dt if hidden else 0.
+	if player.occluded>.36 or player.eye().distance_to(pin)>9.3:
+		release(player,goods,false)
+		return
+	if door:return
+	var cargo=player.held<DOOR
+	var length=player.reach if player.manual_reach else (1.04 if player.inside else 2.16)
+	var desired=player.eye()+player.aim()*length
 	var local=player.car.to_local(player.eye())
-	if player.car.refinery.opened and player.car.refinery.aimed(player):
+	var fuel=cargo and player.car.refinery.opened and player.car.refinery.aimed(player)
+	if cargo and !player.manual_reach:desired.y-=.16
+	if fuel:
 		desired=player.car.refinery.staged()
-	elif player.inside and local.z>1.55:
+	elif cargo and !player.manual_reach and player.inside and local.z>1.55:
 		# Carry to the side of the reticle on the deck, keeping the case
 		# between the wheel wells as the player turns towards a wall.
 		var local_goal=player.car.to_local(desired)
@@ -45,34 +99,62 @@ static func pull(player,goods):
 			local_goal.x=clampf(local_goal.x,-.92,.92)
 			local_goal.z=clampf(local_goal.z,2.46,5.36)
 			desired=player.car.to_global(local_goal)
-	elif !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
+	elif cargo and !player.manual_reach and !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
 		# Stage the box above the sill while the player picks a floor location.
 		var staging=player.car.to_local(desired)
 		staging.x=clampf(staging.x,-.44,.44)
 		staging.y=clampf(staging.y,1.19,2.24)
 		desired=player.car.to_global(staging)
-	elif !player.inside and local.x>1.4 and local.x<3.7 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
+	elif cargo and !player.manual_reach and !player.inside and local.x>1.4 and local.x<3.7 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
 		var staging=player.car.to_local(desired)
 		staging.z=-.51
 		staging.y=clampf(staging.y,1.18,2.24)
 		desired=player.car.to_global(staging)
-	body.linear_velocity=((desired-body.position)*9.).limit_length(14.)
-	if player.inside:body.linear_velocity+=Vector3.FORWARD.rotated(Vector3.UP,player.car.rotation.y)*player.car.speed
-	var goal=player.car.global_basis*Basis(Vector3.UP,player.turn*PI*.5)
-	var diff=(goal*body.global_basis.inverse()).get_rotation_quaternion()
-	if diff.w<0:diff=-diff
-	body.angular_velocity=Vector3(diff.x,diff.y,diff.z)*14.
-	if body.position.distance_to(player.eye())>9:
-		release(player,goods,false)
+	# Damped spring attached to the actual hit point. The translational and
+	# angular limits keep a blocked target from accumulating unlimited energy.
+	var arm=body.global_basis*player.pin
+	var target_pin=desired
+	if cargo and (!player.manual_reach or fuel):target_pin+=arm
+	var follow=Vector3.FORWARD.rotated(Vector3.UP,player.car.rotation.y)*player.car.speed if player.inside else Vector3.ZERO
+	var velocity=body.linear_velocity+body.angular_velocity.cross(arm)
+	var delta=target_pin-pin
+	var rate=clampf(14.-body.mass*.35,6.,13.)
+	var accel=((delta*rate).limit_length(13.)+follow-velocity)*18.
+	var force=accel.limit_length(minf(112.,540./body.mass))*body.mass
+	# Split off a central stabilizer for small objects without overriding contacts.
+	body.apply_force(force*.32,arm)
+	body.apply_central_force(force*.68)
+	var align=player.lock_rotation or fuel or (cargo and player.inside)
+	body.angular_damp=6. if !align else 9.
+	if align:
+		var goal=player.car.global_basis*Basis(Vector3.UP,player.turn*PI*.5)
+		var diff=(goal*body.global_basis.inverse()).get_rotation_quaternion()
+		if diff.w<0:diff=-diff
+		var torque=Vector3(diff.x,diff.y,diff.z)*133.-body.angular_velocity*4.7
+		var inertia=body.get_inverse_inertia_tensor()
+		if absf(inertia.determinant())>.000001:
+			body.apply_torque(inertia.inverse()*torque-arm.cross(force*.32))
+	if body.angular_velocity.length()>13.:body.angular_velocity=body.angular_velocity.limit_length(13.)
 
 static func release(player,goods,launch):
-	if player.held in goods:
-		var body=goods[player.held]
+	var body=resolve(player,goods)
+	if player.held in [DOOR,DOOR+1]:
+		var hinge=player.car.hinges[player.held-DOOR]
+		if hinge.holder==player.peer:hinge.let_go()
+	elif body and body.get_meta("holder",0)==player.peer:
+		player.remove_collision_exception_with(body)
 		body.set_meta("holder",0)
-		body.gravity_scale=1.0
+		body.gravity_scale=1.
+		body.angular_damp=2. if player.held<DOOR else .72
 		body.set_meta("released",Engine.get_physics_frames())
-		body.linear_velocity=player.aim()*15+Vector3.UP*2.5 if launch else Vector3.ZERO
+		if launch:
+			var velocity=player.aim()*clampf(18.-body.mass*.67,6.,16.)+Vector3.UP*2.5
+			body.apply_central_impulse((velocity-body.linear_velocity)*body.mass)
 	player.held=-1
+	player.pin=Vector3.ZERO
+	player.manual_reach=false
+	player.lock_rotation=false
+	player.occluded=0.
 
 static func view_model(camera):
 	var n=G.group(camera,Vector3(.294,-.244,-.508))

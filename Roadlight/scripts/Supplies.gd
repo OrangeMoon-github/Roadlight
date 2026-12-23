@@ -13,9 +13,12 @@ func _ready():
 		G.wall(self,stand+Vector3.UP*.41,Vector3(.68,.82,1.61))
 		G.sign_text(self,stand+Vector3(-.31,.46,0),"SUPPLIES","f8dc97",.17,-PI/2)
 		for j in 3:
-			var item=G.group(self,stand+Vector3(0,.822,(j-1)*.47))
+			var dim=SIZES[KINDS[j]]
+			var at=stand+Vector3(0,.825+dim.y*.5,(j-1)*.47)
+			var item=get_parent().props.make(S.NAMES[KINDS[j]],at,WEIGHTS[KINDS[j]],dim,j<2)
+			item.set_meta("supply",goods.size())
 			goods.append(item)
-			model(item,KINDS[j])
+			model(G.group(item,Vector3.DOWN*dim.y*.5),KINDS[j])
 
 func model(item,kind):
 	match kind:
@@ -47,22 +50,28 @@ func model(item,kind):
 func sync(mask):
 	if taken==mask:return
 	taken=mask
-	for i in goods.size():goods[i].visible=!(mask&(1<<i))
+	for i in goods.size():
+		var item=goods[i]
+		item.visible=!(mask&(1<<i))
+		item.collision_layer=4 if item.visible else 0
+		item.collision_mask=G.INTERACT_MASK|G.SECURED_LAYER if item.visible else 0
+		item.freeze=!item.visible or !get_parent().props.authority
 
 func target(p):
-	if p.inside or p.hammer or p.held>=0:return -1
+	if p.driving() or p.hammer or p.held>=0:return -1
 	var origin=p.eye()
 	var nearest=-1
 	var best=3.
 	for i in goods.size():
 		var item=goods[i]
-		if !item.visible:continue
-		var center=item.global_position+Vector3.UP*.14
+		if !item.visible or item.get_meta("holder",0):continue
+		var center=item.global_position
 		var d=center-origin
 		var depth=d.dot(p.aim())
 		if depth<=0. or depth>best or (d-p.aim()*depth).length()>.216:continue
 		var ray=PhysicsRayQueryParameters3D.create(origin,center,G.INTERACT_MASK)
-		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		var hit=get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit and hit.collider==item:
 			best=depth
 			nearest=i
 	return nearest
@@ -72,22 +81,71 @@ func pickup(p,i):
 	sync(taken|(1<<i))
 	return S.NAMES[KINDS[i%3]]+" 已放入背包"
 
-# Each loose supply uses a fixed car-local or world-space resting position.
-# The server replicates only the small ordered list, never the render nodes.
+# Dynamic drops use stable IDs even when another player collects an older item.
+# Cabin and roof items ride in the car frame until explicitly lifted.
 const LIMIT=48
+const FIRST_DROP=360
+const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19)]
+const WEIGHTS=[.31,.45,.53,.84,.65]
 var dropped=[]
 var loose=[]
 
+func next_id(rows):
+	var id=FIRST_DROP
+	while rows.any(func(row):return row[5]==id):id+=1
+	return id
+
 func sync_drops(rows):
 	if rows==dropped:return
-	for n in loose:n.queue_free()
+	var props=get_parent().props
+	var keep={}
+	var normalized=[]
+	for src in rows:
+		var row=src.duplicate()
+		if row.size()==5:row.append(next_id(normalized))
+		normalized.append(row)
+		keep[row[5]]=row
+	for i in loose.size():
+		var b=loose[i]
+		var id=dropped[i][5]
+		if keep.has(id) and keep[id]==dropped[i]:continue
+		b.collision_layer=0
+		b.collision_mask=0
+		b.queue_free()
+		props.bodies.erase(id)
+		props.homes.erase(id)
+		props.changed.erase(id)
 	loose.clear()
-	dropped=rows.duplicate(true)
+	dropped=normalized
 	for row in dropped:
-		var parent=get_parent().car if row[1] else self
-		var item=G.group(parent,Vector3(row[2],row[3],row[4]))
-		model(item,int(row[0]))
+		var k=int(row[0])
+		var id=int(row[5])
+		if props.bodies.has(id):
+			loose.append(props.bodies[id])
+			continue
+		var at=Vector3(row[2],row[3],row[4])+Vector3.UP*SIZES[k].y*.5
+		var item=props.make(S.NAMES[k],at,WEIGHTS[k],SIZES[k],k in [1,4],id)
+		item.set_meta("drop",id)
+		item.set_meta("supply",true)
+		model(G.group(item,Vector3.DOWN*SIZES[k].y*.5),k)
+		if row[1]:
+			item.reparent(get_parent().car,false)
+		else:
+			item.freeze=!props.authority
+			item.sleeping=false
 		loose.append(item)
+
+func detach(item):
+	var idx=loose.find(item)
+	if idx<0 or !dropped[idx][1]:return
+	var props=get_parent().props
+	var row=dropped[idx]
+	var pos=item.global_position-Vector3.UP*SIZES[row[0]].y*.5
+	dropped[idx]=[row[0],0,pos.x,pos.y,pos.z,row[5]]
+	item.reparent(props,true)
+	props.homes[row[5]]=Transform3D(Basis.IDENTITY,item.position)
+	item.freeze=false
+	item.linear_velocity=Vector3.FORWARD.rotated(Vector3.UP,get_parent().car.rotation.y)*get_parent().car.speed
 
 func drop(p,kind):
 	if dropped.size()>=LIMIT:return false
@@ -129,13 +187,16 @@ func ground_target(p):
 	var result=-1
 	var mode=2 if p.roof else 1 if p.inside else 0
 	for i in loose.size():
-		if dropped[i][1]!=mode:continue
-		var center=loose[i].global_position+Vector3.UP*.111
+		if dropped[i][1] and dropped[i][1]!=mode:continue
+		if loose[i].get_meta("holder",0):continue
+		var center=loose[i].global_position
 		var d=center-p.eye()
 		var depth=d.dot(p.aim())
 		var error=(d-p.aim()*depth).length()
 		if depth<=0. or depth>3. or error>best:continue
-		if clear_path(p.eye(),center):
+		var ray=PhysicsRayQueryParameters3D.create(p.eye(),center,G.INTERACT_MASK)
+		var hit=get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or hit.collider==loose[i]:
 			best=error
 			result=i
 	return result

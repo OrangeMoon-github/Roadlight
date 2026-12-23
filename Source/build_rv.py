@@ -263,16 +263,38 @@ box('RearBumper',(0,-5.716,.555),(2.985,.219,.221),.082,trim)
 box('BumperLip',(0,-5.827,.584),(2.66,.032,.044),.014,alloy)
 box('Underbody',(0,-1.25,.423),(2.29,8.31,.205),.075,trim)
 for rear in [True,False]:
-    w=1.596 if rear else 1.003
-    door=empty('TailDoor' if rear else 'SideDoor',(-.81,-5.84,1.73) if rear else (1.641,0,1.73))
-    door.parent=root
-    door.rotation_euler.z=math.radians(-110 if rear else -87)
-    box('DoorPanel',(w/2,0,0),(w,.099,2.081),.046,white,door)
-    box('Inlay',(w/2,.05,.115),(w-.149,.026,1.629),.012,white,door)
-    box('DoorBand',(w/2,-.046,-.371),(w-.036,.027,.189),.012,belt,door)
-    box('Pull',(w-.128,-.074,-.13),(.064,.057,.251),.026,trim,door)
+    # The hinge pin remains outboard so the side leaf can fold back 180°.
+    # All offsets here are in the closed leaf frame, with +Y pointing inwards.
+    aperture=1.62 if rear else 1.02
+    w=aperture-.014
+    pivot=empty('TailDoor' if rear else 'SideDoor',(-.81,-5.837,1.73) if rear else (1.637,0,1.73))
+    pivot.parent=root
+    pivot.rotation_euler.z=math.radians(-110 if rear else -90)
+    door=empty("DoorLeaf",(.007,.137,0))
+    door.parent=pivot
+    box('DoorPanel',(w/2,0,0),(w,.102,2.106),.022,white,door)
+    box('Inlay',(w/2,.051,.115),(w-.149,.022,1.629),.010,white,door)
+    box('DoorBand',(w/2,-.052,-.371),(w-.006,.011,.189),.004,belt,door)
+    if not rear:box('DoorStripe',(w/2,-.052,-.483),(w-.006,.011,.016),.004,trim,door)
+    for side in [-1,1]:
+        box('GripSeat',(w-.121,side*.058,-.119),(.108,.018,.323),.008,trim,door)
+        for z in [-.24,.002]:
+            box('GripFoot',(w-.121,side*.083,z),(.042,.068,.042),.014,alloy,door)
+        box('Pull',(w-.121,side*.116,-.119),(.041,.041,.282),.019,amber,door)
+    frame=empty("DoorRebate",(-.81,-5.70,1.73) if rear else (1.50,0,1.73))
+    frame.parent=root
+    frame.rotation_euler.z=0 if rear else pi/2
+    for side in [-1,1]:
+        x=aperture/2+side*(aperture/2-.009)
+        box("Jamb",(x,.066,0),(.055,.032,2.152),.007,white,frame)
+        box("Gasket",(x,.05,0),(.043,.012,2.136),.005,dark,frame)
+        z=side*1.05
+        box("SillSeal",(aperture/2,.066,z),(aperture,.032,.058),.007,alloy,frame)
+        box("Gasket",(aperture/2,.05,z),(aperture,.012,.044),.005,dark,frame)
     for z in (-.71,.71):
-        box('Hinge',(0,.05,z),(.095,.166,.17),.029,chrome,door)
+        box("HingePin",(0,0,z),(.049,.049,.19),.019,chrome,pivot)
+        box("Arm",(.043,.049,z),(.114,.106,.066),.012,alloy,pivot)
+        box("HingeSeat",(-.055,-.13,z),(.148,.093,.094),.015,trim,frame)
 bpy.ops.object.select_all(action='DESELECT')
 bpy.context.view_layer.objects.active=root
 root.select_set(True)

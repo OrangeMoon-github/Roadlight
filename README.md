@@ -10,7 +10,24 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4.2 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4.2-suspension.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4.3 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4.3-gravity.zip)
+
+## M4.3 重力枪与物理交互
+
+先下车，用门框拉杆关上侧门。退开两步，对准门板上的细把手，左键抓住，向下滚动滚轮，再朝车尾移动视角。门板会绕铰链转动，青色光束的末端就是抓点。再按一次左键或 Q 松手。
+
+| 拉开侧门 | 从桶沿吊起空油桶 |
+| --- | --- |
+| ![抓住把手拉门](Screens/Tether.png) | ![偏心抓取](Screens/Lift.png) |
+
+普通物件用滚轮推拉，按 R 旋转，右键投掷。货箱保留滚轮旋转，用 Shift 加滚轮调距离。起点与各站的路锥、空油桶、木跳板、补给台上的小物品和回收站的周转箱都能搬动。大件可以挡门，车能撞倒路锥。对准小件按 E 放入背包。
+
+侧门和尾门都改成嵌入式门板，保留外置铰链，加装止口和密封条。门框和驾驶台的开关仍能控制两扇门。
+
+| 侧门闭合 | 尾门闭合 |
+| --- | --- |
+| ![侧门外侧](Screens/Jamb.png) | ![尾门外侧](Screens/RearJamb.png) |
+| ![侧门内侧](Screens/Seal.png) | ![尾门内侧](Screens/RearSeal.png) |
 
 ## M4.2 短车头与独立悬挂
 
@@ -30,7 +47,7 @@
 
 ![驾驶座低头看到的表盘和中控台](Screens/Wheel.png)
 
-按 Tab 打开平板。悬停查看物品，按住左键拖放，拖动时按 R 旋转。单击物品打开「使用 / 扔掉 / 取消」菜单。扔在车内的物品跟着房车走，扔在路边的物品留在原地。对准物品按 E 捡回。
+按 Tab 打开平板。悬停查看物品，按住左键拖放，拖动时按 R 旋转。单击物品打开「使用 / 扔掉 / 取消」菜单。扔在车内的物品跟着房车走，扔在路边的物品能被碰倒或推走。对准物品按 E 捡回。
 
 | 悬停查看信息 | 单击打开菜单 |
 | --- | --- |
@@ -117,6 +134,7 @@
 
 ## 版本与资源
 
+- [m4.3-gravity](https://github.com/OrangeMoon-github/Roadlight/tree/m4.3-gravity) 加入抓点牵引、可摆动车门、场景刚体和背包掉落物碰撞，修复关门缝隙。
 - [m4.2-suspension](https://github.com/OrangeMoon-github/Roadlight/tree/m4.2-suspension) 缩短车头，加入四轮独立悬挂、轮胎信息卡和错位减速带。
 - [m4.1-cockpit](https://github.com/OrangeMoon-github/Roadlight/tree/m4.1-cockpit) 更新木饰驾驶台和指针仪表，背包和柜子统一使用拖放和物品菜单。
 

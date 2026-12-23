@@ -18,6 +18,11 @@ var yaw=.48
 var pitch=0.0
 var axes=Vector2.ZERO
 var held=-1
+var pin=Vector3.ZERO
+var reach=2.16
+var manual_reach=false
+var occluded=0.
+var lock_rotation=false
 var avatar
 var car
 var last_input=0
@@ -28,7 +33,7 @@ func setup(id,rv,local):
 	peer=id
 	car=rv
 	collision_layer=0
-	collision_mask=3
+	collision_mask=7
 	var capsule=CapsuleShape3D.new()
 	capsule.height=1.73
 	capsule.radius=.29
@@ -197,6 +202,13 @@ func step(dt):
 			velocity.z=move_toward(velocity.z,goal.z,rate)
 			velocity.y-=16.*dt
 			move_and_slide()
+			for i in get_slide_collision_count():
+				var hit=get_slide_collision(i)
+				var other=hit.get_collider()
+				if other is RigidBody3D and !other.get_meta("holder",0) and absf(hit.get_normal().y)<.6:
+					var push=-hit.get_normal()
+					var pressure=clampf(goal.dot(push)-other.linear_velocity.dot(push),0.,5.)
+					other.apply_impulse(push*pressure*minf(other.mass*.26,1.4),hit.get_position()-other.global_position)
 			grounded=is_on_floor()
 			position.x=clampf(position.x,-8.65,25.)
 			position.z=clampf(position.z,GameState.END_Z-4,GameState.START_Z+5)
@@ -204,7 +216,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation]
 
 func sync(row,local):
 	inside=row[1]
@@ -223,4 +235,8 @@ func sync(row,local):
 	strike=row[13]
 	plan=row[14]
 	place_rot=row[15]
+	pin=row[16]
+	reach=row[17]
+	manual_reach=row[18]
+	lock_rotation=row[19]
 	update_pose()

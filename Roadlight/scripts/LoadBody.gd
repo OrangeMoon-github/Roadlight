@@ -1,4 +1,4 @@
-extends RigidBody3D
+extends "res://scripts/Movable.gd"
 # Physics contacts are evaluated by the host. A resting load should not wear.
 signal damaged(id,kind,at,previous,current)
 var hp:=100
@@ -8,6 +8,7 @@ var prior_velocity=Vector3.ZERO
 
 func _integrate_forces(state:PhysicsDirectBodyState3D):
 	if !multiplayer.is_server():return
+	super(state)
 	cooldown=maxf(0.,cooldown-state.step)
 	var severity=0.
 	for i in state.get_contact_count():

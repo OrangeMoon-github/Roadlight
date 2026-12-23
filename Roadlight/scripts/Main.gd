@@ -11,6 +11,7 @@ var desert
 var camera
 var ui
 var gun
+var flux=preload("res://scripts/Flux.gd").new()
 var players={}
 var frame=PackedByteArray()
 var autosave=0.
@@ -30,6 +31,7 @@ var transition=false
 var queued=[]
 var auto_test=false
 var audio
+var props=preload("res://scripts/FieldProps.gd").new()
 var supplies=preload("res://scripts/Supplies.gd").new()
 var tablet
 var hammer
@@ -37,6 +39,7 @@ var hammer
 func _ready():
 	desert=preload("res://scripts/Desert.gd").new()
 	add_child(desert)
+	add_child(props)
 	add_child(supplies)
 	car=preload("res://scripts/VehicleController.gd").new()
 	add_child(car)
@@ -48,6 +51,7 @@ func _ready():
 	camera.near=.035
 	add_child(camera)
 	gun=Gun.view_model(camera)
+	add_child(flux)
 	hammer=preload("res://scripts/Fixtures.gd").hammer(camera)
 	audio=preload("res://scripts/Sound.gd").new()
 	add_child(audio)
@@ -57,7 +61,7 @@ func _ready():
 		if !grid.loads.is_empty():toast("车身受到冲击 · 检查货物耐久"))
 	cargo.destroyed.connect(func(id,k,where):
 		for p in players.values():
-			if p.held==id:p.held=-1
+			if p.held==id:Gun.release(p,cargo.goods,false)
 		break_load(k,where))
 	grid.broken.connect(break_load)
 	ui=Hud.new()
@@ -73,6 +77,8 @@ func _ready():
 	NetworkManager.lost.connect(finish)
 	NetworkManager.joined.connect(func(): client_ready.rpc_id(1))
 	multiplayer.peer_disconnected.connect(peer_left)
+	# Fully rearranged depots and scattered inventory may exceed the default MTU.
+	if multiplayer is SceneMultiplayer:multiplayer.max_sync_packet_size=8192
 	syncer=MultiplayerSynchronizer.new()
 	syncer.name="Snapshots"
 	var config=SceneReplicationConfig.new()
@@ -90,6 +96,7 @@ func show_title():
 	camera.position=Vector3(8.74,2.04,-10.14)
 	camera.look_at(Vector3(2.26,1.93,2.16))
 	gun.hide()
+	flux.hide()
 	hammer.hide()
 	tablet.toggle(false)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -123,6 +130,7 @@ func menu(mode):
 func start(load_save=false):
 	GameState.reset()
 	car.reset_car()
+	props.reset(true)
 	var data=SaveSystem.read_station() if load_save else {}
 	supplies.sync(int(data.get("taken",0)))
 	supplies.sync_drops([])
@@ -149,11 +157,13 @@ func play():
 	horn_seen=-1
 
 func pause_game(value):
+	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
 	ui.pause_layer.visible=value
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
+	if paused and !NetworkManager.online:PhysicsServer3D.set_active(true)
 	if active:SaveSystem.save_station(grid,cargo)
 	active=false
 	paused=false
@@ -162,6 +172,7 @@ func finish(reason):
 	for p in players.values():
 		p.queue_free()
 	players.clear()
+	props.reset(false)
 	cargo.clear_all()
 	grid.clear_all()
 	car.reset_car()
@@ -221,7 +232,9 @@ func make_frame():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents(),supplies.dropped]
+		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,car.cabin.extension,
+		car.refinery.opened,car.cabin.contents(),supplies.dropped,props.pack(),
+		[car.hinges[0].blocked,car.hinges[1].blocked]]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -251,6 +264,11 @@ func apply_frame(bytes):
 	car.refinery.opened=data[18]
 	car.cabin.restore_contents(data[19])
 	supplies.sync_drops(data[20])
+	props.sync(data[21])
+	for i in 2:
+		car.hinges[i].holder=0
+		car.hinges[i].blocked=data[22][i]
+	for body in props.bodies.values():body.set_meta("holder",0)
 	car.refresh_controls()
 	var live=[]
 	for row in data[7]:
@@ -259,6 +277,9 @@ func apply_frame(bytes):
 		if id not in players:
 			create_player(id)
 		players[id].sync(row,multiplayer.get_unique_id()==id)
+		var held=players[id].held
+		if held in props.bodies:props.bodies[held].set_meta("holder",id)
+		if held in [256,257]:car.hinges[held-256].holder=id
 	for id in players.keys():
 		if id not in live:
 			remove_player(id)
@@ -395,6 +416,11 @@ func act(p,action,cell):
 			p.offset=p.bed_return
 			p.update_pose()
 		return
+	if Gun.controls(p,action):return
+	if p.held>=0 and action in ["drop","throw","grab"]:
+		Gun.release(p,cargo.goods,action=="throw")
+		return
+	if p.held>=Gun.DOOR and action!="jump":return
 	if action=="use" and car.refinery.aimed(p):
 		car.refinery.interact(p)
 		return
@@ -407,7 +433,7 @@ func act(p,action,cell):
 			note(p,supplies.recover(p,ground))
 			SaveSystem.save_station(grid,cargo)
 			return
-	if action=="use" and !p.inside:
+	if action=="use" and !p.driving():
 		var supply=supplies.target(p)
 		if supply>=0:
 			note(p,supplies.pickup(p,supply))
@@ -417,6 +443,8 @@ func act(p,action,cell):
 			p.hammer=!p.hammer
 			p.plan=-1
 		return
+	if action=="grab" and !p.hammer and p.held<0 and car.target(p)=="" and grid.pointed_load(p)<0:
+		if Gun.grab(p):return
 	if p.inside and !p.driving() and p.held<0:
 		if p.hammer and action in ["use","grab","throw","next","prev","rotate"]:
 			car.cabin.action(p,action)
@@ -433,9 +461,6 @@ func act(p,action,cell):
 	if action=="route" and p.driving() and absf(car.speed)<.2:
 		GameState.scenic=!GameState.scenic
 		note(p,"富矿线 · 未探索站点 10 件物资" if GameState.scenic else "常规线 · 未探索站点 7 件物资")
-		return
-	if action=="rotate":
-		if p.held>=0:p.turn=(p.turn+1)%4
 		return
 	if action=="use" or action=="grab":
 		if p.held in cargo.goods:
@@ -475,14 +500,16 @@ func act(p,action,cell):
 				b.hp=d.hp
 				b.gravity_scale=0
 				b.set_meta("holder",p.peer)
+				p.add_collision_exception_with(b)
 				p.held=id
 				p.turn=d.turn
-			elif Gun.grab(p):
-				note(p,"已抓取 "+Cargo.TYPES[cargo.goods[p.held].get_meta("kind")].title)
-			else:note(p,"对准物资箱体，在 8.5 米内抓取")
-		return
-	if action in ["drop","throw"]:
-		Gun.release(p,cargo.goods,action=="throw")
+				p.reach=1.04 if p.inside else 2.16
+				p.pin=Vector3.ZERO
+				p.manual_reach=false
+				p.lock_rotation=true
+				p.occluded=0.
+				b.global_basis=car.global_basis*Basis(Vector3.UP,p.turn*PI*.5)
+			else:note(p,"对准 8.5 米内的货物、门板或可移动物件")
 		return
 	if !p.inside or !GameState.parked:return
 	if GameState.yard_distance(car.position.z)>14.:return
@@ -523,7 +550,9 @@ func _unhandled_input(e):
 	if !me:return
 	if e is InputEventKey and e.pressed and !e.echo:
 		if e.keycode in [KEY_TAB,KEY_B]:
-			if !me.sleeping and !me.driving() and me.climb==0.:tablet.toggle(true)
+			if !me.sleeping and !me.driving() and me.climb==0.:
+				if me.held>=0:issue("drop",0)
+				tablet.toggle(true)
 			return
 		action={KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer else "upgrade",KEY_M:"route"}.get(e.keycode,"")
 	if e is InputEventMouseButton and e.pressed:
@@ -532,6 +561,8 @@ func _unhandled_input(e):
 			MOUSE_BUTTON_RIGHT: action="throw"
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
 				if me.hammer:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
+				elif me.held>=Gun.DOOR or (me.held>=0 and e.shift_pressed):
+					action="closer" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "farther"
 				elif me.held>=0:action="rotate"
 	if action!="":issue(action,0)
 
@@ -569,11 +600,12 @@ func _physics_process(dt):
 	check_station()
 	car.refinery.tick()
 	cargo.tick()
+	props.tick()
 	for p in players.values():
 		var was_inside=p.inside
 		p.step(dt)
 		if was_inside!=p.inside:adjust_view(p)
-		if p.held>=0:Gun.pull(p,cargo.goods)
+		if p.held>=0:Gun.pull(p,cargo.goods,dt)
 	car.cabin.tick(dt,grid)
 	for p in players.values():
 		var temp=car.cabin.zone.degrees if p.inside and !p.roof else car.cabin.outdoor()
@@ -637,6 +669,7 @@ func _process(dt):
 	elif !p.inside and p.hammer:
 		ui.bottom.text="H 收锤   ·   进入车内安装家具"
 	car.refinery.describe(p,ui,cargo.goods)
+	flux.update(self,p,dt)
 	tablet.update(p,dt)
 
 func _notification(what):

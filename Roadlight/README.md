@@ -1,4 +1,4 @@
-# 余晖公路 · M4.2 短车头与独立悬挂
+# 余晖公路 · M4.3 重力枪与物理交互
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -21,6 +21,9 @@
 | scripts/WheelUnit.gd | 独立轮心高度与速度、胎面采样、弹簧与减振器、轮胎碰撞体和联机姿态 |
 | scripts/TireItem.gd | 单条轮胎的名称、品质、耐久与存档校验 |
 | scripts/VehicleGrid.gd | 连续 8×8 货区，举货时用 cargo_area.gdshader 绘制点阵及圆角边框 |
+| scripts/DoorHinge.gd | 随车单轴转动、门板碰撞扫掠、抓点力矩和电动开合 |
+| scripts/FieldProps.gd、Movable.gd | 可搬动物件、刚体接触、按稳定编号保存姿态 |
+| scripts/Flux.gd | 显示实际抓点、光束、门角度和物件质量 |
 | scripts/GravityGun.gd、CargoSystem.gd、LoadBody.gd | 射线抓取、刚体牵引、投掷、拾取所有权、货物网络编码 |
 | data/*.tres | 货名、颜色、价格、压油量、物品温度、占格和高度，可在检查器修改 |
 | scripts/Desert.gd、Geo.gd | 公路、风机、站点、积沙与程序化几何 |
@@ -38,13 +41,21 @@
 | scripts/CargoMesh.gd | 三种货物的几何细节，按材质合并表面并复用网格 |
 | scripts/Hud.gd、Sound.gd | 中文界面、情境提示、合成引擎声与提示音 |
 
-房主计算物理、抓取归属、货舱占用与结算。客机上行发送移动输入、视角和交互请求，交互使用可靠 RPC。房主通过 MultiplayerSynchronizer 以约 20 Hz 下发状态，客户端在本地更新视角。散落或手持货物每件 17 字节，固定货物每件 3 字节，整帧使用 DEFLATE 压缩，增加物资或人数时需重新测量整个同步包，避免超过 Godot 默认的 1350 字节限制。当前未做高延迟下的运动预测与回滚。
+房主计算物理、抓取归属、货舱占用与结算。客机上行发送移动输入、视角和交互请求，交互使用可靠 RPC。房主通过 MultiplayerSynchronizer 以约 20 Hz 下发状态，客户端在本地更新视角。散落或手持货物每件 17 字节，固定货物每件 3 字节，整帧使用 DEFLATE 压缩，每个离开初始位置的场景物件增加 11 字节。同步包上限调至 8192 字节以容纳大量散落物件。当前未做高延迟下的运动预测与回滚。
 
 ## 车舱交互
 
-- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4.2。
+- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4.3。
 - Inspection 统一管理准星信息卡，Cabin 只在小锤拆除模式标记可拆卸家具。
 - Thermal.FAN_DROP 按品质设置最大温差。先计算天气、通风和货物共同决定的自然平衡温度，再按风扇档次减去固定温差，最后平滑趋近目标。没有独立的风扇停冷温度。
+
+## 牵引与碰撞
+
+货物编号为 0 至 255，侧门和尾门为 256、257，场景物件从 260 开始，背包掉落物占用 360 至 407。房主按准星首次命中点计算局部坐标。弹簧力作用在抓点和质心，阻尼按抓点瞬时速度计算。R 开启姿态辅助，投掷按质量施加冲量。固定货箱对刚体使用第 5 层碰撞，玩家仍按格子选取。
+
+门板绕外置铰链转动。DoorHinge 根据抓点和牵引目标的力矩更新角速度，并沿圆弧分步检查障碍。开关驱动与手动牵引共用同一个门板和限位。侧门与尾门在关门时的中心分别为 (1.50, 1.73, −0.51) 和 (0, 1.73, 5.70)，两者在铰链局部坐标的退距均为 0.137 米。修改模型时请同时检查 Source/build_rv.py 和 DoorHinge.gd。
+
+工程使用 Godot 4.4.1 自带的 3D 物理。车体仍由车辆控制器求解，固定家具、建筑和植被不参与自由抓取。车内与车顶直接扔下的小件先随车固定，用重力枪提起后转为独立刚体。存档恢复位置、朝向与门开度，释放抓取并清零速度。M4.3 能读取旧档，旧版本无法识别新增的姿态字段。
 
 ## 货物信息和受损反馈
 
@@ -86,6 +97,7 @@ godot --headless --fixed-fps 60 res://tests/DeckTest.tscn
 godot --headless --fixed-fps 60 res://tests/DetailTest.tscn
 godot --headless --fixed-fps 60 res://tests/MotorTest.tscn
 godot --headless --fixed-fps 60 res://tests/AxleTest.tscn
+godot --headless --fixed-fps 60 res://tests/FieldTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```
@@ -105,6 +117,9 @@ godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
 godot --fixed-fps 10 res://tests/Preview.tscn -- showroom
 godot --fixed-fps 10 res://tests/Preview.tscn -- motor
 godot --fixed-fps 10 res://tests/Preview.tscn -- axles
+godot --fixed-fps 60 res://tests/Preview.tscn -- field
+# 通过视角和滚轮操作侧门，序列帧写入 user://tug
+godot --fixed-fps 60 res://tests/FieldDemo.tscn
 godot --fixed-fps 10 res://tests/Preview.tscn -- cockpit
 godot --fixed-fps 10 res://tests/Preview.tscn -- inventory
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin

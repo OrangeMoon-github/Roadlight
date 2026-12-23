@@ -40,7 +40,8 @@ func create(id,k,p):
 	add_child(rb)
 	rb.position=p
 	rb.collision_layer=4
-	rb.collision_mask=7
+	rb.collision_mask=G.INTERACT_MASK|G.SECURED_LAYER
+	rb.mass=[3.5,2.1,8.][k]
 	rb.freeze=!multiplayer.is_server()
 	rb.continuous_cd=true
 	rb.max_contacts_reported=6

@@ -15,10 +15,18 @@ func _ready():
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
 	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args() or "showroom" in OS.get_cmdline_user_args() or "axles" in OS.get_cmdline_user_args():await snap("Title")
+	if "cover" in OS.get_cmdline_user_args():
+		await snap("Title")
+		get_tree().quit()
+		return
 	w.menu("solo")
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "field" in OS.get_cmdline_user_args():
+		await field(p)
+		get_tree().quit()
+		return
 	if "axles" in OS.get_cmdline_user_args():
 		await axles(p)
 		get_tree().quit()
@@ -385,3 +393,60 @@ func axles(p):
 	w.set_physics_process(true)
 	w.ui.game.show()
 	await snap("Tire")
+
+func field(p):
+	w.set_physics_process(false)
+	w.set_process(false)
+	w.gun.hide()
+	w.ui.game.hide()
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.camera.position=Vector3(8.33,2.28,-8.51)
+	w.camera.fov=31.
+	w.camera.look_at(Vector3(0,1.41,.51))
+	await snap("Tour")
+	w.camera.position=Vector3(5.01,1.66,-2.22)
+	w.camera.fov=42.
+	w.camera.look_at(Vector3(1.54,1.53,-.45))
+	await snap("Jamb")
+	w.camera.position=Vector3(2.11,1.71,10.02)
+	w.camera.fov=39.
+	w.camera.look_at(Vector3(0,1.53,5.71))
+	await snap("RearJamb")
+	w.camera.position=Vector3(-.49,1.84,-.15)
+	w.camera.fov=62.
+	w.camera.look_at(Vector3(1.61,1.67,-.55))
+	await snap("Seal")
+	w.camera.position=Vector3(.17,1.83,3.15)
+	w.camera.look_at(Vector3(0,1.69,5.7))
+	await snap("RearSeal")
+	p.inside=false
+	p.position=Vector3(4.96,.018,-1.71)
+	w.camera.fov=64.
+	w.ui.game.show()
+	w.set_process(true)
+	w.notice_timer=0
+	point_field(p,w.car.leaf_hits[0].to_global(Vector3(.32,0,0)))
+	w.act(p,"grab",0)
+	for j in 3:w.act(p,"closer",0)
+	for i in 45:w.car.controls_tick(1./60.)
+	print("Door angle ", w.car.opening[0]*180," held ",p.held)
+	await snap("Tether")
+	w.act(p,"drop",0)
+	p.position=Vector3(4.41,.02,-1.79)
+	var barrel=w.props.bodies[260]
+	point_field(p,barrel.position+Vector3(.0,.26,.11))
+	w.act(p,"grab",0)
+	point_field(p,Vector3(6.9,1.62,-2.99))
+	for i in 8:
+		w.Gun.pull(p,w.cargo.goods,1./60.)
+		await get_tree().physics_frame
+	print("Barrel ",barrel.position," held ",p.held)
+	await snap("Lift")
+
+func point_field(p,point):
+	aim_at(p,point)
+	p.yaw=w.look.x
+	p.pitch=w.look.y
+	p.update_pose()

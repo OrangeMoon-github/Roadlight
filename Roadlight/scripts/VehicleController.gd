@@ -7,6 +7,7 @@ const Tire=preload("res://scripts/TireItem.gd")
 const SLOTS=["LF","RF","LB","RB"]
 const MID=1.25
 var wheels={}
+var hinges=[]
 
 var speed := 0.0
 var driver := 0
@@ -58,7 +59,7 @@ func _ready():
 		if n.name in [&"SideDoor",&"TailDoor"]:
 			var i=0 if n.name==&"SideDoor" else 1
 			doors[i]=n
-			leaf_hits[i]=G.collider(self,Vector3.ZERO,Vector3(1.003 if i==0 else 1.596,2.08,.1))
+			leaf_hits[i]=G.collider(self,Vector3.ZERO,Vector3.ONE)
 		if n is MeshInstance3D:
 			var mat = n.mesh.surface_get_material(0)
 			var key = mat.resource_name if mat else ""
@@ -102,6 +103,7 @@ func _ready():
 		var unit=WheelUnit.new()
 		unit.setup(self,models[key],key)
 		wheels[key]=unit
+	for i in 2:hinges.append(preload("res://scripts/DoorHinge.gd").new(self,i))
 	build_controls()
 	cabin=preload("res://scripts/Cabin.gd").new()
 	add_child(cabin)
@@ -147,6 +149,7 @@ func reset_car():
 	in_sand=false
 	contacts=0
 	for unit in wheels.values():unit.reset()
+	for hinge in hinges:hinge.reset()
 	refresh_controls()
 
 func control(key,p,radius,node=null):
@@ -246,7 +249,7 @@ func operate(key):
 		"lamp":headlights=!headlights
 		"side","rear":
 			var i=0 if key=="side" else 1
-			opened[i]=!opened[i]
+			hinges[i].command()
 		"interior","fan":
 			var index=2 if key=="interior" else 3
 			var piece=cabin.pieces[index]
@@ -267,8 +270,7 @@ func refresh_controls():
 	for i in 2:
 		var a=lerpf(CLOSED_ANGLES[i],OPEN_ANGLES[i],opening[i])
 		doors[i].rotation.y=a
-		leaf_hits[i].rotation.y=a
-		leaf_hits[i].position=doors[i].position+Vector3.RIGHT.rotated(Vector3.UP,a)*leaf_hits[i].shape.size.x*.5
+		leaf_hits[i].transform=hinges[i].pose(opening[i])
 		beams[i].visible=headlights
 	for lens in lenses:
 		lens.emission_enabled=headlights
@@ -287,8 +289,7 @@ func _process(dt):
 	cockpit.refresh()
 
 func controls_tick(dt):
-	for i in 2:
-		opening[i]=move_toward(opening[i],1. if opened[i] else 0.,dt*2.7)
+	for hinge in hinges:hinge.step(dt)
 	refresh_controls()
 
 # Stable axle keys are shared by save files, wheel meshes and network snapshots.
