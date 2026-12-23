@@ -130,7 +130,7 @@ func update(w,p,dt):
 		if p.hammer and rig.stored:
 			var names=[]
 			for i in rig.stored:names.append(rig.car.cabin.LABEL[i])
-			warehouse.text="家具临时仓库   /   %d\n"%names.size()+"、".join(names).replace("、","\n")+"\n滚轮选择   ·   E 重新安装"
+			warehouse.text="家具临时仓库   /   %d\n"%names.size()+"、".join(names).replace("、","\n")+"\n← → / 滚轮选择   ·   E 重新安装"
 			warehouse.show()
 		if p.held<0 and !p.hammer and !p.driving() and !p.sleeping:
 			var aimed=rig.target(p)
@@ -185,13 +185,13 @@ func update(w,p,dt):
 		row[2].text=detail
 	capacity.text="附加载重 %d kg    ·    暂存家具 %d 件"%[roundi(rig.mass),rig.stored.size()]
 	hud.detail.text="对准组件查看状态" if id<0 else rig.NAMES[id]+"   ·   耐久 %d%%"%rig.hp[id]
-	hud.bottom.text="滚轮 切换组件    右键 回收    V 焊枪    G 退出"
+	hud.bottom.text="← → / 滚轮 切换组件    右键 回收    V 焊枪    G 退出"
 	if k==rig.WELD:hud.bottom.text="左键 焊修 25 点    ·    V 收起焊枪"
 	elif k>0:
 		preview(info,k,p)
 		var count=info.get("store",[]).size()
 		hud.detail.text=info.why if info.why else "可以安装  ·  "+rig.NAMES[info.id]+("    /    将暂存 %d 件家具"%count if count else "")
-		hud.bottom.text="滚轮 切换    左键 安装    右键 回收    R 切换方向或款式    G 退出"
+		hud.bottom.text="← → / 滚轮 切换    左键 安装    右键 回收    R 方向或款式    G 退出"
 		if hit and id>=0:
 			hp_text.text="目标   /   %s    %d%%"%[rig.NAMES[id],rig.hp[id]]
 			hp_text.show()

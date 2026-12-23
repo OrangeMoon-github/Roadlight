@@ -351,7 +351,7 @@ func action(p,act):
 				d.on=false
 				d.placed=false
 				refresh(k)
-				world.note(p,LABEL[k]+" 已回收 · 滚轮选择后重新安装")
+				world.note(p,LABEL[k]+" 已回收 · ← → / 滚轮选择后重新安装")
 		return
 	if k<0 or act not in ["grab","use"]:return
 	if k==SKY or k==STEPS:
@@ -479,7 +479,7 @@ func describe(p,ui):
 		return
 	var k=ui.inspector.cabin_focus
 	if p.hammer:
-		ui.bottom.text="左键 敲击   滚轮 选家具   右键 拆除模式   R 旋转   E 安装   H 收锤"
+		ui.bottom.text="左键 敲击   ← → / 滚轮 选家具   右键 拆除模式   R 旋转   E 安装   H 收锤"
 		ui.detail.text="小锤 · 拆除模式"
 		if p.plan>=0:
 			select(null)

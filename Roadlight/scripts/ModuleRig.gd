@@ -413,7 +413,7 @@ func action(p,key):
 	if !GameState.parked or absf(car.speed)>.12:
 		world.note(p,"停车后才能改装")
 		return true
-	var msg="滚轮选择组件，右键拆下"
+	var msg="← → / 滚轮选择组件，右键拆下"
 	if key=="throw":msg=remove(hit)
 	elif p.gear>0:
 		var spec=plan(p,hit)

@@ -585,6 +585,8 @@ func _unhandled_input(e):
 				tablet.toggle(true)
 			return
 		action={KEY_G:"rig",KEY_V:"weld",KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer or me.gear>=0 else "upgrade",KEY_M:"route"}.get(e.keycode,"")
+		if (me.hammer or me.gear in range(rig.WELD)) and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+			action="prev" if e.keycode==KEY_LEFT else "next"
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: action="grab"
