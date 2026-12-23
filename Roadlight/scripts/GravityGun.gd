@@ -87,7 +87,7 @@ static func pull(player,goods,dt):
 	if cargo and !player.manual_reach:desired.y-=.16
 	if fuel:
 		desired=player.car.refinery.staged()
-	elif cargo and !player.manual_reach and player.inside and local.z>1.55:
+	elif cargo and !player.manual_reach and player.inside and local.z>1.55 and local.x> -1.2 and player.car.to_local(desired).x> -1.44:
 		# Carry to the side of the reticle on the deck, keeping the case
 		# between the wheel wells as the player turns towards a wall.
 		var local_goal=player.car.to_local(desired)
@@ -105,9 +105,9 @@ static func pull(player,goods,dt):
 		staging.x=clampf(staging.x,-.44,.44)
 		staging.y=clampf(staging.y,1.19,2.24)
 		desired=player.car.to_global(staging)
-	elif cargo and !player.manual_reach and !player.inside and local.x>1.4 and local.x<3.7 and absf(local.z+.51)<1.1 and player.car.opening[0]>.85:
+	elif cargo and !player.manual_reach and !player.inside and local.x*player.car.rig.skin.side>1.4 and absf(local.x)<3.7 and absf(local.z-player.car.rig.skin.center)<1.1 and player.car.opening[0]>.85:
 		var staging=player.car.to_local(desired)
-		staging.z=-.51
+		staging.z=player.car.rig.skin.center
 		staging.y=clampf(staging.y,1.18,2.24)
 		desired=player.car.to_global(staging)
 	# Damped spring attached to the actual hit point. The translational and

@@ -17,7 +17,7 @@ func save_station(grid,cargo):
 	for bytes in car.cabin.contents():storage.append(Array(bytes))
 	var angles=[]
 	for i in 2:angles.append(-1. if car.hinges[i].powered else car.opening[i])
-	var data={"leaves":angles,"props":Array(car.get_parent().props.pack()),"tires":car.tire_data(),"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
+	var data={"rig":car.rig.pack(),"leaves":angles,"props":Array(car.get_parent().props.pack()),"tires":car.tire_data(),"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
 		"taken":car.get_parent().supplies.taken,"cabin":car.cabin.pack(),"survivor":player_data,"loose":loose,"stations":cargo.stations,
 		"car":[car.position.x,car.position.y,car.position.z,car.rotation.y],
 		"switches":[car.headlights,car.opened[0],car.opened[1]]}
@@ -56,6 +56,7 @@ func read_station():
 			if !(cells is Array) or cells.size()>80 or cells.size()%2:return {}
 			for n in cells:
 				if typeof(n) not in [TYPE_FLOAT,TYPE_INT]:return {}
+	if d.has("rig") and !preload("res://scripts/ModuleRig.gd").valid(d.rig):return {}
 	if d.has("leaves"):
 		if !(d.leaves is Array) or d.leaves.size()!=2:return {}
 		for v in d.leaves:
@@ -129,6 +130,7 @@ func restore(data,grid,cargo):
 			if data.leaves[i]>=0.:
 				car.hinges[i].powered=false
 				car.opening[i]=data.leaves[i]
+	if data.has("rig"):car.rig.sync(data.rig,true)
 	car.refresh_controls()
 	var rows=data.grid.duplicate()
 	if data.version<5:

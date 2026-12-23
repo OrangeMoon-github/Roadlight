@@ -23,6 +23,10 @@ func _ready():
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "modules" in OS.get_cmdline_user_args():
+		await modules(p)
+		get_tree().quit()
+		return
 	if "field" in OS.get_cmdline_user_args():
 		await field(p)
 		get_tree().quit()
@@ -144,6 +148,8 @@ func cabin(p):
 	w.act(p,"next",0)
 	aim_at(p,w.car.to_global(Vector3(-.47,.72,2.17)))
 	await snap("Install")
+	w.module_view.clear()
+	w.flux.hide()
 	w.act(p,"throw",0)
 	p.life.food=55.
 	p.life.hp=49.
@@ -450,3 +456,58 @@ func point_field(p,point):
 	p.yaw=w.look.x
 	p.pitch=w.look.y
 	p.update_pose()
+
+func modules(p):
+	GameState.parked=true
+	w.set_physics_process(false)
+	w.set_process(false)
+	w.gun.hide()
+	w.ui.game.hide()
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.camera.position=Vector3(8.33,2.28,-8.51)
+	w.camera.fov=31.
+	w.camera.look_at(Vector3(0,1.41,.51))
+	await snap("Standard")
+	var rig=w.rig
+	rig.remove({"id":7,"leaf":0})
+	rig.remove({"id":14,"leaf":-1})
+	await snap("Blank")
+	p.inside=false
+	p.position=Vector3(-4.95,0,2.13)
+	p.gear=1
+	point_field(p,Vector3(-1.5,1.77,2.13))
+	w.set_process(true)
+	w.ui.game.show()
+	w.camera.fov=64.
+	await snap("Assembly")
+	w.module_view.clear()
+	w.flux.hide()
+	w.set_process(false)
+	w.ui.game.hide()
+	w.gun.hide()
+	for a in [[5,1,Vector3(1.5,1.75,-.56)],[6,1,Vector3(1.5,2.22,4.12)],[1,-1,Vector3(-1.5,1.77,2.13)],[4,2,Vector3(1.1,1.7,5.7)],[2,0,Vector3(.86,3.08,-.18)],[3,-1,Vector3(-2.8,1.14,2.13)]]:
+		p.gear=a[0]
+		p.spin=a[0] in [2,5]
+		var spec=rig.plan(p,{"at":a[2],"side":a[1],"leaf":-1,"id":1 if a[0]==3 else 0})
+		print(rig.commit(spec,p.gear))
+	w.camera.position=Vector3(-8.83,3.54,-8.31)
+	w.camera.fov=33.
+	w.camera.look_at(Vector3(-.45,1.62,.59))
+	await snap("Alpine")
+	w.camera.position=Vector3(-6.4,2.52,-1.1)
+	w.camera.fov=44.
+	w.camera.look_at(Vector3(-1.96,1.65,2.12))
+	await snap("Annex")
+	w.camera.position=Vector3(.49,1.97,2.21)
+	w.camera.fov=67.
+	w.camera.look_at(Vector3(-2.53,1.66,2.13))
+	await snap("Portal")
+	p.gear=7
+	rig.damage(4,61)
+	point_field(p,Vector3(-2.89,1.14,2.13))
+	w.set_process(true)
+	w.ui.game.show()
+	w.camera.fov=64.
+	await snap("Weld")

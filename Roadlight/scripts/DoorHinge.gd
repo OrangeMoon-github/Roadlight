@@ -7,6 +7,7 @@ var car
 var index:int
 var width:float
 var arc:float
+var base_angle=0.
 var speed=0.
 var holder=0
 var powered=true
@@ -30,7 +31,7 @@ func reset():
 	blocked=false
 
 func pose(fraction):
-	var angle=car.CLOSED_ANGLES[index]-fraction*arc
+	var angle=base_angle+car.CLOSED_ANGLES[index]-fraction*arc
 	var rot=Basis(Vector3.UP,angle)
 	return Transform3D(rot,car.doors[index].position+rot*Vector3(width*.5+GAP,0,-RECESS))
 

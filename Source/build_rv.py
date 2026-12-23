@@ -72,7 +72,11 @@ def cut(o,tool):
 shell=box("Monocoque",(0,-1.25,1.725),(3.10,9.,2.55),.22)
 cut(shell,box('Interior',(0,-1.25,1.77),(2.89,8.78,2.18),.115))
 cut(shell,box('Rear',(0,-5.75,1.73),(1.62,.65,2.12),.076))
-cut(shell,box('Side',(1.55,.51,1.73),(.68,1.02,2.12),.069))
+# Both sides use continuous replaceable wall panels. The runtime subtracts
+# only the currently installed doors, glazing and walk-through extensions.
+for side in [-1,1]:
+    cut(shell,box('LowerSkin',(1.5*side,-.995,1.13),(.50,4.45,.92)))
+    cut(shell,box('UpperSkin',(1.5*side,-2.115,2.19),(.50,6.69,1.20)))
 for y in (-4.56,2.06):
     for s in (-1,1):
         cut(shell,drum('Arch',(1.392*s,y,.52),.748,.68,dark,r=0))
@@ -104,8 +108,7 @@ def window(pos,dims,axis):
 window((0,3.19,2.047),(2.74,0,1.23),1)
 for s in (-1,1):
     window((s*1.494,2.105,2.07),(0,1.60,1.15),0)
-    window((s*1.494,-4.275,2.13),(0,1.94,.88),0)
-window((-1.494,.225,2.13),(0,1.49,.88),0)
+    plug=box("CabPlugR" if s==1 else "CabPlugL",(s*1.494,2.105,2.07),(.114,1.603,1.153),.016,white)
 cut(shell,box("RoofOpening",(0,-1.3,2.95),(1.04,1.16,.7),.026))
 # Rake the whole cab, including the actual seals and side window apertures.
 def rake(y,z):
@@ -116,6 +119,23 @@ for obj in list(root.children):
         x,y,z=obj.location+v.co
         v.co.y=rake(y,z)-obj.location.y
     obj.data.update()
+# Keep the cab (including its raked glass opening) when exchanging a coach.
+# The removable left wall is filled by variable-width panels at runtime.
+def duplicate_mesh(src,name):
+    node=src.copy()
+    node.data=src.data.copy()
+    node.name=name
+    bpy.context.collection.objects.link(node)
+    return node
+tour=duplicate_mesh(shell,"CoachTour")
+shell.name="CabShell"
+cut(shell,box("SplitCab",(0,-3.87,1.7),(5,10,4)))
+cut(tour,box("SplitCoach",(0,6.13,1.7),(5,10,4)))
+
+alpine=duplicate_mesh(tour,"CoachAlpine")
+cut(alpine,box("Clerestory",(0,-3.93,2.96),(2.24,2.66,.65)))
+# Only the touring body is shown while editing. Both are exported for the game.
+alpine.hide_set(True)
 amber=finish('Amber',.66)
 alloy=finish('Nickel',.52)
 lens=finish('Lens',.62)
@@ -147,12 +167,7 @@ for s in [-1,1]:
     box("Gutter",(1.529*s,-1.721,2.81),(.072,7.49,.059),.022,alloy)
     for y in [-5.37,-2.01,.08,1.98]:
         box("Marker",(1.57*s,y,2.75),(.052,.161,.056),.022,amber)
-    for y,length,z in [(-4.275,1.94,2.13),(-.225,1.49,2.13)]:
-        if y> -1 and s==1:continue
-        box("WindowDivider",(1.51*s,y-.18,z),(.059,.037,.809),.012,trim)
-        box("WindowShade",(1.556*s,y,z+.479),(.10,length+.089,.063),.027,white)
-        box("WindowLatch",(1.56*s,y-.18,z-.30),(.038,.117,.039),.014,alloy)
-    for y in [1.15,-5.41]:
+    for y in [-5.49]:
         box("BodySeam",(s*1.546,y,1.721),(.012,.022,2.15),.004,alloy)
     box("DoorHandleInset",(s*1.558,1.39,1.392),(.034,.289,.091),.016,dark)
     box("DoorHandle",(s*1.586,1.38,1.398),(.048,.236,.048),.019,alloy)
@@ -167,10 +182,10 @@ for s in [-1,1]:
         hoop('Lip',s*1.55,y,.52,.723,.742,.046*s,trim,-.066,pi+.066,56)
         box('SplashGuard',(s*1.414,y-.711,.348),(.298,.043,.434),.019,dark)
     for y,d in [(-2.88,1.65),(-1.46,.92),(.54,.58)]:
-        if s>0 and y>0:continue
+        if (s>0 and y>0) or (s<0 and y<0):continue
         box("Sill",(s*1.54,y,.572),(.076,d,.139),.029,trim)
     for y,d in [(-3.11,1.07),(-1.77,.83),(-.52,.62)]:
-        if s>0 and y> -3:continue
+        if (s>0 and y> -3) or (s<0 and y<0):continue
         box("UtilitySeal",(s*1.549,y,.914),(.039,d,.50),.018,trim)
         box("UtilityDoor",(s*1.565,y,.914),(.038,d-.036,.469),.018,white)
         if d==1.07:
@@ -222,7 +237,7 @@ for s in (-1,1):
         for j in range(6):
             t=pi*j/3
             drum("Lug",(.206*s,.155*math.cos(t),.155*math.sin(t)),.022,.026,alloy,w,.005)
-    for a,b in ([(-5.51,-.01),(1.03,3.01)] if s==1 else [(-5.51,3.01)]):
+    for a,b in [(-5.51,-3.22),(1.23,3.01)]:
         box('BeltSide',(s*1.544,(a+b)/2,1.359),(.024,b-a,.189),.011,belt)
         box('Pinstripe',(s*1.544,(a+b)/2,1.247),(.019,b-a,.016),.007,trim)
     box('RearStop',(s*1.21,-5.738,1.196),(.15,.084,.441),.039,trim)
@@ -300,4 +315,5 @@ bpy.context.view_layer.objects.active=root
 root.select_set(True)
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("Source/Camper.blend"))
+alpine.hide_set(False)
 bpy.ops.export_scene.gltf(filepath=os.path.abspath("Roadlight/assets/Camper.glb"),export_format='GLB',export_yup=True,export_apply=True,export_texcoords=False,export_animations=False)

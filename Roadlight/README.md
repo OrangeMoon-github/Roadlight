@@ -1,4 +1,4 @@
-# 余晖公路 · M4.3 重力枪与物理交互
+# 余晖公路 · M5.0 房车改装
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -7,6 +7,14 @@
 三座回收站共用一条连续的试车路，车辆中心的 Z 范围为 −565 至 16 米。转向维持公路行驶方向，支持倒车，横向限制在护栏内。四个车轮分别计算轮胎接触力、弹簧力与阻尼，车身根据悬挂反力升降、俯仰和侧倾，离地时受重力作用。碰撞伤害覆盖护栏、路端与硬着陆。当前不模拟翻车和车身变形，部分路边装饰没有碰撞。
 
 车内角色在局部坐标中移动，走到打开的门口时切换到车外物理。关闭的门阻挡通行。司机离座后自动刹车，角色跳跃受车内高度限制。重力枪操控的货物使用刚体接触检测，固定货物按占用格记录。耐久归零时发出 EventBus.cargo_destroyed，播放碎裂效果。货物爆炸和连锁伤害留待后续开发。
+
+## 组件与存档
+
+- ModuleRig.gd 在房主端按视线计算安装方案，检查门扇运动范围、父组件承重面、场景碰撞、玩家与货物。每件组件有固定编号，换下后耐久保留。主舱切换保留驾驶室、底盘、兼容组件和货物。
+- CoachSkin.gd 从完整侧壁扣除已安装门窗和侧舱通道的矩形范围。剩下的墙片同步生成可见表面和实体碰撞。驾驶室侧窗与尾门使用贴合车体的补板。
+- ModuleArt.gd 构造扩展几何和碰撞，ModuleView.gd 负责本地预览、装配面板、焊枪和暂存提示。预览模型没有实体碰撞。
+- Cabin.gd 处理小锤和家具。改装冲突只改变家具的安装和开关状态，柜内背包随家具编号保留。VehicleGrid.gd 支持主货区、侧舱与平台的独立货位。
+- 存档增加可选 rig 字段，记录舱型、门窗位置、组件树、耐久、暂存编号、侧舱温度和附加货位。旧档使用原厂门窗与标准旅行舱。联机两端须使用相同版本。
 
 ## 代码入口
 
@@ -98,6 +106,7 @@ godot --headless --fixed-fps 60 res://tests/DetailTest.tscn
 godot --headless --fixed-fps 60 res://tests/MotorTest.tscn
 godot --headless --fixed-fps 60 res://tests/AxleTest.tscn
 godot --headless --fixed-fps 60 res://tests/FieldTest.tscn
+godot --headless --fixed-fps 60 res://tests/ModuleTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```

@@ -5,6 +5,8 @@ const Cargo = preload("res://scripts/CargoSystem.gd")
 const G = preload("res://scripts/Geo.gd")
 const Hud = preload("res://scripts/Hud.gd")
 var car
+var rig
+var module_view
 var grid
 var cargo
 var desert
@@ -14,6 +16,7 @@ var gun
 var flux=preload("res://scripts/Flux.gd").new()
 var players={}
 var frame=PackedByteArray()
+var last_build=PackedByteArray()
 var autosave=0.
 var horn_seen=-1
 var last_station=0
@@ -45,6 +48,8 @@ func _ready():
 	add_child(car)
 	grid=preload("res://scripts/VehicleGrid.gd").new()
 	car.add_child(grid)
+	rig=preload("res://scripts/ModuleRig.gd").new()
+	car.add_child(rig)
 	cargo=Cargo.new()
 	add_child(cargo)
 	camera=Camera3D.new()
@@ -57,6 +62,7 @@ func _ready():
 	add_child(audio)
 	car.honked.connect(audio.horn)
 	car.impact.connect(func(strength):
+		rig.impact(strength)
 		grid.shock(strength)
 		if !grid.loads.is_empty():toast("车身受到冲击 · 检查货物耐久"))
 	cargo.destroyed.connect(func(id,k,where):
@@ -66,6 +72,8 @@ func _ready():
 	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
+	module_view=preload("res://scripts/ModuleView.gd").new()
+	add_child(module_view)
 	tablet=preload("res://scripts/Tablet.gd").new()
 	ui.game.add_child(tablet)
 	tablet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -97,6 +105,7 @@ func show_title():
 	camera.look_at(Vector3(2.26,1.93,2.16))
 	gun.hide()
 	flux.hide()
+	if module_view:module_view.clear()
 	hammer.hide()
 	tablet.toggle(false)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -141,7 +150,7 @@ func start(load_save=false):
 	var host=create_player(1)
 	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
-	toast("E 互动    /    H 小锤    /    Tab 随身背包")
+	toast("G 车辆装配    /    V 维修焊枪    /    H 小锤    /    Tab 背包")
 
 func play():
 	transition=true
@@ -215,15 +224,25 @@ func client_ready():
 		return
 	create_player(id)
 	make_frame()
-	welcome.rpc_id(id,frame)
+	welcome.rpc_id(id,frame,last_build)
 	toast("搭档已上车")
 
 @rpc("authority","call_remote","reliable")
-func welcome(data:PackedByteArray):
+func welcome(data:PackedByteArray,build:PackedByteArray):
 	if pending:
 		play()
 		apply_frame(data)
+		apply_build(build)
 		toast("已连接房主  ·  可在车内走动")
+
+# Send structural edits only on change over the reliable channel. Keep the
+# continuously changing thermometer in the small, disposable motion packet.
+@rpc("authority","call_remote","reliable")
+func apply_build(bytes:PackedByteArray):
+	if !active:return
+	var data=bytes_to_var(bytes.decompress_dynamic(16384,FileAccess.COMPRESSION_DEFLATE))
+	data[4]=rig.thermal.degrees
+	rig.sync(data)
 
 func make_frame():
 	order+=1
@@ -234,7 +253,13 @@ func make_frame():
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
 		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,car.cabin.extension,
 		car.refinery.opened,car.cabin.contents(),supplies.dropped,props.pack(),
-		[car.hinges[0].blocked,car.hinges[1].blocked]]
+		[car.hinges[0].blocked,car.hinges[1].blocked],rig.thermal.degrees]
+	var assembly=rig.pack()
+	assembly[4]=0.
+	var build=var_to_bytes(assembly).compress(FileAccess.COMPRESSION_DEFLATE)
+	if build!=last_build:
+		last_build=build
+		if players.size()>1:apply_build.rpc(build)
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -265,6 +290,7 @@ func apply_frame(bytes):
 	car.cabin.restore_contents(data[19])
 	supplies.sync_drops(data[20])
 	props.sync(data[21])
+	rig.thermal.degrees=data[23]
 	for i in 2:
 		car.hinges[i].holder=0
 		car.hinges[i].blocked=data[22][i]
@@ -416,7 +442,9 @@ func act(p,action,cell):
 			p.offset=p.bed_return
 			p.update_pose()
 		return
+	if rig.action(p,action):return
 	if Gun.controls(p,action):return
+	var rack=rig.active_grid(p)
 	if p.held>=0 and action in ["drop","throw","grab"]:
 		Gun.release(p,cargo.goods,action=="throw")
 		return
@@ -443,7 +471,7 @@ func act(p,action,cell):
 			p.hammer=!p.hammer
 			p.plan=-1
 		return
-	if action=="grab" and !p.hammer and p.held<0 and car.target(p)=="" and grid.pointed_load(p)<0:
+	if action=="grab" and !p.hammer and p.held<0 and car.target(p)=="" and rack.pointed_load(p)<0:
 		if Gun.grab(p):return
 	if p.inside and !p.driving() and p.held<0:
 		if p.hammer and action in ["use","grab","throw","next","prev","rotate"]:
@@ -453,7 +481,7 @@ func act(p,action,cell):
 			car.cabin.action(p,action)
 			return
 	if p.hammer and action!="jump":return
-	if p.roof and action!="jump":return
+	if p.roof and action not in ["jump","use","grab"]:return
 	if cell<0 or cell>=grid.COUNT:return
 	if action=="jump":
 		p.jump()
@@ -468,13 +496,14 @@ func act(p,action,cell):
 			var b=cargo.goods[p.held]
 			if b.get_meta("holder")!=p.peer or b.position.distance_to(p.eye())>3.5:return
 			var k=b.get_meta("kind")
-			var i=grid.aim(p,k,p.turn)
+			var i=rack.aim(p,k,p.turn)
 			if i<0:
 				note(p,"靠近打开的车门，对准货舱点阵")
-			elif grid.put(i,k,p.turn,b.hp):
+			elif rack.put(i,k,p.turn,b.hp):
+				rig.reweigh()
 				cargo.remove(p.held)
 				p.held=-1
-				note(p,"已固定到 "+grid.code(i))
+				note(p,"已固定到 "+rack.code(i))
 				SaveSystem.save_station(grid,cargo)
 			else:note(p,"位置冲突 · 移动准星或旋转货物")
 			return
@@ -490,12 +519,13 @@ func act(p,action,cell):
 			if p.seat():adjust_view(p)
 			return
 		if action=="grab" and !p.driving():
-			var a=grid.pointed_load(p)
+			var a=rack.pointed_load(p)
 			if a>=0:
-				var d=grid.loads[a]
+				var d=rack.loads[a]
 				var id=cargo.free_id()
-				var pos=grid.installed[a].global_position
-				grid.erase(a)
+				var pos=rack.installed[a].global_position
+				rack.erase(a)
+				rig.reweigh()
 				var b=cargo.create(id,d.kind,pos)
 				b.hp=d.hp
 				b.gravity_scale=0
@@ -514,7 +544,7 @@ func act(p,action,cell):
 	if !p.inside or !GameState.parked:return
 	if GameState.yard_distance(car.position.z)>14.:return
 	match action:
-		"sell":note(p,"出售货舱物资  + $%d"%grid.sell())
+		"sell":note(p,"出售货舱物资  + $%d"%rig.sell())
 		"upgrade":
 			if GameState.motor>=4:note(p,"引擎已满级")
 			elif GameState.credits>=GameState.upgrade_price():
@@ -551,16 +581,16 @@ func _unhandled_input(e):
 	if e is InputEventKey and e.pressed and !e.echo:
 		if e.keycode in [KEY_TAB,KEY_B]:
 			if !me.sleeping and !me.driving() and me.climb==0.:
-				if me.held>=0:issue("drop",0)
+				if me.held>=0 or me.gear>=0:issue("drop",0)
 				tablet.toggle(true)
 			return
-		action={KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer else "upgrade",KEY_M:"route"}.get(e.keycode,"")
+		action={KEY_G:"rig",KEY_V:"weld",KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer or me.gear>=0 else "upgrade",KEY_M:"route"}.get(e.keycode,"")
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: action="grab"
 			MOUSE_BUTTON_RIGHT: action="throw"
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
-				if me.hammer:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
+				if me.hammer or me.gear>=0:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
 				elif me.held>=Gun.DOOR or (me.held>=0 and e.shift_pressed):
 					action="closer" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "farther"
 				elif me.held>=0:action="rotate"
@@ -580,6 +610,7 @@ func _physics_process(dt):
 	if !auto_test:
 		input_state(me,axes,look,sprint)
 	if !multiplayer.is_server():
+		rig.art.animate(dt,rig.parts,rig.thermal.degrees,rig.hp)
 		if !auto_test:
 			send_input.rpc_id(1,axes,look,sprint)
 		return
@@ -607,13 +638,15 @@ func _physics_process(dt):
 		if was_inside!=p.inside:adjust_view(p)
 		if p.held>=0:Gun.pull(p,cargo.goods,dt)
 	car.cabin.tick(dt,grid)
+	rig.tick(dt)
 	for p in players.values():
-		var temp=car.cabin.zone.degrees if p.inside and !p.roof else car.cabin.outdoor()
+		var temp=rig.degrees(p)
 		p.life.tick(dt,temp,!p.inside and p.running and p.axes.length()>.1 and p.held<0,p.sleeping)
 		if p.life.hp<=0:
 			Gun.release(p,cargo.goods,false)
 			if p.driving():car.driver=0
 			p.sleeping=false
+			p.gear=-1
 			p.roof=false
 			p.climb=0.
 			p.inside=true
@@ -650,12 +683,14 @@ func _process(dt):
 	gun.visible=!tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
 	hammer.visible=p.hammer and !tablet.opened
 	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
+	var rack=rig.active_grid(p)
 	grid.preview(p,cargo.goods)
-	var stow=Vector3(.453,-.386,-.508) if grid.area.visible else Vector3(.294,-.244,-.508)
+	for extra in rig.grids.values():extra.preview(p,cargo.goods)
+	var stow=Vector3(.453,-.386,-.508) if rack.area.visible else Vector3(.294,-.244,-.508)
 	gun.position=gun.position.lerp(stow,1.-exp(-dt*18.))
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
-	ui.update_game(p,car,grid,players.size(),cargo,camera,dt)
+	ui.update_game(p,car,rack,players.size(),cargo,camera,dt)
 	car.cabin.describe(p,ui)
 	var ground=supplies.ground_target(p)
 	var supply=supplies.target(p)
@@ -669,7 +704,9 @@ func _process(dt):
 	elif !p.inside and p.hammer:
 		ui.bottom.text="H 收锤   ·   进入车内安装家具"
 	car.refinery.describe(p,ui,cargo.goods)
-	flux.update(self,p,dt)
+	if p.gear<0:flux.update(self,p,dt)
+	else:flux.hide()
+	if module_view:module_view.update(self,p,dt)
 	tablet.update(p,dt)
 
 func _notification(what):

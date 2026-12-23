@@ -38,6 +38,12 @@ func _ready():
 	check(w.car.contacts==4 and absf(w.car.position.y)<.03,"four springs settled")
 	check(!p.driving() and w.car.target(p)=="seat","start facing seat")
 	check(!w.ui.inspector.control_tip.is_empty(),"floating seat label")
+	await tap(KEY_G)
+	check(p.gear==1,"G equips assembly gun")
+	await tap(KEY_V)
+	check(p.gear==7,"V selects welding torch")
+	await tap(KEY_V)
+	check(p.gear==-1,"put away welding torch")
 	await tap(KEY_E)
 	check(p.driving(),"seat")
 	for c in w.car.controls:

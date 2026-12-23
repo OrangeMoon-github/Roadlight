@@ -127,7 +127,7 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 4.3   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 5.0   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -236,7 +236,7 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 	elif p.inside:
 		bottom.text="T 出售  $%d    车外油箱盖压油    R 升级"%grid.total() if shop else "E 互动    H 小锤    Tab 背包    空格 跳跃"
 	else:
-		bottom.text="左键 牵引    Shift 奔跑    空格 跳跃    E 操作拉杆"
+		bottom.text="左键 牵引    E 互动    G 车辆装配    V 焊枪    空格 跳跃"
 		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
 	if inspector.card.has("tire"):
 		detail.text=""

@@ -1,7 +1,7 @@
 extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const F=preload("res://scripts/Fixtures.gd")
-const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳","破旧吊柜","破旧吊柜","破旧边柜"]
+const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","壁挂温度计","折叠矮凳","破旧吊柜","破旧吊柜","破旧边柜"]
 const QUALITY=["三级","二级","一级","特级"]
 const MOUNT=["地面","墙壁","天花板"]
 const MODE=[0,0,2,1,1,0,1,1,0]
@@ -12,7 +12,7 @@ const CURTAIN=9
 const SKY=CURTAIN+5
 const STEPS=SKY+1
 const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42),Vector3(.456,.356,2.28),Vector3(.456,.356,1.34),Vector3(.59,.5,.421)]
-const WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
+var WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
 const HATCH=Vector3(0,2.91,1.30)
 var pieces=[]
 var models=[]
@@ -134,8 +134,10 @@ func select(n):
 			edge.position=n.position+dir*(b.size-dim)*.5
 
 func _process(dt):
+	for child in get_children():
+		if child.has_meta("backsplash"):child.visible=pieces[0].placed and pieces[0].pos.x>1. and absf(pieces[0].pos.z-1.383)<.01
 	if pieces[3].on:models[3].get_node("Rotor").rotation.x+=dt*14.
-	models[4].get_node("Degrees").text="%.1f°C"%zone.degrees
+	models[4].get_node("Degrees").text="%.1f°C"%meter_temperature()
 	for i in curtains.size():
 		var n=curtains[i]
 		n.scale.z=move_toward(n.scale.z,1. if shades&(1<<i) else .105,dt*1.9)
@@ -194,6 +196,7 @@ func hit(p):
 		elif i<SKY:
 			if p.roof:continue
 			var j=i-CURTAIN
+			if !curtains[j].get_parent().visible:continue
 			var span=Vector3(.12,1.28 if j<2 else 1.03,rails[j]*2)
 			box=AABB(WINDOWS[j]-span*.5,span)
 		elif i==SKY:
@@ -217,25 +220,55 @@ func blocked(q):
 		if b.intersects(person):return true
 	return false
 
+func meter_temperature():
+	return car.rig.thermal.degrees if pieces[4].pos.x< -1.55 and car.rig and car.rig.bay() else zone.degrees
+
+func reading():
+	return ("侧挂货舱" if pieces[4].pos.x< -1.55 else "主货区")+"    %.1f °C"%meter_temperature()
+
 func candidate(p,k):
 	var a=to_local(p.eye())
 	var ray=global_basis.inverse()*p.aim()
 	var axis=0 if MODE[k]==1 else 1
 	var plane=1.445*signf(ray.x) if axis==0 else .72 if MODE[k]==0 else 2.86
 	var t=(plane-a[axis])/ray[axis] if absf(ray[axis])>=.015 else INF
-	if axis==0 and ray.z>.015:
+	var pod=car.rig.bay()
+	if axis==0 and pod and (a.x< -1.5 or (ray.x<0 and absf(a.z+t*ray.z-pod.pos.z)<.46)):
+		t=(-2.68-a.x)/ray.x if ray.x<-.015 else INF
+		if absf(ray.z)>.015:
+			var end_wall=(pod.pos.z+signf(ray.z)*.888-a.z)/ray.z
+			if end_wall<t:
+				axis=2
+				t=end_wall
+	elif axis==1 and MODE[k]==2 and ray.y>.015:
+		if pod and (a+ray*t).x< -1.5:t=(2.81-a.y)/ray.y
+		elif car.rig.coach and (a+ray*t).z>2.60:t=(3.40-a.y)/ray.y
+	elif axis==0 and ray.z>.015:
 		var rear=(5.64-a.z)/ray.z
 		if rear<t:
 			t=rear
 			axis=2
 	if t<0 or t>3.8:return {}
 	var pos=a+ray*t
-	var rot=p.place_rot if axis==1 else 1 if axis==2 else 2 if ray.x>0 else 0
+	var rot=p.place_rot if axis==1 else (1 if ray.z>0 else 3) if axis==2 else 2 if ray.x>0 else 0
 	pos[axis]-=signf(ray[axis])*(SIZE[k].y if axis==1 else SIZE[k].x)*.5
 	var box=bounds(k,pos,rot)
 	return {"pos":pos,"rot":rot,"size":box.size,"ok":valid(box,k)}
 
 func valid(box,k=-1):
+	if car.rig and car.rig.reserved(box):return false
+	var pod=car.rig.bay() if car.rig else {}
+	if pod and box.get_center().x< -1.50:
+		var z=pod.pos.z
+		if !AABB(Vector3(-2.682,.719,z-.89),Vector3(1.126,2.093,1.78)).encloses(box):return false
+		if car.rig.skin.bay_glass and car.rig.skin.bay_pane(z).grow(.077).intersects(box):return false
+		if box.intersects(AABB(Vector3(-2.32,1.80,z-.91),Vector3(.51,.32,.122))):return false
+		if box.intersects(AABB(Vector3(-1.92,.71,z-.33),Vector3(.47,1.83,.66))):return false
+		if car.rig.body_in(box,16):return false
+		return clear_of_contents(box)
+	if car.rig and car.rig.coach and k>=0 and MODE[k]==2:
+		var high=AABB(Vector3(-1.09,2.86,2.63),Vector3(2.18,.55,2.58))
+		if high.encloses(box):return clear_of_contents(box)
 	if !AABB(Vector3(-1.446,.719,-2.50),Vector3(2.892,2.142,8.141)).encloses(box):return false
 	# Reserve driver equipment, boarding, door levers and ladder clearance.
 	# Only the removable side cabinet fits under the driver's armrest.
@@ -246,13 +279,12 @@ func valid(box,k=-1):
 		AABB(Vector3(-.10,.71,-2.52),Vector3(.84,.83,.654)),
 		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
 		AABB(Vector3(1.04,.71,-2.81),Vector3(.41,.61,1.50)),
-		AABB(Vector3(1.20,.70,-1.11),Vector3(.25,2.16,1.14)),
 		AABB(Vector3(-.03,.70,-1.41),Vector3(.50,1.81,1.49)),
 		AABB(Vector3(-.30,.70,5.21),Vector3(.60,1.81,.45)),
-		AABB(Vector3(-.83,.70,5.50),Vector3(1.66,2.16,.15)),
 		AABB(Vector3(-.28,.70,.25),Vector3(.56,2.16,.5))]:
 		if box.intersects(obstacle):return false
 	for c in car.controls:
+		if c.has("fitting") and !car.fittings[c.fitting].visible:continue
 		if c.key in ["side","rear"] and box.grow(.13).has_point(c.p):return false
 	if box.intersects(AABB(Vector3(-.55,.70,.69),Vector3(1.10,2.25,1.22))):return false
 	var grid=world.grid
@@ -260,8 +292,12 @@ func valid(box,k=-1):
 	for side in [-1,1]:
 		if box.intersects(AABB(Vector3(1.15 if side>0 else -1.45,.70,3.80),Vector3(.30,.62,1.52))):return false
 	for i in WINDOWS.size():
+		if !curtains[i].get_parent().visible:continue
 		var s=Vector3(.18,1.31 if i<2 else 1.04,rails[i]*2)
 		if box.intersects(AABB(WINDOWS[i]-s*.5,s)):return false
+	return clear_of_contents(box)
+
+func clear_of_contents(box):
 	for i in pieces.size():
 		var d=pieces[i]
 		if d.placed and box.intersects(bounds(i,d.pos,d.rot).grow(.008)):return false
@@ -341,7 +377,7 @@ func action(p,act):
 	elif k in [2,3]:
 		pieces[k].on=!pieces[k].on
 		refresh(k)
-	elif k==4:world.note(p,"主货区   %.1f °C"%zone.degrees)
+	elif k==4:world.note(p,reading())
 	elif k==0:
 		if GameState.credits<5:world.note(p,"需要 $5 补充旅行便当")
 		elif p.life.add(2):
@@ -355,7 +391,7 @@ func tick(dt,grid):
 		if GameState.fuel<=0:pieces[3].on=false
 	var temps=[]
 	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
-	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on,pieces[3].grade)
+	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on and pieces[3].pos.x> -1.55,pieces[3].grade)
 
 func outdoor():
 	return 22.-36.*smoothstep(290.,540.,-car.position.z)
@@ -427,7 +463,7 @@ func inspect_piece(k):
 	var status="开启" if d.on else "关闭"
 	var info=["补给便当   $5","睡觉可缓慢恢复生命","照明   "+status,
 		"风扇%s    /    最多降温 %d°C"%[status,zone.fan_limit(d.grade)],
-		"主货区    %.1f °C"%zone.degrees,"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size()
+		reading(),"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size()
 	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":MOUNT[MODE[k]],"info":info}
 
 func describe(p,ui):

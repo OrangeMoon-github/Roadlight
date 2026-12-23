@@ -213,6 +213,9 @@ func pair(host):
 		w.car.cabin.pieces[3].grade=1
 		w.supplies.sync(2)
 		w.car.cabin.lockers[6].items=[[2,1,1]]
+		w.rig.hp[8]=74
+		w.rig.skin.lights[2][0]=0
+		w.rig.rebuild({})
 		w.car.wheels.LB.tire.hp=68
 		w.props.bodies[260].position.x=9.8
 		w.car.refinery.opened=true
@@ -231,6 +234,7 @@ func pair(host):
 		check(!w.car.opened[0],"passenger operated door")
 		check(w.car.cabin.lockers[6].items.has([4,5,1]),"host received passenger deposit")
 		check(w.supplies.dropped.size()==1 and w.supplies.dropped[0][0]==3,"passenger discarded first aid kit")
+		w.rig.damage(8,11)
 		w.grid.shock(5.)
 		p.axes=Vector2.UP
 		# The two processes can advance at different rates on a busy renderer.
@@ -246,6 +250,7 @@ func pair(host):
 		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
 		check(w.car.refinery.opened and w.car.cabin.lockers[6].items==[[2,1,1]],"remote cap and locker")
 		check(w.car.wheels.LB.tire.hp==68 and w.car.contacts==4,"tire and contact replication")
+		check(w.rig.hp[8]==74 and !w.rig.skin.lights[2][0] and !w.car.cabin.curtains[2].get_parent().visible,"window removal and module health replicated")
 		check(absf(w.props.bodies[260].position.x-9.8)<.04,"relocated barrel replicated")
 		var aim=point(w.car.to_global(w.car.cabin.pieces[6].pos))
 		w.request.rpc_id(1,"use",0,aim)
@@ -268,6 +273,7 @@ func pair(host):
 		check(w.supplies.dropped.size()==1 and w.supplies.loose[0].get_parent()==w.car,"dropped kit replicated aboard")
 		check(w.car.opening[0]<.05,"door replicated")
 		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
+		check(w.rig.hp[8]==63,"live module changes replicated")
 		# Pull the moving leaf from inside. The host computes its angle.
 		angles=point(w.car.leaf_hits[0].to_global(Vector3(.13,-.09,0)))
 		w.request.rpc_id(1,"grab",0,angles)

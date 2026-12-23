@@ -7,6 +7,9 @@ var climb=0.
 var progress=0.
 var sleeping=false
 var bed_return=Vector3.ZERO
+var gear=-1
+var spin=false
+var welding=0.
 var hammer=false
 var strike=0.
 var plan=-1
@@ -121,6 +124,7 @@ func exit_walk(q):
 	update_pose()
 
 func step(dt):
+	welding=maxf(0.,welding-dt)
 	strike=maxf(0.,strike-dt)
 	if plan>=0 and car.cabin.pieces[plan].placed:plan=-1
 	if climb!=0.:
@@ -146,8 +150,7 @@ func step(dt):
 		if roof:
 			q.y=3.04+lift
 			if absf(q.x)<.68 and (absf(q.z-3.65)<.48 or absf(q.z+1.35)<.48):q.y+=.185
-			q.z=clampf(q.z,-2.85,5.35)
-			q.x=clampf(q.x,-1.22,1.22)
+			q=car.rig.roof_step(q,offset,lift)
 			if car.cabin.open and absf(q.x)<.62 and q.z>.64 and q.z<2.06:
 				q.x=offset.x
 				q.z=offset.z
@@ -155,10 +158,10 @@ func step(dt):
 			update_pose()
 			return
 		q.y=.72+lift
-		var side=car.opening[0]>.85 and absf(q.z+.51)<.365
+		var side=car.rig.skin.side_pass(q)
 		var rear=car.opening[1]>.8 and absf(q.x)<.48
-		if side and q.x>1.61:
-			q.x=1.99
+		if side and q.x*car.rig.skin.side>1.61:
+			q.x=1.99*car.rig.skin.side
 			exit_walk(q)
 			return
 		if rear and q.z>5.73:
@@ -166,7 +169,7 @@ func step(dt):
 			exit_walk(q)
 			return
 		q.z=clampf(q.z,-2.26,5.8 if rear else 5.41)
-		q.x=clampf(q.x,-1.18,1.7 if side else 1.18)
+		q=car.rig.cabin_step(q,offset,side)
 		if absf(q.z-4.56)<.82:q.x=clampf(q.x,-1.02,1.02) # wheel housings only
 		q.z=maxf(q.z,-1.648)
 		if q.z< -1.08:q.x=clampf(q.x,.09,.81)
@@ -179,17 +182,17 @@ func step(dt):
 				q.z=offset.z
 		# Step onto real loads wherever the player packed them. Lower the head
 		# slightly for tall cases so walking under the roof remains possible.
-		var rise=car.get_parent().grid.height_at(q)
+		var rise=car.rig.height_at(q)
 		q.y=.72+maxf(lift,rise)
 		offset=q
 	else:
 		var local=car.to_local(position)
 		var move=car.global_basis.inverse()*direction
-		var side=car.opening[0]>.85 and absf(local.z+.51)<.365 and local.x>1.45 and local.x<2.12 and move.x<-.2
+		var side=car.rig.skin.side_pass(local) and local.x*car.rig.skin.side>1.45 and absf(local.x)<2.12 and move.x*car.rig.skin.side<-.2
 		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>5.6 and local.z<6.38 and move.z<-.2
 		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
 			inside=true
-			offset=Vector3(1.23,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
+			offset=Vector3(1.23*car.rig.skin.side,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
 			yaw-=car.rotation.y
 			velocity=Vector3.ZERO
 			lift=0.
@@ -216,7 +219,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding]
 
 func sync(row,local):
 	inside=row[1]
@@ -239,4 +242,7 @@ func sync(row,local):
 	reach=row[17]
 	manual_reach=row[18]
 	lock_rotation=row[19]
+	gear=row[20]
+	spin=row[21]
+	welding=row[22]
 	update_pose()

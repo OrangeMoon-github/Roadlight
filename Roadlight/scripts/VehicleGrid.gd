@@ -2,13 +2,13 @@ extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const Cargo=preload("res://scripts/CargoSystem.gd")
 const TILE=Cargo.TILE
-const COLS=8
-const ROWS=8
-const COUNT=COLS*ROWS
-const FLOOR=.711
-const FRONT=2.69
-const WIDTH=COLS*TILE
-const DEPTH=ROWS*TILE
+var COLS=8
+var ROWS=8
+var COUNT=COLS*ROWS
+var FLOOR=.711
+var FRONT=2.69
+var WIDTH=COLS*TILE
+var DEPTH=ROWS*TILE
 var cells=PackedInt32Array()
 var loads={}
 var installed={}
@@ -19,6 +19,19 @@ var valid_mat
 var invalid_mat
 signal damaged(id,kind,at,previous,current)
 signal broken(kind:int,where:Vector3)
+
+var module_id=0
+var excluded=[]
+func configure(id,at,cols,rows):
+	module_id=id
+	COLS=cols
+	ROWS=rows
+	COUNT=cols*rows
+	WIDTH=cols*TILE
+	DEPTH=rows*TILE
+	FRONT=-DEPTH*.5
+	FLOOR=0.
+	position=at
 
 func _ready():
 	cells.resize(COUNT)
@@ -78,16 +91,25 @@ func center(i,k,angle):
 func fits(i,k,angle):
 	var list=space(i,k,angle)
 	if list.is_empty():return false
+	if module_id==1:
+		var size=Cargo.dimensions(k)
+		if angle%2:size=Vector3(size.z,size.y,size.x)
+		var box=AABB(position+center(i,k,angle)-size*.5,size)
+		if get_parent().rig.affected(box.grow(.009)):return false
 	for cell in list:
-		if cells[cell]!=-1:return false
+		if cells[cell]!=-1 or cell in excluded:return false
 	return true
 
 func can_reach(p):
+	if module_id:
+		if p.driving() or global_position.distance_to(p.eye())>5.6:return false
+		if module_id==1:return p.inside and !p.roof
+		return !p.inside or p.roof
 	if p.inside:return !p.roof
 	var a=to_local(p.eye())
 	var car=get_parent()
 	var rear=car.opening[1]>.8 and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
-	var side=car.opening[0]>.85 and a.x>1.4 and a.x<3.8 and absf(a.z+.51)<1.08
+	var side=car.opening[0]>.85 and a.x*car.rig.skin.side>1.4 and absf(a.x)<3.8 and absf(a.z-car.rig.skin.center)<1.08
 	return rear or side
 
 # A raised lid can obscure the floor several tiles behind the actual load.
@@ -122,6 +144,9 @@ func aim(p,k,angle):
 	var hit=a+ray*t
 	if hit.z<FRONT or hit.z>FRONT+DEPTH or absf(hit.x)>WIDTH*.5:return -1
 	if !can_reach(p):return -1
+	if module_id:
+		var raycast=PhysicsRayQueryParameters3D.create(p.eye(),to_global(hit)+Vector3.UP*.035,1|2|8)
+		if get_world_3d().direct_space_state.intersect_ray(raycast):return -1
 	var s=size_of(k,angle)
 	var rel=(hit-at(0))/TILE
 	var row=clampi(roundi(rel.z-(s.y-1)*.5),0,ROWS-s.y)
@@ -185,7 +210,7 @@ func shock(strength):
 		var d=loads[i]
 		var before=d.hp
 		d.hp=maxi(0,d.hp-ceili((strength-2.)*3.5))
-		damaged.emit(-1-i,d.kind,installed[i].global_position,before,d.hp)
+		damaged.emit(-1-i-module_id*64,d.kind,installed[i].global_position,before,d.hp)
 		if !d.hp:
 			broken.emit(d.kind,installed[i].global_position)
 			erase(i)

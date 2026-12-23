@@ -2,7 +2,7 @@
 
 第一人称房车回收游戏，支持单人和双人 IP 直连。沿着一条贯穿三座回收站的湖岸公路出发。可以一路开过去，也可以随时起身、走到车尾、开门下车，或把方向盘交给搭档。
 
-![湖岸公路上的房车](Screens/Tour.png)
+![湖岸公路上的房车](Screens/Alpine.png)
 
 ## 开始游戏
 
@@ -10,7 +10,27 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4.3 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4.3-gravity.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M5.0 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m5-modules.zip)
+
+## M5.0 房车改装
+
+停车后按 **G**，用滚轮选组件，左键安装，右键回收。试着拆下右侧门和旁边的全景窗。墙面会自动补齐，重新装上时才会生成门框、踏板或窗帘。车厢侧窗和侧门可以换位置，驾驶室侧窗和尾门按车身形状安装。
+
+| 原车侧面 | 拆掉门窗后 |
+| --- | --- |
+| ![标准旅行舱](Screens/Standard.png) | ![自动补齐的车壁](Screens/Blank.png) |
+
+从车外瞄准左侧两扇生活区车窗之间的墙面，装上侧挂货舱。回到车内就能穿过新开的通道。受影响的家具会连同柜内物品一起暂存，按 **H** 用小锤重新摆放。主车厢也能整体换成高顶保温舱，驾驶室和底盘保留。
+
+| 确认前显示占用和暂存数量 | 安装后的舱内通道 |
+| --- | --- |
+| ![重力枪安装](Screens/Assembly.png) | ![侧舱通道](Screens/Portal.png) |
+
+扩展会增加自重、改变重心和车宽。平台可以装货，侧挂平台可收起。薄型冷机消耗燃油，所在舱室单独控温。组件有独立耐久，靠近后用 **V** 切换维修焊枪。
+
+| 侧舱与薄型冷机 | 维修焊枪 |
+| --- | --- |
+| ![外接设备](Screens/Annex.png) | ![修复冷机](Screens/Weld.png) |
 
 ## M4.3 重力枪与物理交互
 
@@ -134,6 +154,7 @@
 
 ## 版本与资源
 
+- [m5-modules](https://github.com/OrangeMoon-github/Roadlight/tree/m5-modules) 加入可换车厢、动态门窗、侧舱、平台、冷机、临时仓库和焊枪。
 - [m4.3-gravity](https://github.com/OrangeMoon-github/Roadlight/tree/m4.3-gravity) 加入抓点牵引、可摆动车门、场景刚体和背包掉落物碰撞，修复关门缝隙。
 - [m4.2-suspension](https://github.com/OrangeMoon-github/Roadlight/tree/m4.2-suspension) 缩短车头，加入四轮独立悬挂、轮胎信息卡和错位减速带。
 - [m4.1-cockpit](https://github.com/OrangeMoon-github/Roadlight/tree/m4.1-cockpit) 更新木饰驾驶台和指针仪表，背包和柜子统一使用拖放和物品菜单。

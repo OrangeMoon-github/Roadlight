@@ -40,33 +40,29 @@ static func console_locker(n):
 
 static func trim(n):
 	for side in [-1,1]:
-		G.part(n,Vector3(side*1.42,1.493,3.98),Vector3(.044,.365,3.22),"c99060","oak",.012)
-		for offset in [[3.09,1.44],[5.45,.28]]:
+		var left=true
+		var c=4.407 if left else 3.98
+		var width=2.35 if left else 3.22
+		G.part(n,Vector3(side*1.42,1.493,c),Vector3(.044,.365,width),"c99060","oak",.012)
+		for offset in [[3.516,.58] if left else [3.09,1.44],[5.45,.28]]:
 			G.part(n,Vector3(side*1.42,1.03,offset[0]),Vector3(.044,.563,offset[1]),"c99060","oak",.012)
-		G.part(n,Vector3(side*1.393,1.603,3.98),Vector3(.072,.049,3.22),"79462f","oak")
-		G.part(n,Vector3(side*1.394,1.44,3.98),Vector3(.012,.009,3.216),"956039","oak")
+		G.part(n,Vector3(side*1.393,1.603,c),Vector3(.072,.049,width),"79462f","oak")
+		G.part(n,Vector3(side*1.394,1.44,c),Vector3(.012,.009,width),"956039","oak")
 		G.part(n,Vector3(side*1.35,2.788,4.04),Vector3(.143,.12,3.03),"bb8050","oak",.032)
 		G.part(n,Vector3(side*.86,2.84,1.13),Vector3(.043,.036,2.73),"c28850","oak")
 	# Narrow timber ceiling seams, a woven threshold mat and a warm backsplash.
 	for z in [2.59,3.61,4.63,5.46]:
-		G.part(n,Vector3(0,2.848,z),Vector3(2.63,.023,.053),"d39e6c","oak",.008)
-	G.part(n,Vector3(.93,.713,-.51),Vector3(.87,.012,.77),"266466","hide",.005)
-	for side in [-1,1]:
-		for i in 3:
-			G.box(n,Vector3(.93,.72,-.51+side*(.27+i*.036)),Vector3(.84,.002,.014),"ffd498")
-	G.part(n,Vector3(1.431,2.03,1.29),Vector3(.026,.84,2.26),"b87649","oak")
+		G.part(n,Vector3(0,2.848,z),Vector3(2.63,.023,.053),"d39e6c","oak",.008).set_meta("ceiling",true)
+	var tiles=G.group(n)
+	tiles.set_meta("backsplash",true)
+	G.part(tiles,Vector3(1.431,2.03,1.29),Vector3(.026,.84,2.26),"b87649","oak")
 	for j in 7:
-		G.box(n,Vector3(1.416,1.68+j*.109,1.29),Vector3(.006,.007,2.25),"8a542f")
+		G.box(tiles,Vector3(1.416,1.68+j*.109,1.29),Vector3(.006,.007,2.25),"8a542f")
 	# Small ceramic tiles along the sink and stove, framed by a timber rail.
 	for j in 2:
 		for i in 15:
-			G.part(n,Vector3(1.412,1.678+j*.119,.292+i*.142),Vector3(.017,.113,.136),"d1dfc1" if (i+j)%4 else "76aaa0","enamel",.007)
-	G.part(n,Vector3(1.403,1.87,1.288),Vector3(.036,.024,2.228),"9a5c35","oak",.008)
-	# Window sill and rail beside the bed.
-	G.part(n,Vector3(-1.39,1.577,.225),Vector3(.106,.039,1.6),"bd8455","oak")
-	G.part(n,Vector3(-1.42,1.319,.78),Vector3(.046,.46,2.65),"417370","hide",.02)
-	for i in 11:
-		G.part(n,Vector3(-1.39,1.32,-.4+i*.235),Vector3(.03,.423,.221),"508681","hide",.014)
+			G.part(tiles,Vector3(1.412,1.678+j*.119,.292+i*.142),Vector3(.017,.113,.136),"d1dfc1" if (i+j)%4 else "76aaa0","enamel",.007)
+	G.part(tiles,Vector3(1.403,1.87,1.288),Vector3(.036,.024,2.228),"9a5c35","oak",.008)
 
 static func kitchenette(n):
 	G.part(n,Vector3(0,-.549,0),Vector3(.55,.082,1.50),"253b41")

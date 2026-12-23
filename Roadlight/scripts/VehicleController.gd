@@ -8,6 +8,8 @@ const SLOTS=["LF","RF","LB","RB"]
 const MID=1.25
 var wheels={}
 var hinges=[]
+var fittings=[]
+var rig
 
 var speed := 0.0
 var driver := 0
@@ -36,17 +38,20 @@ func _ready():
 	for row in [
 		[0,.931,-3.372,2.94,.914,.46],
 		[0,.55,1.25,2.374,.29,8.96],
-		[0,2.93,-1.25,3.08,.17,3.94],[0,2.93,3.81,3.08,.17,3.86],
+		[0,2.93,-1.25,3.08,.17,3.94],
 		[-1.03,2.93,1.3,1.02,.17,1.16],[1.03,2.93,1.3,1.02,.17,1.16],
-		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,2.08,1.25,.12,1.60,8.9],
-		[1.5,2.08,-2.12,.12,1.60,2.16],[1.5,2.08,2.85,.12,1.6,5.7],
+		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,2.08,-2.215,.12,1.60,1.97],
+		[1.5,2.08,-2.215,.12,1.6,1.97],
 		[-1.18,1.78,5.69,.74,2.2,.13],[1.18,1.78,5.69,.74,2.2,.13]]:
 		G.collider(self,Vector3(row[0],row[1],row[2]),Vector3(row[3],row[4],row[5]))
 	# Leave real openings for the four moving tire colliders.
 	for side in [-1,1]:
-		for span in [[-3.2,-2.80],[-1.32,-1.04],[0.,3.82],[5.30,5.68],[-1.04,0.]]:
-			if side>0 and span[0]==-1.04:continue
+		for span in [[-3.2,-2.8],[-1.32,-1.23],[3.22,3.82],[5.30,5.68]]:
 			G.collider(self,Vector3(side*1.477,.87,(span[0]+span[1])*.5),Vector3(.159,.84,span[1]-span[0]))
+		G.collider(self,Vector3(side*1.47,.566,.995),Vector3(.18,.25,4.45))
+		G.collider(self,Vector3(side*1.5,1.435,4.46),Vector3(.12,.31,2.48))
+		G.collider(self,Vector3(side*1.5,2.822,2.115),Vector3(.12,.064,6.69))
+		G.collider(self,Vector3(side*1.5,2.08,5.58),Vector3(.12,1.60,.24))
 		for z in [-2.06,4.56]:
 			G.collider(self,Vector3(side*(1.07 if z<0 else 1.17),.873,z),Vector3(.086,.83,1.48))
 			G.collider(self,Vector3(side*1.365,1.28,z),Vector3(.35,.057,1.48))
@@ -150,6 +155,7 @@ func reset_car():
 	contacts=0
 	for unit in wheels.values():unit.reset()
 	for hinge in hinges:hinge.reset()
+	if rig:rig.reset()
 	refresh_controls()
 
 func control(key,p,radius,node=null):
@@ -199,13 +205,15 @@ func build_driver_console():
 func build_controls():
 	# Levers on each side of the door frames, usable from both sides.
 	for i in 2:
+		fittings.append(G.group(dash))
 		var pos=Vector3(1.495,1.64,-1.155) if i==0 else Vector3(.928,1.61,5.705)
 		for signum in [-1,1]:
 			var normal=Vector3.RIGHT if i==0 else Vector3.BACK
 			var pad=pos+normal*.104*signum
-			G.part(dash,pad,Vector3(.075,.41,.17) if i==0 else Vector3(.17,.41,.075),"203949","rubber",0.022)
-			var grip=G.part(dash,pad+normal*.063*signum,Vector3(.09,.24,.09),"ffb74d","enamel",0.025)
+			G.part(fittings[i],pad,Vector3(.075,.41,.17) if i==0 else Vector3(.17,.41,.075),"203949","rubber",0.022)
+			var grip=G.part(fittings[i],pad+normal*.063*signum,Vector3(.09,.24,.09),"ffb74d","enamel",0.025)
 			control(["side","rear"][i],grip.position,.223,grip)
+			controls.back()["fitting"]=i
 	for s in [-1,1]:
 		var spot=SpotLight3D.new()
 		add_child(spot)
@@ -217,8 +225,8 @@ func build_controls():
 		spot.spot_angle=26.
 		spot.spot_attenuation=.62
 		beams.append(spot)
-	G.part(dash,Vector3(1.69,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
-	G.part(dash,Vector3(0,.37,6.02),Vector3(1.49,.08,.39),"324951","steel",0.016)
+	G.part(fittings[0],Vector3(1.69,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
+	G.part(fittings[1],Vector3(0,.37,6.02),Vector3(1.49,.08,.39),"324951","steel",0.016)
 
 func target(p):
 	return aimed_control(p).get("key","")
@@ -229,11 +237,12 @@ func aimed_control(p):
 	var best=1e8
 	var choice={}
 	for c in controls:
+		if c.has("fitting") and !fittings[c.fitting].visible:continue
 		if c.key=="seat" and (p.driving() or !p.inside):continue
 		if c.key=="leave" and !p.driving():continue
 		if !p.inside:
 			if c.key not in ["side","rear"] or c.p.z< -2.:continue
-			if c.key=="side" and eye.x<1.:continue
+			if c.key=="side" and eye.x*signf(c.p.x)<1.:continue
 			if c.key=="rear" and eye.z<3.:continue
 		var d=c.p-eye
 		var depth=d.dot(ray)
@@ -249,7 +258,7 @@ func operate(key):
 		"lamp":headlights=!headlights
 		"side","rear":
 			var i=0 if key=="side" else 1
-			hinges[i].command()
+			if !rig or rig.doors[i]>=0:hinges[i].command()
 		"interior","fan":
 			var index=2 if key=="interior" else 3
 			var piece=cabin.pieces[index]
@@ -268,7 +277,7 @@ func sound_horn():
 func refresh_controls():
 	cover.set_shader_parameter("illuminated",headlights)
 	for i in 2:
-		var a=lerpf(CLOSED_ANGLES[i],OPEN_ANGLES[i],opening[i])
+		var a=hinges[i].base_angle+lerpf(CLOSED_ANGLES[i],OPEN_ANGLES[i],opening[i])
 		doors[i].rotation.y=a
 		leaf_hits[i].transform=hinges[i].pose(opening[i])
 		beams[i].visible=headlights
@@ -289,7 +298,11 @@ func _process(dt):
 	cockpit.refresh()
 
 func controls_tick(dt):
-	for hinge in hinges:hinge.step(dt)
+	for i in 2:
+		if rig and rig.doors[i]<0:
+			opening[i]=0.
+			opened[i]=false
+		elif !rig or rig.hp[rig.doors[i]]>0:hinges[i].step(dt)
 	refresh_controls()
 
 # Stable axle keys are shared by save files, wheel meshes and network snapshots.
@@ -337,6 +350,8 @@ func suspend(dt):
 	var space=get_world_3d().direct_space_state
 	var center=to_global(Vector3(0,0,MID)).y
 	var units=wheels.values()
+	var load_ratio=rig.mass/2640. if rig else 0.
+	var bias=rig.moment/2640. if rig else Vector3.ZERO
 	for unit in units:
 		var steer_angle=0.
 		if unit.arm<0:
@@ -359,9 +374,10 @@ func suspend(dt):
 			var rest=center+cos(pitch)*sin(roll)*x-sin(pitch)*unit.arm+up*Tire.RADIUS
 			var body_v=heave-pitch_speed*unit.arm+roll_speed*x
 			var force=unit.integrate(h,rest,body_v)
-			accel+=force*.25
+			accel+=force*.25/(1.+load_ratio)
 			torque+=Vector2(-unit.arm*force/10.96,x*force*.5)*.25
 			correction=maxf(correction,unit.ground-rest-up*WheelUnit.BUMP-.028)
+		torque+=Vector2(bias.z*.094,-bias.x*.50)*WheelUnit.GRAVITY
 		heave+=accel*h
 		# A compressed bump stop transfers the remaining landing impulse.
 		if correction>0.:
@@ -404,6 +420,7 @@ func drive(dt:float,axes:Vector2):
 	var previous=speed
 	if requested*speed>=0 and driver:
 		decel-=signf(requested)*grade*9.8
+	if rig and rig.mass>0:decel/=1.+rig.mass/2640.
 	speed=move_toward(speed,requested,dt*decel)
 	var turn=-axes.x*(.39-.15*absf(speed)/maxf(1.,cap))
 	rotation.y=lerp_angle(rotation.y,turn,minf(1,dt*5))
@@ -411,18 +428,24 @@ func drive(dt:float,axes:Vector2):
 	var before=position
 	position+=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed*dt
 	var wall=4.06-5.25*absf(sin(rotation.y))
+	if rig:wall-=rig.overhang[0 if position.x<0 else 1]
 	if absf(position.x)>wall:
 		position.x=clampf(position.x,-wall,wall)
 		if position.x*speed*turn<0:
+			if rig:rig.strike(signf(position.x),absf(speed))
 			shock(absf(speed)*.83)
 			speed=move_toward(speed,0.,dt*33.)
 	if position.z<GameState.END_Z or position.z>GameState.START_Z:
 		position.z=clampf(position.z,GameState.END_Z,GameState.START_Z)
 		shock(absf(speed))
 		speed=0.
-	roll_speed+=clampf(-turn*speed*.19,-1.5,1.5)*dt
+	if rig and speed!=0. and rig.obstacle(before):
+		position=before
+		shock(absf(speed))
+		speed=0.
+	roll_speed+=clampf(-turn*speed*.19,-1.5,1.5)*dt*(1.+(rig.moment.y/2050. if rig else 0.))
 	pitch_speed-=(speed-previous)*.023
 	suspend(dt)
 	var distance=Vector2(position.x-before.x,position.z-before.z).length()
-	GameState.fuel=maxf(0.,GameState.fuel-distance*GameState.fare()/GameState.DISTANCE)
+	GameState.fuel=maxf(0.,GameState.fuel-distance*GameState.fare()/GameState.DISTANCE*(1.+(rig.mass/2100. if rig else 0.)))
 	GameState.parked=absf(speed)<.12
