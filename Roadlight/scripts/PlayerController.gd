@@ -164,7 +164,7 @@ func step(dt):
 		q.y=.72+lift
 		var entry=car.rig.skin.passage(q)
 		var side=entry!=0
-		var rear=car.opening[1]>.8 and absf(q.x)<.48
+		var rear=car.rig.skin.rear_pass(q.x)
 		if side and q.x*entry>1.61:
 			q.x=1.99*entry
 			exit_walk(q)
@@ -195,10 +195,10 @@ func step(dt):
 		var move=car.global_basis.inverse()*direction
 		var entry=car.rig.skin.passage(local)
 		var side=entry!=0 and local.x*entry>1.45 and absf(local.x)<2.12 and move.x*entry<-.2
-		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>5.6 and local.z<6.38 and move.z<-.2
+		var rear=car.rig.skin.rear_pass(local.x) and local.z>5.6 and local.z<6.38 and move.z<-.2
 		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
 			inside=true
-			offset=Vector3(1.23*entry,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
+			offset=Vector3(1.23*entry,.72,local.z) if side else Vector3(local.x,.72,5.48)
 			yaw-=car.rotation.y
 			velocity=Vector3.ZERO
 			lift=0.

@@ -276,6 +276,8 @@ func make_frame():
 		[car.hinges[0].blocked,car.hinges[1].blocked],rig.thermal.degrees]
 	var assembly=rig.pack()
 	assembly[4]=0.
+	for row in assembly[5]:
+		if row[1]==rig.BAY:row[11]=snappedf(row[11],.1)
 	var build_state=utility.state()
 	for i in [2,4]:build_state[i]=roundf(build_state[i])
 	for food in build_state[9].values():food[1]=ceili(food[1])

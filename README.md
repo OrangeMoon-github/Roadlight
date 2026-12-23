@@ -10,7 +10,13 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M6.0 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m6-workshop.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M6.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m6.1-freebuild.zip)
+
+## M6.1 自由改装
+
+侧舱展开时，连接处的曲面沿车身腰线过渡。上下两段分别避让车窗与设备，收起时恢复薄型外壳。
+
+按 G 进入装配，按 ← / → 选组件，R 转向，E 安装，右键回收。测试版按需提供侧舱、平台、光伏和冷机。两个侧舱能独立收放、控温和装货。车尾可以换上窗户、偏置尾门、卷帘门或承载平台。拆装会改变实际墙体与碰撞。
 
 ## M6.0 房车工坊
 

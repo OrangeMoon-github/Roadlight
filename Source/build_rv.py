@@ -71,7 +71,7 @@ def cut(o,tool):
     bpy.data.objects.remove(tool,do_unlink=True)
 shell=box("Monocoque",(0,-1.25,1.725),(3.10,9.,2.55),.22)
 cut(shell,box('Interior',(0,-1.25,1.77),(2.89,8.78,2.18),.115))
-cut(shell,box('Rear',(0,-5.75,1.73),(1.62,.65,2.12),.076))
+cut(shell,box('Rear',(0,-5.75,1.73),(2.20,.65,2.12),.003))
 # Both sides use continuous replaceable wall panels. The runtime subtracts
 # only the currently installed doors, glazing and walk-through extensions.
 for side in [-1,1]:
@@ -162,9 +162,36 @@ def hoop(name,x,y,z,ra,rb,depth,mat,start=0,end=2*pi,steps=64):
     o.parent=root
     mesh.materials.append(mat)
     return bevel(o,.006,2)
+# Swept shoulders taper into the cab and tail. The waist remains a planar
+# mounting surface; neither shoulder nor rocker crosses the opening envelope.
+def sweep(name,side,y0,y1,profile,material):
+    pts=[];faces=[]
+    count=len(profile)
+    for i in range(49):
+        t=i/48
+        h=math.sin(min(1,min(t,1-t)*5)*pi/2)
+        for x,z in profile:
+            pts.append((side*(1.46+(x-1.46)*h),y0+(y1-y0)*t,z))
+        if i:
+            for j in range(count):
+                a=i*count+j
+                b=i*count+(j+1)%count
+                faces.append((a-count,a,b,b-count))
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(pts,[],faces if side==1 else [f[::-1] for f in faces])
+    mesh.update()
+    obj=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent=root
+    mesh.materials.append(material)
+    for face in mesh.polygons:face.use_smooth=True
+
 for s in [-1,1]:
+    sweep("Shoulder",s,-5.61,2.37,[(1.47,2.805),(1.552,2.805),(1.578,2.825),(1.584,2.862),(1.572,2.91),(1.54,2.955),(1.495,2.987),(1.427,3.006),(1.397,2.984)],white)
+    sweep("Rocker",s,-3.755,1.247,[(1.46,.478),(1.525,.478),(1.562,.506),(1.593,.559),(1.591,.605),(1.573,.644),(1.536,.662),(1.46,.649)],white)
+    sweep("RockerLine",s,-3.695,1.184,[(1.54,.523),(1.581,.523),(1.592,.546),(1.546,.546)],trim)
     box("RoofRail",(1.28*s,-1.55,3.06),(.067,7.60,.102),.028,alloy)
-    box("Gutter",(1.529*s,-1.721,2.81),(.072,7.49,.059),.022,alloy)
+    box("Gutter",(1.55*s,-1.721,2.806),(.037,7.49,.025),.009,alloy)
     for y in [-5.37,-2.01,.08,1.98]:
         box("Marker",(1.57*s,y,2.75),(.052,.161,.056),.022,amber)
     for y in [-5.49]:
@@ -179,9 +206,6 @@ for s in [-1,1]:
         hoop('WheelArch',s*1.51,y,.52,.737,.799,.095*s,white,-.07,pi+.07,56)
         hoop('Lip',s*1.55,y,.52,.723,.742,.046*s,trim,-.066,pi+.066,56)
         box('SplashGuard',(s*1.414,y-.711,.348),(.298,.043,.434),.019,dark)
-    for y,d in [(-2.88,1.65),(-1.46,.92),(.54,.58)]:
-        if (s>0 and y>0) or (s<0 and y<0):continue
-        box("Sill",(s*1.54,y,.572),(.076,d,.139),.029,trim)
     # Twin wiper arms lie on the sloping windshield.
     line("WiperArm",(s*.99,3.282,1.452),(s*.59,3.197,1.646),.028,dark)
     line("WiperBlade",(s*1.14,3.172,1.707),(s*.087,3.238,1.566),.032,dark)

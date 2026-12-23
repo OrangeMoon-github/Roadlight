@@ -146,6 +146,10 @@ static func hammer(camera):
 	G.part(n,Vector3(0,-.086,0),Vector3(.052,.18,.057),TEAL,"rubber")
 	G.part(n,Vector3(0,.196,0),Vector3(.089,.089,.232),"6b8289","steel")
 	G.part(n,Vector3(0,.196,0),Vector3(.098,.1,.082),GOLD)
+	for j in 7:G.part(n,Vector3(0,-.158+j*.024,0),Vector3(.055,.009,.061),"214843","rubber",.003)
+	for s in [-1,1]:
+		G.part(n,Vector3(0,.196,s*.124),Vector3(.082,.084,.022),"bfced1","alloy",.006)
+		G.part(n,Vector3(s*.051,.196,0),Vector3(.011,.029,.029),"273843","steel",.004)
 	n.rotation.z=-.2
 	n.hide()
 	return n

@@ -101,6 +101,7 @@ func name_of(id):
 	if id==0:return "生活电源"
 	if id==1:return "发电机"
 	if id<16:return room.LABEL[id]
+	if id>=10000:return w.rig.title(id-10000)
 	if id>=200:return ("附加窗 " if w.rig.skin.extra_live(id-200) and w.rig.skin.extra[id-200][0] else "卷帘门 ")+str(id-199)
 	if id>=100:return ["前门键","尾门键","车灯键","顶灯键","风扇键","喇叭键","A1","A2"][id-100]
 	if id>=40 and id<44:return ["侧门","尾门","车灯","喇叭"][id-40]
@@ -110,6 +111,7 @@ func at(id):
 	if id==0:return BANK
 	if id==1:return MOTOR
 	if id<16:return room.pieces[id].pos
+	if id>=10000:return w.rig.parts[id-10000].pos
 	if id>=200:return w.rig.skin.extra_center(id-200)
 	if id>=100:
 		for c in car.controls:
@@ -121,6 +123,7 @@ func at(id):
 func installed(id):
 	if id in [0,1,42,43]:return true
 	if id in [40,41]:return w.rig.doors[id-40]>=0
+	if id>=10000:return w.rig.parts.has(id-10000)
 	if id>=200:return w.rig.skin.extra_live(id-200)
 	if id>=100:return id<106 or console
 	if id>=20:return w.rig.parts.has(id-20)
@@ -149,7 +152,7 @@ func socket(p):
 	if hit:
 		if hit.has("extra"):return 200+hit.extra
 		if hit.leaf>=0:return 40+hit.leaf
-		if w.rig.parts.has(hit.id) and w.rig.parts[hit.id].k in [3,7]:return 20+hit.id
+		if w.rig.parts.has(hit.id) and w.rig.parts[hit.id].k in [3,7]:return w.rig.port(hit.id)
 		if hit.at.z< -3.25:return 42 if absf(hit.at.x)>.68 else 1
 	return -1
 
@@ -167,9 +170,9 @@ func wire(p,id):
 		var key=id if id>=100 and id<108 else first
 		if key<100 or key>107:return "控制线一端须为按钮"
 		endpoint=first if key==id else id
-		if endpoint in [0,1,10,12,37] or (endpoint>=100 and endpoint<200):return "请选择可控设备"
+		if (endpoint>=10000 and w.rig.parts[endpoint-10000].k==7) or endpoint in [0,1,10,12,37] or (endpoint>=100 and endpoint<200):return "请选择可控设备"
 		line=bindings[key-100]
-	elif (id!=0 and first!=0) or endpoint>=40 or endpoint==13:return "电力线一端须为生活电源"
+	elif (id!=0 and first!=0) or (endpoint>=40 and endpoint<10000) or endpoint==13:return "电力线一端须为生活电源"
 	if endpoint in line:
 		line.erase(endpoint)
 		return "已断开 "+name_of(endpoint)
@@ -178,7 +181,9 @@ func wire(p,id):
 
 func switch_device(id):
 	if !installed(id):return
-	if id>=200:
+	if id>=10000:
+		w.rig.interact(id-10000)
+	elif id>=200:
 		w.rig.skin.toggle_extra(id-200)
 	elif id in [40,41,42,43]:
 		car.operate(["side","rear","lamp","horn"][id-40])
@@ -240,7 +245,8 @@ func tick(dt):
 	if running:wear[engine_type-1]=maxf(0.,wear[engine_type-1]-dt*(.003+maxf(0.,engine_temp-98.)*.018))
 	production=gen
 	if installed(12) and cables.has(12) and room.pieces[12].pos.y>2.85:production+=125.
-	if installed(37) and cables.has(37) and w.rig.hp[17]>0:production+=345.
+	for panel in w.rig.parts.values():
+		if panel.k==7 and cables.has(w.rig.port(panel.id)) and w.rig.hp[panel.id]>0:production+=345.
 	demand=0.
 	for id in WATTS:
 		var d=room.pieces[id]
@@ -248,13 +254,13 @@ func tick(dt):
 			d.on=false
 			room.refresh(id)
 		if id==14 and powered(id) and d.grade>=2:
-			var temp=w.rig.thermal.degrees if d.pos.x< -1.55 else room.zone.degrees
+			var temp=w.rig.temperature(d.pos)
 			if temp>25.:d.on=true
 			if temp<22.:d.on=false
 		if d.on or (id==10 and !jobs.is_empty()):demand+=WATTS[id]*(1.-.12*d.grade)
 	for d in w.rig.parts.values():
 		if d.k==3 and d.on:
-			if !powered(20+d.id):d.on=false
+			if !powered(w.rig.port(d.id)):d.on=false
 			else:demand+=212.
 	charge=clampf(charge+dt*(production*.9-demand/.92)/3600.,0.,CAP)
 	for k in room.STORAGE:room.lockers[k].perish(dt,k==11 and room.pieces[11].on)

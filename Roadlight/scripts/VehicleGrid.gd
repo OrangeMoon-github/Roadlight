@@ -103,12 +103,12 @@ func fits(i,k,angle):
 func can_reach(p):
 	if module_id:
 		if p.driving() or global_position.distance_to(p.eye())>5.6:return false
-		if module_id==1:return p.inside and !p.roof
+		if get_parent().rig.parts[module_id].k==1:return p.inside and !p.roof
 		return !p.inside or p.roof
 	if p.inside:return !p.roof
 	var a=to_local(p.eye())
 	var car=get_parent()
-	var rear=car.opening[1]>.8 and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
+	var rear=(car.opening[1]>.8 or car.rig.skin.rear_pass(a.x)) and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
 	var side=car.rig.skin.passage(a)!=0 or car.opening[0]>.85 and a.x*car.rig.skin.side>1.4 and absf(a.x)<3.8 and absf(a.z-car.rig.skin.center)<1.08
 	return rear or side
 

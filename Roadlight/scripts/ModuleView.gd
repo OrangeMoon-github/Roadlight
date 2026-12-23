@@ -80,10 +80,7 @@ func preview(spec,k,p):
 		rig.car.add_child(ghost)
 		source=key
 		ghost_origin=box.get_center()
-		if k==rig.BAY:ghost.annex(spec.d,rig.skin.bay_glass)
-		elif k==rig.DECK:ghost.deck(spec.d)
-		elif k==rig.PUMP:ghost.heat_pump(spec.d)
-		elif k==rig.SOLAR:ghost.solar(spec.d)
+		if spec.has("d"):ghost.draw_part(spec.d)
 		else:
 			var center=ghost_origin
 			G.box(ghost,center,box.size,"81eaca")
@@ -137,11 +134,11 @@ func update(w,p,dt):
 			var aimed=rig.target(p)
 			if aimed and rig.parts.has(aimed.id) and !w.ui.inspector.focus:
 				var d=rig.parts[aimed.id]
-				hud.detail.text=rig.NAMES[d.id]+"   /   耐久 %d%%"%rig.hp[d.id]
+				hud.detail.text=rig.title(d.id)+"   /   耐久 %d%%"%rig.hp[d.id]
 				if d.k==rig.PUMP:hud.bottom.text="E "+("关闭" if d.on else "开启")+"冷机    ·    G 组件    V 焊枪"
 				elif d.k==rig.DECK and d.side:hud.bottom.text="E "+("展开" if d.fold else "收起")+"平台    ·    G 组件    V 焊枪"
 				elif d.k==rig.BAY:
-					hud.detail.text+="   /   %.1f °C"%rig.thermal.degrees
+					hud.detail.text+="   /   %.1f °C"%d.zone.degrees
 					if !p.inside:hud.bottom.text="E "+("展开" if d.fold else "收起")+"侧舱    ·    G 组件"
 		return
 	board.show()
@@ -153,7 +150,7 @@ func update(w,p,dt):
 	var id=hit.get("id",-1)
 	var alt=k==rig.WELD or k==0
 	head.text="维修工具    /    ARC   01" if k==rig.WELD else "重力枪    /    车辆装配"
-	title.text=rig.NAMES[id] if alt and id>=0 else rig.TOOL[k]
+	title.text=rig.title(id) if alt and id>=0 else rig.TOOL[k]
 	bar.visible=alt and id>=0
 	if bar.visible:
 		bar.size.x=maxf(.01,2.72*rig.hp[id])
@@ -162,10 +159,10 @@ func update(w,p,dt):
 	elif alt:subtitle.text="对准车身、门窗或外挂组件"
 	elif k==rig.DOOR:subtitle.text="加固门    /    R 切换" if p.spin else "标准门    /    R 切换"
 	elif k==rig.WINDOW:subtitle.text="优先全景窗    /    R 切换" if p.spin else "优先旅行窗    /    R 切换"
-	elif k==rig.COACH:subtitle.text="目标    /    "+rig.NAMES[6-rig.coach]
+	elif k==rig.COACH:subtitle.text="目标    /    "+rig.title(6-rig.coach)
 	else:
 		var stock=rig.available(k)
-		subtitle.text="已全部安装" if stock<0 else "质量 %d kg   ·   耐久 %d%%"%[rig.MASS[stock],rig.hp[stock]]
+		subtitle.text="已全部安装" if stock<0 else "质量 %d kg   ·   耐久 %d%%"%[rig.MASS[rig.template(stock)],rig.hp[stock] if stock<rig.hp.size() else 100]
 	for j in items.size():
 		var row=items[j]
 		var current=j==k
@@ -174,29 +171,26 @@ func update(w,p,dt):
 		row[1].add_theme_color_override("font_color",Color(MINT if current else "f5ecd8"))
 		var detail=""
 		if j in [1,2,3,7]:
-			var spare=0
-			for slot in rig.STOCK[j]:
-				if !rig.parts.has(slot):spare+=1
-			detail="%d / %d"%[spare,rig.STOCK[j].size()]
+			detail="%d 件"%rig.parts.values().filter(func(part):return part.k==j).size()
 		if j==4:detail="高顶" if rig.coach else "标准"
 		if j==5:detail="%d 件"%(2-rig.doors.count(-1)+rig.skin.extra.filter(func(d):return d and !d[0]).size())
 		if j==6:
 			var count=0
 			for loc in rig.skin.lights:
 				if loc[0]:count+=1
-			detail="%d 件"%(count+int(!rig.bay().is_empty() and rig.skin.bay_glass)+rig.skin.extra.filter(func(d):return d and d[0]).size())
+			detail="%d 件"%(count+rig.pods().filter(func(pod):return pod.glazed).size()+rig.skin.extra.filter(func(d):return d and d[0]).size())
 		row[2].text=detail
 	capacity.text="附加载重 %d kg    ·    暂存家具 %d 件"%[roundi(rig.mass),rig.stored.size()]
-	hud.detail.text="对准组件查看状态" if id<0 else rig.NAMES[id]+"   ·   耐久 %d%%"%rig.hp[id]
+	hud.detail.text="对准组件查看状态" if id<0 else rig.title(id)+"   ·   耐久 %d%%"%rig.hp[id]
 	hud.bottom.text="← → / 滚轮 切换组件    右键 回收    V 焊枪    G 退出"
 	if k==rig.WELD:hud.bottom.text="左键 焊修 25 点    ·    V 收起焊枪"
 	elif k>0:
 		preview(info,k,p)
 		var count=info.get("store",[]).size()
-		hud.detail.text=info.why if info.why else "可以安装  ·  "+rig.NAMES[info.id]+("    /    将暂存 %d 件家具"%count if count else "")
+		hud.detail.text=info.why if info.why else "可以安装  ·  "+rig.title(info.id)+("    /    将暂存 %d 件家具"%count if count else "")
 		hud.bottom.text="← → / 滚轮 切换    左键 安装    右键 回收    R 方向或款式    G 退出"
 		if hit and id>=0:
-			hp_text.text="目标   /   %s    %d%%"%[rig.NAMES[id],rig.hp[id]]
+			hp_text.text="目标   /   %s    %d%%"%[rig.title(id),rig.hp[id]]
 			hp_text.show()
 	if hit and hit.has("extra"):
 		var row=rig.skin.extra[hit.extra]

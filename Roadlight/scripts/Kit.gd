@@ -38,9 +38,10 @@ func input_event(e):
 				held=true
 				elapsed=0.
 				delta=Vector2.ZERO
-				chosen=0
+				chosen=maxi(0,me.life.favorites.find(w.utility.tool(me)))
 			elif held:
-				if radial:w.issue("slot",chosen)
+				if radial:
+					if delta.length()>9:w.issue("slot",chosen)
 				else:
 					if me.held>=0 or me.gear>=0 or me.wire_tool:w.issue("drop",0)
 					w.tablet.toggle(true)
@@ -75,6 +76,9 @@ func update(p,dt):
 	blend=move_toward(blend,0.,dt*5.)
 	tracer.visible=p.wire_tool and !w.tablet.opened
 	tracer.position.y=-.232-blend*.24
+	tracer.rotation.x=-blend*.63+(.08 if p.pin_a>=0 else 0.)
+	w.hammer.position.y=-.22-blend*.28
+	w.module_view.welder.rotation.z=blend*.35
 	w.hammer.rotation.x-=blend*.78
 	w.module_view.welder.rotation.x=.13-blend*.64
 	w.gun.rotation.x=.117-blend*.58
@@ -134,13 +138,21 @@ func _draw():
 	var c=size*.5
 	if radial:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("05142480"))
-		draw_circle(c,162,INK)
+		draw_circle(c,166,INK)
+		draw_arc(c,164,0,TAU,96,Color("49696b"),2.,true)
+		for i in 32:
+			var tick=Vector2.UP.rotated(i*TAU/32.)
+			draw_line(c+tick*156.,c+tick*160.,GOLD if i%8==0 else Color("49696b"),1.5,true)
 		for i in 4:
 			var v=Vector2.UP.rotated(i*PI/2.)
 			var color=MINT if chosen==i else Color("305259")
 			draw_arc(c,151,v.angle()-.746,v.angle()+.746,48,color,6.,true)
 			var k=pl.life.favorites[i]
 			var pt=c+v*103.
+			if chosen==i:
+				draw_circle(pt,42.,Color("285054"))
+				draw_arc(pt,41.,0.,TAU,48,MINT,1.4,true)
+			if pl.life.has_kind(k) and u.tool(pl)==k:draw_circle(c+v*146.,4.,GOLD)
 			word(pt-Vector2(0,8),str(i+1),15,GOLD)
 			word(pt+Vector2(0,16),pl.life.NAMES[k] if pl.life.has_kind(k) else "未携带",17,WHITE if chosen!=i else MINT)
 		draw_circle(c,51,Color("24474c"))
@@ -165,13 +177,15 @@ func _draw():
 	elif pl.wire_tool:
 		var points={}
 		var color=GOLD if pl.signal_mode else MINT
-		var devices=[0,1,2,3,10,11,12,13,14,24,25,37,40,41,42,43]
+		var devices=[0,1,2,3,10,11,12,13,14,40,41,42,43]
+		for d in w.rig.parts.values():
+			if d.k in [3,7]:devices.append(w.rig.port(d.id))
 		if pl.signal_mode:
 			devices.append_array(range(100,108))
 			for i in w.rig.skin.extra.size():devices.append(200+i)
 		for id in devices:
 			if !u.installed(id):continue
-			if !pl.signal_mode and (id==13 or id>=40):continue
+			if !pl.signal_mode and (id==13 or (id>=40 and id<10000)):continue
 			var loc=w.car.to_global(u.at(id))
 			if w.camera.is_position_behind(loc):continue
 			var pt=w.camera.unproject_position(loc)

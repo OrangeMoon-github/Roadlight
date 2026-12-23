@@ -242,10 +242,10 @@ func blocked(q):
 	return false
 
 func meter_temperature():
-	return car.rig.thermal.degrees if pieces[4].pos.x< -1.55 and car.rig and car.rig.bay() else zone.degrees
+	return car.rig.temperature(pieces[4].pos) if car.rig else zone.degrees
 
 func reading():
-	return ("侧挂货舱" if pieces[4].pos.x< -1.55 else "主货区")+"    %.1f °C"%meter_temperature()
+	return ("侧挂货舱" if car.rig and car.rig.pod_at(pieces[4].pos) else "主货区")+"    %.1f °C"%meter_temperature()
 
 func candidate(p,k):
 	var a=to_local(p.eye())
@@ -255,16 +255,19 @@ func candidate(p,k):
 	var axis=0 if MODE[k]==1 else 1
 	var plane=1.445*signf(ray.x) if axis==0 else .72 if MODE[k]==0 else 2.86
 	var t=(plane-a[axis])/ray[axis] if absf(ray[axis])>=.015 else INF
-	var pod=car.rig.bay()
-	if axis==0 and pod and (a.x< -1.5 or (ray.x<0 and absf(a.z+t*ray.z-pod.pos.z)<.46)):
-		t=(-2.68-a.x)/ray.x if ray.x<-.015 else INF
+	var pod=car.rig.pod_at(a)
+	if !pod and axis==0 and t>0 and t<4.5:
+		for candidate_pod in car.rig.pods():
+			if ray.x*candidate_pod.side>0 and absf(a.z+t*ray.z-candidate_pod.pos.z)<.47:pod=candidate_pod
+	if axis==0 and pod:
+		t=(pod.side*2.68-a.x)/ray.x if ray.x*pod.side>.015 else INF
 		if absf(ray.z)>.015:
 			var end_wall=(pod.pos.z+signf(ray.z)*.888-a.z)/ray.z
-			if end_wall<t:
+			if end_wall>0 and end_wall<t:
 				axis=2
 				t=end_wall
 	elif axis==1 and MODE[k]==2 and ray.y>.015:
-		if pod and (a+ray*t).x< -1.5:t=(2.81-a.y)/ray.y
+		if car.rig.pod_at(a+ray*t):t=(2.81-a.y)/ray.y
 		elif car.rig.coach and (a+ray*t).z>2.60:t=(3.40-a.y)/ray.y
 	elif axis==0 and ray.z>.015:
 		var rear=(5.64-a.z)/ray.z
@@ -281,13 +284,15 @@ func candidate(p,k):
 func valid(box,k=-1):
 	if car.rig and car.rig.reserved(box):return false
 	if world.utility and box.intersects(AABB(world.utility.BANK-Vector3(.093,.22,.20),Vector3(.19,.44,.4))):return false
-	var pod=car.rig.bay() if car.rig else {}
-	if pod and box.get_center().x< -1.50:
+	var pod=car.rig.pod_at(box.get_center()) if car.rig else {}
+	if pod:
 		var z=pod.pos.z
-		if !AABB(Vector3(-2.682,.719,z-.89),Vector3(1.126,2.093,1.78)).encloses(box):return false
-		if car.rig.skin.bay_glass and car.rig.skin.bay_pane(z).grow(.077).intersects(box):return false
-		if box.intersects(AABB(Vector3(-2.32,1.80,z-.91),Vector3(.51,.32,.122))):return false
-		if box.intersects(AABB(Vector3(-1.92,.71,z-.33),Vector3(.47,1.83,.66))):return false
+		var side=pod.side
+		if !AABB(Vector3(-2.682 if side<0 else 1.556,.719,z-.89),Vector3(1.126,2.093,1.78)).encloses(box):return false
+		if pod.glazed and car.rig.skin.bay_pane(z,side).grow(.077).intersects(box):return false
+		var meter=Vector3(side*2.065,1.96,z+side*.849)
+		if box.intersects(AABB(meter-Vector3(.255,.16,.061),Vector3(.51,.32,.122))):return false
+		if box.intersects(AABB(Vector3(-1.92 if side<0 else 1.45,.71,z-.33),Vector3(.47,1.83,.66))):return false
 		if car.rig.body_in(box,16):return false
 		return clear_of_contents(box)
 	if car.rig and car.rig.coach and k>=0 and MODE[k]==2:
@@ -304,7 +309,7 @@ func valid(box,k=-1):
 		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
 		AABB(Vector3(1.04,.71,-2.81),Vector3(.41,.61,1.50)),
 		AABB(Vector3(-.03,.70,-1.41),Vector3(.50,1.81,1.49)),
-		AABB(Vector3(-.30,.70,5.21),Vector3(.60,1.81,.45)),
+		AABB(Vector3(car.rig.skin.rear-.30,.70,5.21),Vector3(.60,1.81,.45)) if car.rig and car.rig.doors[1]>=0 else AABB(),
 		AABB(Vector3(-.28,.70,.25),Vector3(.56,2.16,.5))]:
 		if box.intersects(obstacle):return false
 	for c in car.controls:
@@ -321,9 +326,7 @@ func valid(box,k=-1):
 	return clear_of_contents(box)
 
 func clear_of_contents(box):
-	for i in pieces.size():
-		var d=pieces[i]
-		if d.placed and box.intersects(bounds(i,d.pos,d.rot).grow(.008)):return false
+	if car.rig and !Mount.clear(box,car.rig.furniture_boxes(),.008):return false
 	for p in world.players.values():
 		if p.sleeping and box.intersects(AABB(p.bed_return-Vector3(.23,0,.23),Vector3(.46,1.78,.46))):return false
 		if p.inside and !p.roof and box.intersects(AABB(p.offset-Vector3(.23,0,.23),Vector3(.46,1.78,.46))):return false
@@ -410,8 +413,8 @@ func action(p,act):
 func tick(dt,grid):
 	var temps=[]
 	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
-	var fan=pieces[14] if pieces[14].on and pieces[14].pos.x> -1.55 else pieces[3]
-	zone.step(dt,outdoor(),temps,true in car.opened or open,fan.on and fan.pos.x> -1.55,fan.grade)
+	var fan=pieces[14] if pieces[14].on and car.rig.pod_at(pieces[14].pos).is_empty() else pieces[3]
+	zone.step(dt,outdoor(),temps,true in car.opened or open,fan.on and car.rig.pod_at(fan.pos).is_empty(),fan.grade)
 
 func outdoor():
 	return 22.-36.*smoothstep(290.,540.,-car.position.z)
@@ -586,6 +589,9 @@ func outside(p,k):
 		at.y+=SIZE[k].y*.5+.009
 	else:return {}
 	var box=bounds(k,at,rot)
+	if hit.id in car.rig.parts and k!=13:
+		at+=Mount.align(car.rig.parts[hit.id].box,box,1)
+		box=bounds(k,at,rot)
 	var ok=car.rig.free_surface(box,k,hit.id)
 	if hit.id in car.rig.parts and k!=13:
 		var support=car.rig.parts[hit.id]

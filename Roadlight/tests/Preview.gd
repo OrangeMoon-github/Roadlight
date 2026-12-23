@@ -23,6 +23,10 @@ func _ready():
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "freebuild" in OS.get_cmdline_user_args():
+		await freebuild(p)
+		get_tree().quit()
+		return
 	if "workshop" in OS.get_cmdline_user_args():
 		await workshop(p)
 		get_tree().quit()
@@ -559,3 +563,28 @@ func workshop(p):
 	w.camera.fov=38.
 	w.camera.look_at(Vector3(4.28,.28,1.13))
 	await snap("Crates")
+
+func freebuild(p):
+	w.set_physics_process(false)
+	w.set_process(false)
+	w.ui.game.hide()
+	w.gun.hide()
+	w.flux.hide()
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	var r=w.rig
+	p.inside=false
+	p.position=Vector3(6.,0.,0.)
+	r.remove({"leaf":0})
+	r.remove({"leaf":1})
+	r.store_furniture([12,13])
+	for row in [[1,-1,Vector3(-1.5,1.71,2.12),0],[1,1,Vector3(1.5,1.71,-.08),0],[7,0,Vector3(-2.146,2.99,2.12),1],[7,0,Vector3(2.146,2.99,-.08),18],[5,2,Vector3(.27,1.65,5.72),0]]:
+		p.gear=row[0]
+		var plan=r.plan(p,{"side":row[1],"id":row[3],"at":row[2],"leaf":-1})
+		print(r.commit(plan,p.gear))
+	r.art.animate(.016,r.parts,22.,r.hp)
+	w.camera.position=Vector3(5.95,7.36,13.6)
+	w.camera.fov=34.
+	w.camera.look_at(Vector3(0,1.68,2.35))
+	await snap("TwinBays")

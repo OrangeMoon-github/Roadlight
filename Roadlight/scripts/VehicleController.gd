@@ -42,7 +42,7 @@ func _ready():
 		[-1.03,2.93,1.3,1.02,.17,1.16],[1.03,2.93,1.3,1.02,.17,1.16],
 		[0,1.78,-3.16,3.06,2.2,.17],[-1.5,2.08,-2.215,.12,1.60,1.97],
 		[1.5,2.08,-2.215,.12,1.6,1.97],
-		[-1.18,1.78,5.69,.74,2.2,.13],[1.18,1.78,5.69,.74,2.2,.13]]:
+		[-1.325,1.78,5.69,.45,2.2,.13],[1.325,1.78,5.69,.45,2.2,.13]]:
 		G.collider(self,Vector3(row[0],row[1],row[2]),Vector3(row[3],row[4],row[5]))
 	# Leave real openings for the four moving tire colliders.
 	for side in [-1,1]:
@@ -227,6 +227,10 @@ func build_controls():
 		beams.append(spot)
 	G.part(fittings[0],Vector3(1.69,.375,-.51),Vector3(.43,.08,.95),"324951","steel",0.016)
 	G.part(fittings[1],Vector3(0,.37,6.02),Vector3(1.49,.08,.39),"324951","steel",0.016)
+	for s in [-1,1]:
+		G.part(fittings[1],Vector3(.57*s,.421,5.87),Vector3(.073,.078,.43),"24333d","steel").rotation.x=.29
+		G.part(fittings[1],Vector3(.67*s,.38,6.21),Vector3(.108,.031,.016),"f2ac43","alloy")
+	for j in 4:G.part(fittings[1],Vector3(0,.413,5.918+j*.071),Vector3(1.26,.011,.027),"819596","rubber",.004)
 
 func target(p):
 	return aimed_control(p).get("key","")

@@ -118,7 +118,8 @@ static func pull(player,goods,dt):
 	elif cargo and !player.manual_reach and !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
 		# Stage the box above the sill while the player picks a floor location.
 		var staging=player.car.to_local(desired)
-		staging.x=clampf(staging.x,-.44,.44)
+		var rear=player.car.rig.skin.rear
+		staging.x=rear+clampf(staging.x-rear,-.44,.44)
 		staging.y=clampf(staging.y,1.19,2.24)
 		desired=player.car.to_global(staging)
 	elif cargo and !player.manual_reach and !player.inside and local.x*player.car.rig.skin.side>1.4 and absf(local.x)<3.7 and absf(local.z-player.car.rig.skin.center)<1.1 and player.car.opening[0]>.85:

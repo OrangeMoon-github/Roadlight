@@ -46,19 +46,44 @@ func build(rig):
 		owner_id=d.id
 		var start=get_child_count()
 		var initial=hits.size()
-		match d.k:
-			1:
-				if d.fold:stowed(d)
-				else:annex(d,rig.skin.bay_glass)
-			2:deck(d)
-			3:heat_pump(d)
-			7:solar(d)
+		draw_part(d)
 		var nodes=get_children().slice(start)
 		var root=G.group(self)
 		for child in nodes:child.reparent(root,false)
 		var shapes=[]
-		for h in hits.slice(initial):shapes.append([h,h.position,h.shape.size.x])
+		for h in hits.slice(initial):shapes.append([h,h.position,h.shape.size.z if abs(d.side)==2 else h.shape.size.x])
 		sections[d.id]=[root,shapes]
+
+# Build right-side bays and aft equipment in their local wall frame.
+# Apply the same rigid transform to the meshes and collision volumes.
+func draw_part(d):
+	var basis=Basis.IDENTITY
+	var origin=Vector3.ZERO
+	if d.k==1 and d.side>0:
+		basis=Basis(Vector3.UP,PI)
+		origin.z=2.*d.pos.z
+	elif abs(d.side)==2:basis=Basis(Vector3.UP,-signf(d.side)*PI*.5)
+	var transform_part=Transform3D(basis,origin)
+	var local=d.duplicate()
+	var first=get_child_count()
+	var initial=hits.size()
+	if basis!=Basis.IDENTITY:
+		local.pos=transform_part.affine_inverse()*d.pos
+		var extent=d.box.size if d.k==1 else Vector3(d.box.size.z,d.box.size.y,d.box.size.x)
+		local.box=AABB(local.pos-extent*.5,extent)
+		local.side=-1 if d.k==1 else 1
+	match d.k:
+		1:
+			if d.fold:stowed(local)
+			else:annex(local,d.glazed)
+		2:deck(local)
+		3:heat_pump(local)
+		7:solar(local)
+	if basis!=Basis.IDENTITY:
+		for child in get_children().slice(first):child.transform=transform_part*child.transform
+		for h in hits.slice(initial):
+			h.position=transform_part*h.position
+			if abs(d.side)==2:h.shape.size=Vector3(h.shape.size.z,h.shape.size.y,h.shape.size.x)
 
 func alpine():
 	# A raised sleeping/cold-weather coach with a real opening in its original roof.
@@ -84,24 +109,29 @@ func alpine():
 func annex(d,glazed=true):
 	var z=d.pos.z
 	var x=d.pos.x
-	# Soft corners, inset glazing, shallow roof rails, integral tie-downs.
-	slab(Vector3(x,.619,z),Vector3(1.34,.178,2.0),INK,"steel",.06)
-	panel(Vector3(x,.709,z),Vector3(1.31,.009,1.87),"c89059","oak")
-	for j in 7:panel(Vector3(x,.714,z+(j-3)*.243),Vector3(1.24,.003,.006),"7e5238","oak")
-	slab(Vector3(x,2.897,z),Vector3(1.35,.16,2.04),IVORY,"enamel",.075)
+	# Preserve the walkable box inside a swept outer shell.
+	solid(Vector3(x,.619,z),Vector3(1.30,.178,2.0))
+	panel(Vector3(x,.656,z),Vector3(1.18,.096,1.84),INK,"steel")
+	panel(Vector3(x,.709,z),Vector3(1.23,.009,1.84),"c89059","oak")
+	for j in 7:panel(Vector3(x,.714,z+(j-3)*.243),Vector3(1.20,.003,.006),"7e5238","oak")
+	solid(Vector3(x,2.897,z),Vector3(1.30,.16,2.0))
+	panel(Vector3(x,2.854,z),Vector3(1.18,.074,1.84))
 	for s in [-1,1]:
-		slab(Vector3(x,1.762,z+s*.951),Vector3(1.30,2.14,.096))
-		panel(Vector3(x,1.36,z+s*1.004),Vector3(1.27,.185,.017),MINT)
-		panel(Vector3(-2.736,1.74,z+s*.947),Vector3(.135,2.19,.113),ALLOY,"alloy",.046)
+		solid(Vector3(x,1.762,z+s*.951),Vector3(1.30,2.14,.096))
+		panel(Vector3(x,1.762,z+s*.924),Vector3(1.18,2.14,.042))
+		var width=Vector2(.55,.55)
+		if car:
+			var actual=car.rig.parts[d.id]
+			width=Vector2(car.rig.flare(actual,-s*actual.side),car.rig.flare(actual,-s*actual.side,true))
+		fairing(z,s,width)
 		panel(Vector3(-1.508,1.754,z+s*.48),Vector3(.177,2.10,.057),"ad744a","oak")
-		panel(Vector3(-2.69,2.82,z+s*.93),Vector3(.147,.08,.122),GOLD)
-		panel(Vector3(x,2.99,z+s*.827),Vector3(1.12,.031,.053),INK)
+		panel(Vector3(-2.795,2.68,z+s*.775),Vector3(.032,.047,.126),GOLD,"alloy")
 	for y in [.683,2.783]:
 		panel(Vector3(-1.516,y,z),Vector3(.172,.067,1.01),ALLOY,"alloy")
 	# Collision spans the glazing, but the central pane is translucent.
 	solid(Vector3(-2.745,1.746,z),Vector3(.097,2.138,1.824))
-	panel(Vector3(-2.745,1.153,z),Vector3(.097,.935,1.83))
-	panel(Vector3(-2.745,2.607,z),Vector3(.097,.449,1.83))
+	panel(Vector3(-2.745,1.153,z),Vector3(.097,.935,1.808))
+	panel(Vector3(-2.745,2.607,z),Vector3(.097,.449,1.808))
 	if glazed:
 		for i in [-1,1]:
 			panel(Vector3(-2.745,2.0,z+i*.84),Vector3(.097,.84,.15))
@@ -112,14 +142,93 @@ func annex(d,glazed=true):
 		if car:glass.material_override=car.glass
 		glass.cast_shadow=0
 	else:panel(Vector3(-2.745,2.,z),Vector3(.097,.766,1.83),IVORY,"enamel",.001)
-	panel(Vector3(-2.798,1.36,z),Vector3(.021,.189,1.86),MINT)
-	panel(Vector3(-2.797,1.247,z),Vector3(.018,.016,1.86),INK)
+	panel(Vector3(-2.798,1.359,z),Vector3(.021,.189,1.81),MINT)
+	panel(Vector3(-2.797,1.247,z),Vector3(.018,.016,1.81),INK)
 	if glazed:panel(Vector3(-2.69,1.578,z),Vector3(.128,.054,1.78),"b88352","oak")
 	panel(Vector3(-2.07,1.962,z-.89),Vector3(.442,.278,.071),INK)
 	var label=G.sign_text(self,Vector3(-2.07,1.966,z-.849),"","8affd8",.104)
 	label.font=preload("res://assets/Roadlight.otf")
 	meters[d.id]=label
-	G.sign_text(self,Vector3(-2.813,1.361,z),"BAY   /   01","fff0ce",.135,-PI/2)
+	# Rolled eaves continue the roof and rocker across the outboard wall.
+	for edge in [-1,1]:
+		var st=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var inner=Vector2(-2.665,2.977 if edge>0 else .529)
+		var outer=Vector2(-2.805,2.802 if edge>0 else .704)
+		for j in 12:
+			var coords=[]
+			for step in [j,j+1]:
+				var t=step*PI/24.
+				var lip_x=lerpf(inner.x,outer.x,sin(t))
+				var y=lerpf(outer.y,inner.y,cos(t))
+				for s in [-1,1]:coords.append(Vector3(lip_x,y,z+s*.908))
+			for index in ([0,1,2,1,3,2] if edge==1 else [0,2,1,1,2,3]):
+				var t=(j+(index>>1))*PI/24.
+				st.set_normal(Vector3(-sin(t),edge*cos(t),0))
+				st.add_vertex(coords[index])
+		G.shape(self,st.commit(),Vector3.ZERO,Vector3.ONE,IVORY).material_override=G.finish(IVORY,"enamel")
+
+# Cross sections blend a wide fillet at the body into a narrow rounded lip.
+# A fitted end retains the lip, but loses the flare under the attachment.
+func sweep_point(u,v,side,z,width):
+	var t=sin(u*PI*.5)
+	var roll=1.-sqrt(maxf(0.,1.-pow(clampf((absf(v)-.857)/.143,0.,1.),2.)))
+	var x=1.49+(1.315-.14*roll)*t
+	var root=(1.-sqrt(maxf(0.,t)))*(.88+.12*cos(u*PI))
+	var tip=smoothstep(.86,1.,u)
+	var run=lerpf(width.y,width.x,smoothstep(-.50,-.18,v))
+	var span=1.+run*root*(1.-.14*roll)-.10*tip
+	return Vector3(-x,1.753+v*1.224,z+side*span)
+
+func fairing(z,side,width):
+	var marks=[-.78,-.69,-.50,-.42,-.407,-.397,-.244,-.18,0.,.5,.69,.78]
+	for step in 13:
+		var edge=.857+.143*cos(step*PI/24.)
+		marks.append(-edge)
+		marks.append(edge)
+	marks.sort()
+	var parts=[SurfaceTool.new(),SurfaceTool.new(),SurfaceTool.new()]
+	for st in parts:st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in marks.size()-1:
+		var st=parts[1 if marks[j]==-.397 else 2 if marks[j]==-.42 else 0]
+		for i in 20:
+			var points=[]
+			var normals=[]
+			for corner in 4:
+				var u=(i+corner%2)*.05
+				var v=marks[j+(corner>>1)]
+				var point=sweep_point(u,v,side,z,width)
+				var dx=sweep_point(u+.001,v,side,z,width)-sweep_point(u-.001,v,side,z,width)
+				var dy=sweep_point(u,v+.001,side,z,width)-sweep_point(u,v-.001,side,z,width)
+				points.append(point)
+				normals.append(dy.cross(dx).normalized()*side)
+			for index in ([0,1,2,1,3,2] if side>0 else [0,2,1,1,2,3]):
+				st.set_normal(normals[index])
+				st.add_vertex(points[index])
+	for j in 3:
+		var surface=G.shape(self,parts[j].commit(),Vector3.ZERO,Vector3.ONE,IVORY)
+		surface.material_override=G.finish([IVORY,MINT,INK][j],"enamel")
+		surface.name="SweptEnd"
+	# Outboard arc and end collision follow the same variable projection.
+	if car:
+		for j in 6:
+			for band in [Vector3(-.55,1.025,.83),Vector3(0.,2.10,1.32)]:
+				var mid=sweep_point(asin((j+.5)/6.)*2./PI,band.x,side,z,width)
+				var depth=absf(mid.z-z)-.986
+				if depth>.01:solid(Vector3(mid.x,band.y,z+side*(.986+.5*depth)),Vector3(.221,band.z,depth))
+	# Top and bottom caps close the gap to the roof and sill.
+	for edge in [-1,1]:
+		var st=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for j in 20:
+			var a=sweep_point(j*.05,edge,side,z,width)
+			var b=sweep_point((j+1)*.05,edge,side,z,width)
+			var c=Vector3(a.x,a.y,z)
+			var d=Vector3(b.x,b.y,z)
+			for point in ([a,b,c,b,d,c] if edge==side else [a,c,b,b,c,d]):
+				st.set_normal(Vector3.UP*edge)
+				st.add_vertex(point)
+		G.shape(self,st.commit(),Vector3.ZERO,Vector3.ONE,IVORY).material_override=G.finish(IVORY,"enamel" if edge>0 else "steel")
 
 func deck(d):
 	var b=d.box
@@ -170,7 +279,7 @@ func animate(dt,parts,bay_temp,hp):
 		var active=parts[id].on and hp[id]>0
 		lights[id].material_override=G.paint("60ffb8" if active else "d78938")
 		if active:fans[id].rotation.y+=dt*8.
-	for label in meters.values():label.text="%.1f °C"%bay_temp
+	for id in meters:meters[id].text="%.1f °C"%parts[id].zone.degrees
 
 func solar(d):
 	solid(d.pos,d.box.size)
@@ -185,12 +294,12 @@ var travel={}
 var time=0.
 func stowed(d):
 	var b=d.box
-	slab(d.pos,b.size,IVORY,"enamel",.064)
+	slab(d.pos,b.size,IVORY,"enamel",.132)
+	panel(d.pos+Vector3(-.146,-.396,0),Vector3(.016,.19,1.75),MINT,"enamel",.007)
+	panel(d.pos+Vector3(-.146,-.508,0),Vector3(.014,.017,1.75),INK)
 	for s in [-1,1]:
-		panel(d.pos+Vector3(-.143,0,.92*s),Vector3(.068,2.27,.058),INK,"rubber")
-		for t in [-1,1]:panel(d.pos+Vector3(-.174,.88*t,.92*s),Vector3(.051,.16,.095),GOLD)
-	panel(d.pos+Vector3(-.148,-.398,0),Vector3(.035,.19,1.89),MINT)
-	for j in 7:panel(d.pos+Vector3(-.15,.32+j*.081,0),Vector3(.019,.033,1.525),"d2b48d","oak")
+		panel(d.pos+Vector3(-.127,1.05,.772*s),Vector3(.049,.048,.132),GOLD,"alloy",.021)
+		panel(d.pos+Vector3(-.138,-.992,.734*s),Vector3(.034,.044,.18),ALLOY,"alloy",.015)
 
 func phase(d,previous_width):
 	if !sections.has(d.id) or !d.side:return
@@ -208,12 +317,15 @@ func flex(dt,parts,hp):
 		if travel.has(id):
 			var t=travel[id]
 			t[1]=minf(1.,t[1]+dt*1.15)
-			scale_x=lerpf(t[0]/d.box.size.x,1.,smoothstep(0.,1.,t[1]))
+			scale_x=lerpf(t[0]/d.box.size[2 if abs(d.side)==2 else 0],1.,smoothstep(0.,1.,t[1]))
 			if t[1]>=1.:travel.erase(id)
 		var pivot=d.at
-		var basis=Basis(Vector3.BACK,angle)*Basis.from_scale(Vector3(scale_x,1,1))
+		var axis=2 if abs(d.side)==2 else 0
+		var stretch=Vector3.ONE
+		stretch[axis]=scale_x
+		var basis=Basis(Vector3.RIGHT if axis==2 else Vector3.BACK,angle)*Basis.from_scale(stretch)
 		mount[0].transform=Transform3D(basis,pivot-basis*pivot)
 		for hit in mount[1]:
 			hit[0].position=pivot+basis*(hit[1]-pivot)
-			hit[0].rotation.z=angle
-			hit[0].shape.size.x=hit[2]*scale_x
+			hit[0].rotation=Vector3(angle,0,0) if axis==2 else Vector3(0,0,angle)
+			hit[0].shape.size[axis]=hit[2]*scale_x
