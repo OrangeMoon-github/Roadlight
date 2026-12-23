@@ -51,14 +51,18 @@ func check_fan():
 	room.pieces[3].on=true
 	climate.degrees=22.
 	room.tick(1.,w.grid)
-	check(!room.pieces[3].on and climate.degrees==22.,"empty tank cuts fan power")
+	check(room.pieces[3].on and climate.degrees<22.,"electric fan independent of fuel tank")
+	w.utility.charge=0
+	w.utility.tick(.01)
+	check(!room.pieces[3].on,"empty battery cuts fan power")
+	w.utility.charge=800.
 	GameState.fuel=fuel
 
 func check_cards():
 	var ui=w.ui.inspector
 	p.offset=Vector3(0,.72,-.2)
 	for k in 5:
-		aim(room.pieces[k].pos)
+		aim(room.pieces[k].pos if k else Vector3(.788,1.15,.62))
 		await ticks(3)
 		var card=ui.card.get("fixture",{})
 		check(card.get("title")==room.LABEL[k] and card.get("grade")=="三级","inspect "+room.LABEL[k])

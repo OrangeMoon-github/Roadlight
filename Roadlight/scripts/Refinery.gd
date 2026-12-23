@@ -65,7 +65,7 @@ func tick():
 		if MOUTH.has_point(to_local(b.position)):consume(id,b)
 
 func consume(id,b):
-	if b.hp<=0 or GameState.fuel>=99.99:return false
+	if b.get_meta("kind")>=3 or b.hp<=0 or GameState.fuel>=99.99:return false
 	var amount=minf(100.-GameState.fuel,world.cargo.TYPES[b.get_meta("kind")].liters)
 	GameState.fuel+=amount
 	world.cargo.remove(id)

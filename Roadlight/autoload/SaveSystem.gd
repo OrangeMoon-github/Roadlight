@@ -17,7 +17,7 @@ func save_station(grid,cargo):
 	for bytes in car.cabin.contents():storage.append(Array(bytes))
 	var angles=[]
 	for i in 2:angles.append(-1. if car.hinges[i].powered else car.opening[i])
-	var data={"rig":car.rig.pack(),"leaves":angles,"props":Array(car.get_parent().props.pack()),"tires":car.tire_data(),"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
+	var data={"utility":car.get_parent().utility.state(),"rig":car.rig.pack(),"leaves":angles,"props":Array(car.get_parent().props.pack()),"tires":car.tire_data(),"drops":car.get_parent().supplies.dropped,"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
 		"taken":car.get_parent().supplies.taken,"cabin":car.cabin.pack(),"survivor":player_data,"loose":loose,"stations":cargo.stations,
 		"car":[car.position.x,car.position.y,car.position.z,car.rotation.y],
 		"switches":[car.headlights,car.opened[0],car.opened[1]]}
@@ -45,15 +45,15 @@ func read_station():
 			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:return {}
 	if d.state.size()!=7 or d.state[4]<1 or d.state[4]>4:return {}
 	if d.version>=4:
-		if !(d.get("cabin") is Array) or d.cabin.size()!=(12 if d.version==VERSION else 9) or !(d.get("survivor") is Array) or d.survivor.size()!=6:return {}
+		if !(d.get("cabin") is Array) or d.cabin.size() not in [9,12,19] or !(d.get("survivor") is Array) or d.survivor.size() not in [6,10]:return {}
 		if !(d.survivor[3] is Array) or d.survivor[3].size()%2:return {}
 		d.survivor[3]=PackedByteArray(d.survivor[3])
 		for i in range(3,d.cabin.size()):
 			if !(d.cabin[i] is Array) or d.cabin[i].size()!=8:return {}
 	if d.version==VERSION:
-		if !(d.get("cap") is bool) or !(d.get("storage") is Array) or d.storage.size()!=5:return {}
+		if !(d.get("cap") is bool) or !(d.get("storage") is Array) or d.storage.size() not in [5,6]:return {}
 		for cells in d.storage:
-			if !(cells is Array) or cells.size()>80 or cells.size()%2:return {}
+			if !(cells is Array) or cells.size()>162 or cells.size()%2:return {}
 			for n in cells:
 				if typeof(n) not in [TYPE_FLOAT,TYPE_INT]:return {}
 	if d.has("rig") and !preload("res://scripts/ModuleRig.gd").valid(d.rig):return {}
@@ -76,7 +76,7 @@ func read_station():
 			if !(row is Array) or row.size() not in [5,6]:return {}
 			for v in row:
 				if typeof(v) not in [TYPE_FLOAT,TYPE_INT] or !is_finite(v):return {}
-			if row[0]<0 or row[0]>=5 or row[1]<0 or row[1]>2:return {}
+			if row[0]<0 or row[0]>=14 or row[1]<0 or row[1]>2:return {}
 			if row.size()==6:
 				var id=int(row[5])
 				if id<360 or id>=408 or ids.has(id):return {}
@@ -95,7 +95,7 @@ func read_station():
 			if !(row is Array) or row.size() not in [6,10]:return {}
 			for n in row:
 				if typeof(n) not in [TYPE_FLOAT,TYPE_INT] or !is_finite(n):return {}
-			if int(row[1]) not in [0,1,2]:return {}
+			if int(row[1]) not in range(22):return {}
 	return d
 
 func restore(data,grid,cargo):
@@ -131,6 +131,7 @@ func restore(data,grid,cargo):
 				car.hinges[i].powered=false
 				car.opening[i]=data.leaves[i]
 	if data.has("rig"):car.rig.sync(data.rig,true)
+	if data.has("utility"):car.get_parent().utility.restore(data.utility)
 	car.refresh_controls()
 	var rows=data.grid.duplicate()
 	if data.version<5:

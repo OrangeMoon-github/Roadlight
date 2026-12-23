@@ -1,6 +1,7 @@
 extends Node3D
 const G=preload("res://scripts/Geo.gd")
-const TYPES = [preload("res://data/alloy.tres"),preload("res://data/coil.tres"),preload("res://data/motor.tres")]
+const Packing=preload("res://scripts/Packing.gd")
+static var TYPES = [preload("res://data/alloy.tres"),preload("res://data/coil.tres"),preload("res://data/motor.tres")]+Packing.catalogue()
 const LoadBody=preload("res://scripts/LoadBody.gd")
 const TILE=.295
 var goods={}
@@ -17,7 +18,13 @@ var labels = {}
 
 const Models=preload("res://scripts/CargoMesh.gd")
 static func model(parent,k):
+	if k>=3:return Packing.crate(parent,k,dimensions(k))
 	return Models.instance(parent,k,dimensions(k),TYPES[k].color)
+
+static func weight(k):
+	if k<3:return [3.5,2.1,8.][k]
+	if k>=19:return [92.,138.,13.][k-19]
+	return [2.,6.,17.][Packing.SIZES[k-3]]
 
 func populate(station):
 	if stations & (1<<station):return
@@ -41,7 +48,7 @@ func create(id,k,p):
 	rb.position=p
 	rb.collision_layer=4
 	rb.collision_mask=G.INTERACT_MASK|G.SECURED_LAYER
-	rb.mass=[3.5,2.1,8.][k]
+	rb.mass=weight(k)
 	rb.freeze=!multiplayer.is_server()
 	rb.continuous_cd=true
 	rb.max_contacts_reported=6

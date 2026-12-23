@@ -21,6 +21,11 @@ func _ready():
 			model(G.group(item,Vector3.DOWN*dim.y*.5),KINDS[j])
 
 func model(item,kind):
+	if kind>=5:
+		var size=SIZES[kind]
+		G.part(item,Vector3.UP*size.y*.5,size,S.COLORS[kind])
+		G.part(item,Vector3.UP*size.y*.5,Vector3(.054,size.y+.006,size.z+.006),"253e48")
+		return
 	match kind:
 		1:
 			G.cyl(item,Vector3.UP*.123,.12,.246,"449781")
@@ -85,8 +90,8 @@ func pickup(p,i):
 # Cabin and roof items ride in the car frame until explicitly lifted.
 const LIMIT=48
 const FIRST_DROP=360
-const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19)]
-const WEIGHTS=[.31,.45,.53,.84,.65]
+const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19),Vector3(.31,.2,.23),Vector3(.21,.16,.26),Vector3(.26,.16,.26),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22)]
+const WEIGHTS=[.31,.45,.53,.84,.65,1.2,.8,1.,.5,.2,.36,.38,.38,.25]
 var dropped=[]
 var loose=[]
 
@@ -203,7 +208,11 @@ func ground_target(p):
 
 func recover(p,i):
 	var kind=int(dropped[i][0])
-	if !p.life.add(kind):return "背包空间不足"
+	var meta=get_parent().utility.drop_meta
+	var key=str(dropped[i][5])
+	var food=meta.get(key,[0,100.])
+	if !p.life.add(kind,int(food[0]),food[1]):return "背包空间不足"
+	meta.erase(key)
 	var rows=dropped.duplicate()
 	rows.remove_at(i)
 	sync_drops(rows)

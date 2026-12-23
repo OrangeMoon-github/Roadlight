@@ -42,7 +42,7 @@ func solo():
 	p.offset=Vector3(.35,.72,-1.2)
 	p.update_pose()
 	for c in car.controls:
-		if c.p.z> -2. or c.key=="leave":continue
+		if c.key in ["aux1","aux2"] or c.p.z> -2. or c.key=="leave":continue
 		point(car.to_global(c.p))
 		check(car.target(p)==c.key,"standing "+c.key)
 		w.act(p,"grab",0)
@@ -213,6 +213,8 @@ func pair(host):
 		w.car.cabin.pieces[3].grade=1
 		w.supplies.sync(2)
 		w.car.cabin.lockers[6].items=[[2,1,1]]
+		w.utility.bindings[3].append(11)
+		w.utility.charge=637.
 		w.rig.hp[8]=74
 		w.rig.skin.lights[2][0]=0
 		w.rig.rebuild({})
@@ -250,6 +252,7 @@ func pair(host):
 		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
 		check(w.car.refinery.opened and w.car.cabin.lockers[6].items==[[2,1,1]],"remote cap and locker")
 		check(w.car.wheels.LB.tire.hp==68 and w.car.contacts==4,"tire and contact replication")
+		check(w.utility.bindings[3].has(11) and absf(w.utility.charge-637.)<1.,"guest receives bindings and battery state")
 		check(w.rig.hp[8]==74 and !w.rig.skin.lights[2][0] and !w.car.cabin.curtains[2].get_parent().visible,"window removal and module health replicated")
 		check(absf(w.props.bodies[260].position.x-9.8)<.04,"relocated barrel replicated")
 		var aim=point(w.car.to_global(w.car.cabin.pieces[6].pos))
@@ -262,7 +265,7 @@ func pair(host):
 		w.tablet.toggle(false)
 		w.request.rpc_id(1,"repack",w.car.cabin.Inventory.command(0,0,0,[0,0,0],32,1),Vector2.ZERO)
 		w.request.rpc_id(1,"discard",w.car.cabin.Inventory.command(0,0,0,[3,25,0],0,0),Vector2.ZERO)
-		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
+		check(w.cargo.goods.size()==35 and w.car.headlights and w.car.driver==1,"full route and driver")
 		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
 		var angles=point(w.car.to_global(Vector3(1.328,1.64,-1.155)))
 		w.request.rpc_id(1,"use",0,angles)

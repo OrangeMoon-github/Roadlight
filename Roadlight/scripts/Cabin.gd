@@ -1,17 +1,19 @@
 extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const F=preload("res://scripts/Fixtures.gd")
-const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","壁挂温度计","折叠矮凳","破旧吊柜","破旧吊柜","破旧边柜"]
+const Packing=preload("res://scripts/Packing.gd")
+const Mount=preload("res://scripts/Mount.gd")
+const LABEL=Packing.NAMES
 const QUALITY=["三级","二级","一级","特级"]
-const MOUNT=["地面","墙壁","天花板"]
-const MODE=[0,0,2,1,1,0,1,1,0]
-const STORAGE=[0,1,6,7,8]
+const MOUNT=["地面","墙壁","天花板","嵌入侧面","嵌入台面","车外壁"]
+const MODE=[0,0,2,1,1,0,1,1,0,3,4,0,0,5,1,1]
+const STORAGE=[9,1,6,7,8,11]
 const Inventory=preload("res://scripts/Inventory.gd")
 var lockers={}
-const CURTAIN=9
+const CURTAIN=16
 const SKY=CURTAIN+5
 const STEPS=SKY+1
-const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42),Vector3(.456,.356,2.28),Vector3(.456,.356,1.34),Vector3(.59,.5,.421)]
+const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42),Vector3(.456,.356,2.28),Vector3(.456,.356,1.34),Vector3(.59,.5,.421),Vector3(.436,.588,1.03),Vector3(.496,.094,.668),Vector3(.576,.86,.525),Vector3(.74,.084,1.16),Vector3(.13,.15,2.19),Vector3(.28,.54,.54),Vector3(.05,.45,.63)]
 var WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
 const HATCH=Vector3(0,2.91,1.30)
 var pieces=[]
@@ -90,10 +92,11 @@ func reset():
 	zone.degrees=22.
 	pieces.clear()
 	for k in STORAGE:lockers[k]=Inventory.new()
+	lockers[0]=lockers[9]
 	var positions=[Vector3(1.093,1.31,1.383),Vector3(-.994,1.11,.694),Vector3(.48,2.775,2.336),Vector3(1.305,2.19,1.788),Vector3(1.39,2.13,.48),Vector3.ZERO,
-		Vector3(1.217,2.682,1.29),Vector3(-1.217,2.682,1.78),Vector3(-1.106,.97,-1.16)]
+		Vector3(1.217,2.682,1.29),Vector3(-1.217,2.682,1.78),Vector3(-1.106,.97,-1.16),Vector3(.94,1.19,1.383),Vector3(1.093,1.614,1.70),Vector3(-1.107,1.15,2.31),Vector3(.91,3.16,-.08),Vector3(1.653,2.685,1.18),Vector3.ZERO,Vector3.ZERO]
 	for k in SIZE.size():
-		pieces.append({"pos":positions[k],"rot":2 if k in [3,4,6] else 0,"on":k==2,"wear":0,"placed":k!=5,"grade":0})
+		pieces.append({"pos":positions[k],"rot":2 if k in [3,4,6] else 0,"on":k in [2,11],"wear":0,"placed":k not in [5,14,15],"grade":2 if k==14 else 0})
 		refresh(k)
 	open=false
 	shades=0
@@ -109,6 +112,7 @@ func refresh(k):
 	n.rotation.y=d.rot*PI*.5
 	colliders[k].transform=n.transform
 	colliders[k].disabled=!d.placed
+	if k in [0,9,10] and pieces.size()>=11:F.island(self)
 	if k==2:
 		n.get_node("Light").visible=d.on
 		n.get_node("Bulb").material_override.emission_enabled=d.on
@@ -136,6 +140,13 @@ func select(n):
 func _process(dt):
 	for child in get_children():
 		if child.has_meta("backsplash"):child.visible=pieces[0].placed and pieces[0].pos.x>1. and absf(pieces[0].pos.z-1.383)<.01
+	var sail=models[13].get_node("Sail")
+	sail.scale.x=move_toward(sail.scale.x,1. if pieces[13].on else .01,dt*.82)
+	for signum in [-1,1]:
+		var leaf=models[9].get_node("Leaf"+str(signum))
+		var opened=world.tablet and world.tablet.opened and world.tablet.locker==9
+		leaf.rotation.y=move_toward(leaf.rotation.y,signum*1.32 if opened else 0.,dt*4.)
+	if pieces[14].on:models[14].get_node("Rotor").rotation.x+=dt*18.
 	if pieces[3].on:models[3].get_node("Rotor").rotation.x+=dt*14.
 	models[4].get_node("Degrees").text="%.1f°C"%meter_temperature()
 	for i in curtains.size():
@@ -181,8 +192,16 @@ func bounds(k,pos,rot):
 	if rot%2:s=Vector3(s.z,s.y,s.x)
 	return AABB(pos-s*.5,s)
 
+func outdoors(i):
+	var d=pieces[i]
+	if i==13 or (d.pos.y>=3. and i!=2):return true
+	if !car.rig:return false
+	for base in car.rig.parts.values():
+		if base.k==2 and base.box.grow(.035).intersects(bounds(i,d.pos,d.rot)):return true
+	return false
+
 func hit(p):
-	if !p.inside or p.driving():return -1
+	if p.driving():return -1
 	var a=to_local(p.eye())
 	var b=a+global_basis.inverse()*p.aim()*3.25
 	var best=INF
@@ -191,20 +210,22 @@ func hit(p):
 		var box
 		if i<CURTAIN:
 			var d=pieces[i]
-			if !d.placed or p.roof:continue
+			if !d.placed or (outdoors(i)!=(p.roof or !p.inside)):continue
 			box=bounds(i,d.pos,d.rot)
 		elif i<SKY:
-			if p.roof:continue
+			if p.roof or !p.inside:continue
 			var j=i-CURTAIN
 			if !curtains[j].get_parent().visible:continue
 			var span=Vector3(.12,1.28 if j<2 else 1.03,rails[j]*2)
 			box=AABB(WINDOWS[j]-span*.5,span)
+		elif !p.inside:continue
 		elif i==SKY:
 			box=AABB(HATCH-Vector3(.56,.14,.61),Vector3(1.12,.32,1.22))
 		else:
 			if !ladder.visible or p.roof:continue
 			box=ladder_bounds(extension)
 		var pt=box.intersects_segment(a,b)
+		if i in [9,10] and pt!=null and result==0:best=INF
 		if pt!=null and pt.distance_squared_to(a)<best:
 			result=i
 			best=pt.distance_squared_to(a)
@@ -229,6 +250,8 @@ func reading():
 func candidate(p,k):
 	var a=to_local(p.eye())
 	var ray=global_basis.inverse()*p.aim()
+	if k in [9,10]:return inset(k,a,ray)
+	if k==13 or p.roof or !p.inside:return outside(p,k)
 	var axis=0 if MODE[k]==1 else 1
 	var plane=1.445*signf(ray.x) if axis==0 else .72 if MODE[k]==0 else 2.86
 	var t=(plane-a[axis])/ray[axis] if absf(ray[axis])>=.015 else INF
@@ -257,6 +280,7 @@ func candidate(p,k):
 
 func valid(box,k=-1):
 	if car.rig and car.rig.reserved(box):return false
+	if world.utility and box.intersects(AABB(world.utility.BANK-Vector3(.093,.22,.20),Vector3(.19,.44,.4))):return false
 	var pod=car.rig.bay() if car.rig else {}
 	if pod and box.get_center().x< -1.50:
 		var z=pod.pos.z
@@ -287,8 +311,7 @@ func valid(box,k=-1):
 		if c.has("fitting") and !car.fittings[c.fitting].visible:continue
 		if c.key in ["side","rear"] and box.grow(.13).has_point(c.p):return false
 	if box.intersects(AABB(Vector3(-.55,.70,.69),Vector3(1.10,2.25,1.22))):return false
-	var grid=world.grid
-	if box.intersects(AABB(Vector3(-grid.WIDTH*.5,.70,grid.FRONT),Vector3(grid.WIDTH,.55,grid.DEPTH))):return false
+	if car.rig and car.rig.body_in(box,16):return false
 	for side in [-1,1]:
 		if box.intersects(AABB(Vector3(1.15 if side>0 else -1.45,.70,3.80),Vector3(.30,.62,1.52))):return false
 	for i in WINDOWS.size():
@@ -313,7 +336,7 @@ func clear_of_contents(box):
 func cycle(p,direction=1):
 	for j in pieces.size()+1:
 		p.plan=posmod(p.plan+1+direction,pieces.size()+1)-1
-		if p.plan<0 or !pieces[p.plan].placed:return
+		if p.plan<0 or (!pieces[p.plan].placed and !Packing.boxed(self,p.plan)):return
 
 func action(p,act):
 	var k=hit(p)
@@ -330,7 +353,7 @@ func action(p,act):
 		if act=="use" and p.plan>=0:
 			var d=pieces[p.plan]
 			var spot=candidate(p,p.plan)
-			if !d.placed and spot.get("ok",false):
+			if !d.placed and !Packing.boxed(self,p.plan) and spot.get("ok",false):
 				d.placed=true
 				d.pos=spot.pos
 				d.rot=spot.rot
@@ -340,18 +363,22 @@ func action(p,act):
 		elif act=="grab" and k>=0 and k<CURTAIN and p.plan<0 and p.strike<=0.:
 			for other in world.players.values():
 				if k==1 and other.sleeping:return
-			if k in lockers and !lockers[k].items.is_empty():
-				world.note(p,"请先取出柜内物品")
-				return
 			p.strike=.32
 			var d=pieces[k]
 			d.wear+=1
 			if d.wear>=3:
 				d.wear=0
-				d.on=false
 				d.placed=false
 				refresh(k)
-				world.note(p,LABEL[k]+" 已回收 · ← → / 滚轮选择后重新安装")
+				if !Packing.pack(self,k,p):
+					d.placed=true
+					refresh(k)
+					world.note(p,"没有落箱空间，请先清空附近")
+					return
+				d.on=false
+				if k>=2:world.utility.disconnect_device(k)
+				if k==0:car.rig.store_furniture([9,10].filter(func(i):return pieces[i].placed))
+				world.note(p,LABEL[k]+" 已打包 · 对准箱子用小锤按 E 拆包")
 		return
 	if k<0 or act not in ["grab","use"]:return
 	if k==SKY or k==STEPS:
@@ -374,24 +401,17 @@ func action(p,act):
 		p.bed_return=p.offset
 		p.offset=pieces[1].pos+Vector3.UP*.30
 		p.update_pose()
-	elif k in [2,3]:
-		pieces[k].on=!pieces[k].on
-		refresh(k)
+	elif k in [2,3,10,13,14]:world.note(p,world.utility.operation(p,k))
 	elif k==4:world.note(p,reading())
 	elif k==0:
-		if GameState.credits<5:world.note(p,"需要 $5 补充旅行便当")
-		elif p.life.add(2):
-			GameState.credits-=5
-			world.note(p,"旅行便当已放入背包")
-		else:world.note(p,"背包空间不足")
+		world.note(p,"岛台 · 对准嵌入柜或厨具操作")
+		return
 
 func tick(dt,grid):
-	if pieces[3].on:
-		GameState.fuel=maxf(0.,GameState.fuel-dt*.065)
-		if GameState.fuel<=0:pieces[3].on=false
 	var temps=[]
 	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
-	zone.step(dt,outdoor(),temps,true in car.opened or open,pieces[3].on and pieces[3].pos.x> -1.55,pieces[3].grade)
+	var fan=pieces[14] if pieces[14].on and pieces[14].pos.x> -1.55 else pieces[3]
+	zone.step(dt,outdoor(),temps,true in car.opened or open,fan.on and fan.pos.x> -1.55,fan.grade)
 
 func outdoor():
 	return 22.-36.*smoothstep(290.,540.,-car.position.z)
@@ -406,7 +426,7 @@ func restore_legacy(data):
 	# kitchen and hammock transforms, then validate custom placements in order.
 	reset()
 	var defaults=pack()
-	for k in 6:pieces[k].placed=false
+	for k in [0,1,2,3,4,5,9,10]:pieces[k].placed=false
 	for k in 6:
 		var row=data[k+3]
 		if !row[6]:continue
@@ -442,16 +462,32 @@ func sync(data):
 		d.wear=int(r[5])
 		d.grade=clampi(int(r[7]),0,QUALITY.size()-1)
 
+	if data.size()<=12:
+		for k in [9,10]:
+			pieces[k].placed=pieces[0].placed
+			pieces[k].pos=models[0].transform*(Vector3(-.153,-.12,0) if k==9 else Vector3(0,.304,.317))
+			pieces[k].rot=pieces[0].rot
+			refresh(k)
+		# Existing players may already have occupied the new equipment locations.
+		for k in [11,12,13]:
+			var box=bounds(k,pieces[k].pos,pieces[k].rot)
+			for j in 9:
+				if pieces[j].placed and box.intersects(bounds(j,pieces[j].pos,pieces[j].rot)):
+					pieces[k].placed=false
+					pieces[k].on=false
+					refresh(k)
+					break
+
 func contents():
 	var rows=[]
 	for k in STORAGE:rows.append(lockers[k].pack_items())
 	return rows
 
 func restore_contents(data):
-	for i in STORAGE.size():lockers[STORAGE[i]].sync_items(data[i])
+	for i in mini(STORAGE.size(),data.size()):lockers[STORAGE[i]].sync_items(data[i])
 
 func drawer(p,k):
-	if k not in lockers or !pieces[k].placed:return false
+	if k==0 or k not in lockers or !pieces[k].placed:return false
 	if k>=6:return true
 	var a=to_local(p.eye())
 	var b=a+global_basis.inverse()*p.aim()*3.25
@@ -461,10 +497,13 @@ func drawer(p,k):
 func inspect_piece(k):
 	var d=pieces[k]
 	var status="开启" if d.on else "关闭"
-	var info=["补给便当   $5","睡觉可缓慢恢复生命","照明   "+status,
+	var info=["可嵌入厨具和壁柜","睡觉可缓慢恢复生命","照明   "+status,
 		"风扇%s    /    最多降温 %d°C"%[status,zone.fan_limit(d.grade)],
-		reading(),"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size()
-	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":MOUNT[MODE[k]],"info":info}
+		reading(),"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size() if k in lockers else ""
+	if k in [2,3,10,11,12,13,14,15]:
+		info={2:"顶灯",3:"风扇 · 最多降温 %d°C"%zone.fan_limit(d.grade),10:"烹饪",11:"冷藏",12:"光伏 · 125 W",13:"遮阳篷",14:"自动恒温",15:"风景画"}[k]
+		if k not in [13,15]:info+=" · "+("未接电" if !world.utility.powered(k) else "已接入" if k in [10,12] else status)
+	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":Packing.CLASS[k]+" · "+MOUNT[MODE[k]]+" · "+Packing.SIZE_TEXT[Packing.SIZES[k]]+"型","info":info}
 
 func describe(p,ui):
 	ghost.hide()
@@ -474,7 +513,7 @@ func describe(p,ui):
 		ui.bottom.text="E 起身" if p.sleeping else "正在穿过天窗"
 		ui.inspector.clear()
 		return
-	if p.held>=0 or !p.inside or p.driving():
+	if p.held>=0 or p.driving():
 		select(null)
 		return
 	var k=ui.inspector.cabin_focus
@@ -499,7 +538,8 @@ func describe(p,ui):
 			ui.detail.text="拆除  %d / 3"%pieces[k].wear
 			return
 		var running=pieces[k].on
-		var verb=["补给便当","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇 · 消耗燃油","读取温度",""][k] if k<6 else "打开柜子"
+		var verb=["查看岛台","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇","读取温度",""][k] if k<6 else "打开柜子"
+		if k in [10,12,13,14,15]:verb={10:"烹饪",12:"查看发电板",13:"收放遮阳篷",14:"温控",15:"查看挂画"}[k]
 		if drawer(p,k):verb="打开储物柜"
 		ui.detail.text=""
 		ui.bottom.text=("E "+verb+"     " if verb else "")+"H 装备小锤     Tab 打开背包"
@@ -510,3 +550,44 @@ func describe(p,ui):
 		elif k==STEPS and !behind_ladder(p):ui.detail.text="爬上车顶" if extension>=.98 else "梯子伸缩中"
 		else:ui.detail.text="关闭天窗并收梯" if open else "开启天窗并放下伸缩梯"
 		ui.bottom.text="E / 左键 互动"
+
+func inset(k,a,ray):
+	if !pieces[0].placed:return {}
+	var base=models[0].transform
+	var local=base.affine_inverse()*a
+	var dir=base.basis.inverse()*ray
+	var top=k==10
+	if (top and dir.y>=0) or (!top and dir.x<=0):return {}
+	var at=Mount.cast(local,dir,1 if top else 0,.303 if top else -.32)
+	if at==null:return {}
+	if top:
+		at.y=.304
+		at.x=clampf(at.x,-.065,.065)
+		at.z=clampf(at.z,-.462,.462)
+	else:
+		at.x=-.153
+		at.y=clampf(at.y,-.18,-.097)
+		at.z=clampf(at.z,-.249,.249)
+	var pos=base*at
+	var rot=pieces[0].rot
+	var box=bounds(k,pos,rot)
+	return {"pos":pos,"rot":rot,"size":box.size,"ok":!car.rig.occupied(box)}
+
+func outside(p,k):
+	var hit=car.rig.target(p)
+	if !hit or hit.leaf>=0:return {}
+	var at=hit.at
+	var rot=p.place_rot
+	if k==13:
+		if abs(hit.side)!=1 or hit.id!=car.rig.coach:return {}
+		rot=0 if hit.side==1 else 2
+		at.x=hit.side*1.653
+	elif MODE[k]==0 and hit.side==0 and (at.y>2.8 or car.rig.parts.has(hit.id)):
+		at.y+=SIZE[k].y*.5+.009
+	else:return {}
+	var box=bounds(k,at,rot)
+	var ok=car.rig.free_surface(box,k,hit.id)
+	if hit.id in car.rig.parts and k!=13:
+		var support=car.rig.parts[hit.id]
+		ok=ok and support.k in [1,2] and !support.fold and Mount.supported(support.box,box,1)
+	return {"pos":at,"rot":rot,"size":box.size,"ok":ok}

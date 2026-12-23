@@ -1,11 +1,35 @@
 extends RefCounted
 const BAG=Vector2i(8,5)
-const NAMES=["燕麦棒","蔬菜罐头","旅行便当","急救包","饮用水"]
-const SIZES=[Vector2i(1,2),Vector2i(2,2),Vector2i(3,2),Vector2i(2,1),Vector2i(1,3)]
-const COLORS=["e7b55a","80ceb3","f09764","ee7674","73bee1"]
-const EFFECT=[14,25,38,24,10]
+const NAMES=["燕麦棒","蔬菜罐头","旅行便当","急救包","饮用水","重力枪","小锤","维修焊枪","接线器","野营食谱","燕麦浓汤","蔬菜炖饭","杂烩","热麦饮"]
+const SIZES=[Vector2i(1,2),Vector2i(2,2),Vector2i(3,2),Vector2i(2,1),Vector2i(1,3),Vector2i(2,2),Vector2i(1,2),Vector2i(2,1),Vector2i.ONE,Vector2i.ONE,Vector2i(2,1),Vector2i(2,1),Vector2i(2,1),Vector2i.ONE]
+const COLORS=["e7b55a","80ceb3","f09764","ee7674","73bee1","69d8c0","ffc178","f49360","95cffa","eee4ba","f4c473","8cdb91","d99572","e7ba67"]
+const EFFECT=[14,25,38,24,10,0,0,0,0,0,32,45,21,24]
 # kind, upper left tile, rotation. The host owns both consumption and moves.
 var items=[]
+var batch={}
+const QUALITY=["三级","二级","一级","特级"]
+
+static func edible(kind):
+	return kind in [0,1,2,10,11,12,13]
+
+func has_kind(kind):
+	return items.any(func(row):return row[0]==kind)
+
+func stats(row):
+	return batch.get(row[1],[0,100.])
+
+func perish(dt,chilled=false):
+	for row in items:
+		if !edible(row[0]):continue
+		var data=stats(row)
+		data[1]=maxf(0.,data[1]-dt*(.006 if chilled else .055)/(1.+data[0]*.22))
+		batch[row[1]]=data
+
+func erase_item(index):
+	var row=items[index]
+	batch.erase(row[1])
+	items.remove_at(index)
+
 
 func dimensions(kind,turn):
 	var s=SIZES[kind]
@@ -26,42 +50,54 @@ func move(index,cell,turn):
 	if index<0 or index>=items.size():return false
 	var row=[items[index][0],cell,turn%2]
 	if !fits(row,index):return false
+	var meta=stats(items[index])
+	batch.erase(items[index][1])
+	batch[cell]=meta
 	items[index]=row
 	return true
 
-func add(kind):
+func add(kind,grade=0,fresh=100.):
 	for turn in 2:
 		for i in 40:
 			var row=[kind,i,turn]
 			if fits(row):
 				items.append(row)
+				batch[i]=[grade,fresh]
 				return true
 	return false
 
 func pack_items():
-	var bytes=PackedByteArray()
-	for row in items:bytes.append_array(PackedByteArray([row[0]+8*row[2],row[1]]))
+	var bytes=PackedByteArray([254,0])
+	for row in items:
+		var meta=stats(row)
+		bytes.append_array(PackedByteArray([row[0]+32*row[2],row[1],meta[0],ceili(meta[1])]))
 	return bytes
 
 func sync_items(data):
 	items.clear()
-	for i in range(0,data.size()-1,2):
+	batch.clear()
+	var modern=data.size()>=2 and data[0]==254
+	var stride=4 if modern else 2
+	var factor=32 if modern else 8
+	for i in range(2 if modern else 0,data.size()-stride+1,stride):
 		var code=int(data[i])
-		var row=[code%8,int(data[i+1]),code/8]
-		if code>=0 and code<16 and row[0]<SIZES.size() and fits(row):items.append(row)
+		var row=[code%factor,int(data[i+1]),code/factor]
+		if code<0 or code>=factor*2 or row[0]>=SIZES.size() or !fits(row):continue
+		items.append(row)
+		if modern:batch[row[1]]=[clampi(int(data[i+2]),0,3),clampf(data[i+3],0.,100.)]
 
 # A request names the original item and tile, not its mutable list index.
 static func command(k,source,target,row,cell,turn):
-	return cell | turn<<6 | row[1]<<7 | row[0]<<13 | row[2]<<16 | source<<17 | target<<18 | k<<19
+	return (row[0]>>3)<<24 | cell | turn<<6 | row[1]<<7 | (row[0]&7)<<13 | row[2]<<16 | source<<17 | target<<18 | k<<19
 
 static func original(code):
-	return [(code>>13)&7,(code>>7)&63,(code>>16)&1]
+	return [((code>>13)&7)|((code>>24)<<3),(code>>7)&63,(code>>16)&1]
 
 static func transfer(bag,locker,code):
 	var pair=[bag,locker]
 	var src=pair[(code>>17)&1]
 	var dst=pair[(code>>18)&1]
-	var kind=(code>>13)&7
+	var kind=original(code)[0]
 	var index=src.items.find(original(code))
 	if index<0:return false
 	var cell=code&63
@@ -69,6 +105,7 @@ static func transfer(bag,locker,code):
 	if src==dst:return src.move(index,cell,turn)
 	var row=[kind,cell,turn]
 	if !dst.fits(row):return false
-	src.items.remove_at(index)
+	dst.batch[cell]=src.stats(src.items[index])
+	src.erase_item(index)
 	dst.items.append(row)
 	return true

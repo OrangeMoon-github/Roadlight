@@ -64,42 +64,6 @@ static func trim(n):
 			G.part(tiles,Vector3(1.412,1.678+j*.119,.292+i*.142),Vector3(.017,.113,.136),"d1dfc1" if (i+j)%4 else "76aaa0","enamel",.007)
 	G.part(tiles,Vector3(1.403,1.87,1.288),Vector3(.036,.024,2.228),"9a5c35","oak",.008)
 
-static func kitchenette(n):
-	G.part(n,Vector3(0,-.549,0),Vector3(.55,.082,1.50),"253b41")
-	G.part(n,Vector3(0,-.13,0),Vector3(.60,.756,1.56),"22474a")
-	G.part(n,Vector3(0,.264,0),Vector3(.67,.077,1.64),"d49658","oak",.027)
-	for j in 2:
-		var z=-.37+j*.517
-		G.part(n,Vector3(-.307,-.124,z),Vector3(.035,.70,.493),"407f7c")
-		G.part(n,Vector3(-.335,.117,z),Vector3(.017,.024,.177),"edb464","alloy",.007)
-	for i in 3:
-		var y=.113-i*.236
-		G.part(n,Vector3(-.307,y,.526),Vector3(.035,.217,.45),"eec592","oak")
-		G.part(n,Vector3(-.333,y,.526),Vector3(.018,.024,.13),TEAL,"alloy",.007)
-	G.part(n,Vector3(-.306,-.125,-.716),Vector3(.036,.70,.145),"407f7c")
-	# A cutting board with inlaid strips, recessed hob and burner grates.
-	for i in 5:
-		G.part(n,Vector3(-.244,.311,-.655+i*.113),Vector3(.106,.018,.111),"ac6a3b" if i%2 else "f6c689","oak",.006)
-	for z in [.22,.503]:
-		for i in 4:
-			var arm=G.group(n,Vector3(.019,.357,z))
-			arm.rotation.y=i*PI*.5
-			G.part(arm,Vector3(.095,0,0),Vector3(.088,.02,.016),"1b2d33","steel",.005)
-		G.cyl(n,Vector3(.019,.353,z),.073,.014,"0e2027",1.,30)
-	# Inset basin with chrome rim and a bent mixer tap.
-	G.part(n,Vector3(-.028,.309,-.407),Vector3(.452,.027,.54),"c2c4b7","steel",.012)
-	G.part(n,Vector3(-.028,.323,-.407),Vector3(.383,.012,.466),"3f5b61","alloy",.006)
-	G.cyl(n,Vector3(.032,.33,-.407),.039,.005,"bbc1b8")
-	rod(n,Vector3(.239,.30,-.407),Vector3(.239,.535,-.407),.018,"bfc7b9")
-	rod(n,Vector3(.239,.535,-.407),Vector3(.051,.535,-.407),.019,"bfc7b9")
-	rod(n,Vector3(.051,.535,-.407),Vector3(.051,.486,-.407),.02,"aabfbb")
-	G.cyl(n,Vector3(.239,.318,-.407),.041,.035,TEAL)
-	G.part(n,Vector3(0,.314,.364),Vector3(.496,.032,.669),"182e39","alloy")
-	for z in [.22,.503]:
-		G.cyl(n,Vector3(.019,.334,z),.129,.012,"768988",1.,28)
-		G.cyl(n,Vector3(.019,.341,z),.112,.009,"203641",1.,28)
-		G.cyl(n,Vector3(-.177,.348,z),.031,.039,GOLD)
-
 static func bed(n):
 	G.part(n,Vector3(0,.092,-.988),Vector3(.836,.577,.071),"775034","oak",.027)
 	for i in 6:
@@ -130,7 +94,8 @@ static func build(n,k):
 	match k:
 		6,7:locker(n,k-6)
 		8:console_locker(n)
-		0:kitchenette(n)
+		0:pass
+		9,10,11,12,13,14,15:extra(n,k)
 		1:bed(n)
 		2:
 			G.cyl(n,Vector3(0,.046,0),.224,.077,TEAL,1.,40)
@@ -184,3 +149,86 @@ static func hammer(camera):
 	n.rotation.z=-.2
 	n.hide()
 	return n
+
+static func island(room):
+	var n=room.models[0]
+	for child in n.get_children():
+		child.hide()
+		child.queue_free()
+	var transform=n.transform.affine_inverse()
+	var drawer=room.pieces[9]
+	var stove=room.pieces[10]
+	var pos=transform*drawer.pos
+	var top=transform*stove.pos
+	var holes=[Rect2(pos.z-.515,pos.y-.294,1.03,.588)] if drawer.placed else []
+	var mount=preload("res://scripts/Mount.gd")
+	for rect in mount.subtract(Rect2(-.789,-.51,1.578,.744),holes):
+		var c=rect.get_center()
+		G.part(n,Vector3(-.294,c.y,c.x),Vector3(.035,rect.size.y,rect.size.x),TEAL,"enamel",.007)
+	for rect in mount.subtract(Rect2(-.335,-.82,.67,1.64),[Rect2(top.x-.248,top.z-.334,.496,.668)] if stove.placed else []):
+		var c=rect.get_center()
+		G.part(n,Vector3(c.x,.264,c.y),Vector3(rect.size.x,.077,rect.size.y),"ddaa72","oak",.009)
+	G.part(n,Vector3(0,-.55,0),Vector3(.57,.08,1.51),IRON)
+	G.part(n,Vector3(.29,-.135,0),Vector3(.04,.74,1.573),TEAL)
+	for s in [-1,1]:
+		G.part(n,Vector3(0,-.135,s*.784),Vector3(.625,.74,.038),TEAL)
+		for j in 5:G.part(n,Vector3(-.18+j*.09,-.13,s*.806),Vector3(.026,.56,.012),"467f73")
+	for y in [-.49,.214]:G.part(n,Vector3(-.32,y,0),Vector3(.022,.025,1.565),GOLD,"alloy")
+
+static func extra(n,k):
+	match k:
+		9:
+			G.part(n,Vector3(.036,0,0),Vector3(.363,.58,1.025),IRON)
+			for s in [-1,1]:
+				var leaf=G.group(n,Vector3(-.159,0,s*.509))
+				leaf.name="Leaf"+str(s)
+				G.part(leaf,Vector3(0,0,-s*.252),Vector3(.049,.579,.502),"c88c52","oak")
+				G.part(leaf,Vector3(-.026,0,-s*.252),Vector3(.012,.492,.426),"d9a86d","oak")
+				G.part(leaf,Vector3(-.049,.094,-s*.45),Vector3(.03,.157,.024),GOLD,"alloy")
+		10:
+			G.part(n,Vector3.ZERO,Vector3(.496,.06,.668),IRON,"steel",.022)
+			for z in [-.15,.15]:
+				for j in 4:
+					var arm=G.group(n,Vector3(.02,.044,z))
+					arm.rotation.y=j*PI*.5
+					G.part(arm,Vector3(.105,.002,0),Vector3(.062,.021,.014),"849999","steel")
+				G.cyl(n,Vector3(.02,.032,z),.124,.009,"090f1a",1.,32)
+				for r in [.047,.084]:
+					var ring=TorusMesh.new()
+					ring.inner_radius=r-.004
+					ring.outer_radius=r+.004
+					G.shape(n,ring,Vector3(.02,.04,z),Vector3.ONE,"df7044")
+				G.cyl(n,Vector3(-.176,.042,z),.027,.026,GOLD)
+		11:
+			G.part(n,Vector3.ZERO,Vector3(.49,.86,.525),CREAM,"enamel",.04)
+			for i in 2:
+				G.part(n,Vector3(.25,.267 if !i else -.151,0),Vector3(.047,.287 if !i else .529,.496),TEAL)
+				G.part(n,Vector3(.286,.175 if !i else .047,0),Vector3(.043,.022,.321),GOLD,"alloy")
+			for j in 4:G.part(n,Vector3(.281,-.38,.117-j*.077),Vector3(.01,.025,.056),IRON)
+		12:
+			solar(n,Vector3(.74,.084,1.16))
+		13:
+			G.part(n,Vector3.ZERO,Vector3(.118,.135,2.18),CREAM)
+			var sail=G.group(n)
+			sail.name="Sail"
+			sail.scale.x=.01
+			for j in 16:
+				G.part(sail,Vector3(.82,-.12,(j-7.5)*.134),Vector3(1.65,.017,.134),TEAL if j%2 else CREAM,"hide",.005).rotation.z=-.147
+			G.part(sail,Vector3(1.64,-.25,0),Vector3(.06,.055,2.16),WOOD,"oak")
+			for s in [-1,1]:rod(sail,Vector3(0,0,s),Vector3(1.64,-.26,s),.026,"c89052")
+		14:
+			build(n,3)
+			G.part(n,Vector3(.136,-.208,0),Vector3(.029,.063,.144),"72ffbf")
+		15:
+			G.part(n,Vector3.ZERO,Vector3(.038,.45,.63),WOOD,"oak")
+			G.part(n,Vector3(.02,0,0),Vector3(.01,.385,.57),"76afa1")
+			G.cyl(n,Vector3(.031,.063,.108),.081,.014,GOLD).rotation.z=PI/2
+			for j in 3:G.part(n,Vector3(.033,-.122+j*.033,0),Vector3(.015,.026,.561),CREAM)
+
+static func solar(n,size):
+	G.part(n,Vector3.ZERO,size,"92aaaa","alloy")
+	for i in 5:
+		for j in 8:
+			var cell=Vector3((i-2)*size.x/5.,size.y*.5,(j-3.5)*size.z/8.)
+			G.part(n,cell,Vector3(size.x*.187,.016,size.z*.119),"203957" if (j+i)%2 else "244362","alloy",.006)
+			G.box(n,cell+Vector3.UP*.009,Vector3(.003,.002,size.z*.117),"94baca")

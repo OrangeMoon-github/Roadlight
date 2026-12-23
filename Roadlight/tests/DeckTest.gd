@@ -78,7 +78,14 @@ func _ready():
 		w.act(p,"grab",0)
 		await ticks(21)
 	check(!bed.placed,"reclaim floor bed")
-	w.act(p,"next",0)
+	var found=false
+	for parcel in w.cargo.goods.values():
+		if parcel.get_meta("kind")!=3+1:continue
+		aim(w.car.to_local(parcel.position))
+		w.act(p,"use",0)
+		found=p.plan==1
+		break
+	check(found,"recover furniture from physical box")
 	aim(Vector3(-.982,.72,.94))
 	w.act(p,"use",0)
 	check(bed.placed and absf(bed.pos.z-.94)<.001,"free bed installation")

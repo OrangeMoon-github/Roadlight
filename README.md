@@ -2,7 +2,7 @@
 
 第一人称房车回收游戏，支持单人和双人 IP 直连。沿着一条贯穿三座回收站的湖岸公路出发。可以一路开过去，也可以随时起身、走到车尾、开门下车，或把方向盘交给搭档。
 
-![湖岸公路上的房车](Screens/Alpine.png)
+![湖岸公路上的房车](Screens/CleanBody.png)
 
 ## 开始游戏
 
@@ -10,7 +10,27 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M5.0.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m5.0.1-keys.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M6.0 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m6-workshop.zip)
+
+## M6.0 房车工坊
+
+按 H 用小锤敲三下，家具就会装箱落地。小箱占 2×1 格，中箱 3×2 格，大箱 4×3 格。用重力枪搬运，用小锤对准箱子按 E 拆包。岛台、侧柜和厨具可以分别收纳。侧舱和平台可收放，侧壁可追加卷帘门与车窗。
+
+| 家具打包箱 | 岛台与嵌入式厨具 |
+| --- | --- |
+| ![三种尺寸](Screens/Crates.png) | ![独立炉灶](Screens/Cooktop.png) |
+
+长按 Tab 滑动选择装备，松开切换。按 C 拿出接线器，R 切换电力线与控制线。瞄准两个端点各按一次 E。右侧墙上可调发电机档位，车头可打开检修盖更换引擎。
+
+| 装备收藏 | 接线模式 |
+| --- | --- |
+| ![装备轮盘](Screens/WheelKit.png) | ![生活用电](Screens/Wiring.png) |
+
+灶台提供自由组合与食谱烹饪，完成料理不会自动获得配方。先到起点补给台领取食谱并阅读。更多操作参见[快速上手](快速上手.md)。
+
+| 随身背包 | 火候小游戏 |
+| --- | --- |
+| ![装备占格](Screens/ToolBag.png) | ![掌握火候](Screens/Kitchen.png) |
 
 ## M5.0 房车改装
 
@@ -26,7 +46,7 @@
 | --- | --- |
 | ![重力枪安装](Screens/Assembly.png) | ![侧舱通道](Screens/Portal.png) |
 
-扩展会增加自重、改变重心和车宽。平台可以装货，侧挂平台可收起。薄型冷机消耗燃油，所在舱室单独控温。组件有独立耐久，靠近后用 **V** 切换维修焊枪。
+扩展会增加自重、改变重心和车宽。平台可以装货，侧挂平台可收起。薄型冷机需要接电，所在舱室单独控温。组件有独立耐久，靠近后用 **V** 切换维修焊枪。
 
 | 侧舱与薄型冷机 | 维修焊枪 |
 | --- | --- |
@@ -120,7 +140,7 @@
 
 ## 房车生活
 
-侧门旁的厨台带水槽和灶台，墙上有风扇和温度计。对面是靠窗单人床，上方有吊柜。靠近后按 E 操作。抬头对准车顶的橙色把手按 E，天窗打开后对准梯子再按 E 就能上车顶。
+侧门旁的岛台配有独立厨具和嵌入柜，墙上有风扇和温度计。对面是靠窗单人床，上方有吊柜。靠近后按 E 操作。抬头对准车顶的橙色把手按 E，天窗打开后对准梯子再按 E 就能上车顶。
 
 ![伸缩梯和天窗](Screens/Ladder.png)
 ![从车顶俯瞰公路](Screens/Roof.png)
@@ -154,6 +174,7 @@
 
 ## 版本与资源
 
+- [m6-workshop](https://github.com/OrangeMoon-github/Roadlight/tree/m6-workshop) 增加家具打包、电力与控制线路、装备轮盘、可换引擎和烹饪。
 - [m5-modules](https://github.com/OrangeMoon-github/Roadlight/tree/m5-modules) 加入可换车厢、动态门窗、侧舱、平台、冷机、临时仓库和焊枪。
 - [m4.3-gravity](https://github.com/OrangeMoon-github/Roadlight/tree/m4.3-gravity) 加入抓点牵引、可摆动车门、场景刚体和背包掉落物碰撞，修复关门缝隙。
 - [m4.2-suspension](https://github.com/OrangeMoon-github/Roadlight/tree/m4.2-suspension) 缩短车头，加入四轮独立悬挂、轮胎信息卡和错位减速带。

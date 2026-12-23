@@ -234,7 +234,7 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
 			if car.position.z<GameState.END_Z+9:detail.text="测试路终点 · 按 S 倒车"
 	elif p.inside:
-		bottom.text="T 出售  $%d    车外油箱盖压油    R 升级"%grid.total() if shop else "E 互动    H 小锤    Tab 背包    空格 跳跃"
+		bottom.text="T 出售  $%d    车外油箱盖压油    U 升级中控"%grid.total() if shop else "E 互动    H 小锤    C 接线    Tab 背包 / 长按轮盘"
 	else:
 		bottom.text="左键 牵引    E 互动    G 车辆装配    V 焊枪    空格 跳跃"
 		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))

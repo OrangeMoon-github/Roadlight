@@ -169,8 +169,6 @@ for s in [-1,1]:
         box("Marker",(1.57*s,y,2.75),(.052,.161,.056),.022,amber)
     for y in [-5.49]:
         box("BodySeam",(s*1.546,y,1.721),(.012,.022,2.15),.004,alloy)
-    box("DoorHandleInset",(s*1.558,1.39,1.392),(.034,.289,.091),.016,dark)
-    box("DoorHandle",(s*1.586,1.38,1.398),(.048,.236,.048),.019,alloy)
     for y in (-4.56,2.06):
         # The liner covers the inside of the aperture without filling the wheel travel.
         plate=drum("WheelBackplate",(s*(1.127 if y>0 else 1.22),y,.52),.732,.014,dark,r=.002)
@@ -184,25 +182,10 @@ for s in [-1,1]:
     for y,d in [(-2.88,1.65),(-1.46,.92),(.54,.58)]:
         if (s>0 and y>0) or (s<0 and y<0):continue
         box("Sill",(s*1.54,y,.572),(.076,d,.139),.029,trim)
-    for y,d in [(-3.11,1.07),(-1.77,.83),(-.52,.62)]:
-        if (s>0 and y> -3) or (s<0 and y<0):continue
-        box("UtilitySeal",(s*1.549,y,.914),(.039,d,.50),.018,trim)
-        box("UtilityDoor",(s*1.565,y,.914),(.038,d-.036,.469),.018,white)
-        if d==1.07:
-            for k in range(6):
-                box("Louvre",(s*1.591,y,.821+.046*k),(.024,.70,.021),.009,alloy)
-        else:
-            for h in [-.16,.16]:
-                box("Catch",(s*1.59,y+h,.738),(.038,.089,.038),.012,alloy)
-            drum("Lock",(s*1.59,y,1.072),.038,.022,trim,r=.004)
     # Twin wiper arms lie on the sloping windshield.
     line("WiperArm",(s*.99,3.282,1.452),(s*.59,3.197,1.646),.028,dark)
     line("WiperBlade",(s*1.14,3.172,1.707),(s*.087,3.238,1.566),.032,dark)
     box('CabSignal',(1.551*s,2.87,1.302),(.069,.193,.084),.028,amber)
-box("RolloutAwning",(1.604,-1.845,2.831),(.146,6.78,.17),.057,white)
-box("AwningTrack",(1.667,-1.845,2.802),(.032,6.66,.038),.013,alloy)
-for y in (-5.169,1.48):
-    box("AwningEnd",(1.609,y,2.833),(.165,.135,.183),.037,trim)
 for y in (-3.65,1.35):
     box("RoofVentBase",(0,y,3.034),(1.3,.91,.088),.038,trim)
     box("RoofVent",(0,y,3.128),(1.23,.85,.174),.079,white)

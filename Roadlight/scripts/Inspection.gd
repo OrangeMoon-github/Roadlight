@@ -111,6 +111,7 @@ func control_label(camera,car,control):
 		text+="   /   "+("未安装" if !d.placed else "已开启" if lit else "缺油" if key=="fan" and GameState.fuel<=0 else "已关闭")
 	elif key=="horn":
 		lit=car.horn_time>0.
+	if key in car.get_parent().utility.KEYS and control.p.z< -2.:text=car.LABELS[key]+"  →  "+car.get_parent().utility.targets(key)
 	var pt=camera.unproject_position(point)
 	pt.y-=clampf(control.r*size.y*.65/camera.global_position.distance_to(point),20.,124.)
 	var width=FONT.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+45.
@@ -300,7 +301,9 @@ func _draw():
 	var hit=hits.get(focus)
 	words(pos+Vector2(16,31),d.title,21,CREAM)
 	words(pos+Vector2(142,29),d.category,15,c,98,HORIZONTAL_ALIGNMENT_RIGHT)
-	words(pos+Vector2(16,54),"占格 %d×%d    /    压油 %d L"%[card.footprint.x,card.footprint.y,d.liters],14,SUB)
+	if card.kind>=3:
+		words(pos+Vector2(16,54),"占格 %d×%d   ·   保留货物"%[card.footprint.x,card.footprint.y],14,SUB)
+	else:words(pos+Vector2(16,54),"占格 %d×%d    /    压油 %d L"%[card.footprint.x,card.footprint.y,d.liters],14,SUB)
 	words(pos+Vector2(166,54),"$ %d"%d.value,16,Color("ffca67"),74,HORIZONTAL_ALIGNMENT_RIGHT)
 	var y=54
 	for line in card.extra:

@@ -48,10 +48,10 @@ func key(code):
 	await ticks(2)
 
 func storage():
-	for k in [6,7,8,0,1]:
+	for k in [6,7,8,9,1]:
 		p.offset=Vector3(.03,.72,.48 if k!=8 else -.13)
 		var at=room.pieces[k].pos
-		if k==0:at=Vector3(.75,1.,1.21)
+		if k==9:at=Vector3(.75,1.,1.21)
 		if k==1:at=Vector3(-.57,.91,.68)
 		aim(at)
 		act()
@@ -64,15 +64,15 @@ func storage():
 	await ticks(14)
 	var inv=room.lockers[6]
 	await drag(0,20,1,39,true)
-	check(inv.items.is_empty() and p.life.items.size()==6,"edge rejects rotated bottle")
+	check(inv.items.is_empty() and p.life.items.size()==10,"edge rejects rotated bottle")
 	await drag(0,20,1,4,true)
-	check(inv.items==[[4,4,1]] and p.life.items.size()==5,"rotated deposit")
+	check(inv.items==[[4,4,1]] and p.life.items.size()==9,"rotated deposit")
 	await drag(0,0,1,5)
-	check(inv.items.size()==1 and p.life.items.size()==5,"overlap rejected")
+	check(inv.items.size()==1 and p.life.items.size()==9,"overlap rejected")
 	await drag(0,0,1,0)
 	check(inv.items.has([0,0,0]) and inv.items.size()==2,"drag deposit")
 	await drag(1,0,0,0)
-	check(inv.items==[[4,4,1]] and p.life.items.size()==5,"drag withdraw")
+	check(inv.items==[[4,4,1]] and p.life.items.size()==9,"drag withdraw")
 	await key(KEY_ESCAPE)
 	var request=room.Inventory.command(6,1,0,[4,4,1],32,1)
 	aim(room.pieces[7].pos)
@@ -81,7 +81,7 @@ func storage():
 	aim(room.pieces[6].pos)
 	act("hammer")
 	act("grab")
-	check(room.pieces[6].wear==0 and inv.items.size()==1,"cannot dismantle occupied cabinet")
+	check(room.pieces[6].wear==1 and inv.items.size()==1,"hammer preserves stored contents")
 	act("hammer")
 	w.car.refinery.opened=true
 	SaveSystem.save_station(w.grid,w.cargo)
@@ -94,13 +94,20 @@ func storage():
 	check(inv.items==[[4,4,1]] and w.car.refinery.opened,"cabinet and cap survive disk round trip")
 	w.act(p,"store",request)
 	w.act(p,"store",request)
-	check(inv.items.is_empty() and p.life.items.size()==6,"duplicate request transfers once")
+	check(inv.items.is_empty() and p.life.items.size()==10,"duplicate request transfers once")
 	act("hammer")
 	for i in 3:
 		act("grab")
 		await ticks(21)
 	check(!room.pieces[6].placed,"empty cabinet reclaimed")
-	act("prev")
+	var found=false
+	for b in w.cargo.goods.values():
+		if b.get_meta("kind")!=3+6:continue
+		aim(w.car.to_local(b.position))
+		w.act(p,"use",0)
+		found=p.plan==6
+		break
+	check(found,"recover furniture from physical box")
 	aim(Vector3(1.445,2.676,1.26))
 	act()
 	check(room.pieces[6].placed,"cabinet mounts on wall")
@@ -118,7 +125,7 @@ func storage():
 	room.reset()
 	w.cargo.clear_all()
 	SaveSystem.restore(old,w.grid,w.cargo)
-	check(room.pieces.size()==9 and room.pieces[6].placed and room.lockers[6].items.is_empty(),"old save gains empty lockers")
+	check(room.pieces.size()==16 and room.pieces[6].placed and room.lockers[6].items.is_empty(),"old save gains empty lockers")
 
 func item_menu():
 	p.inside=false

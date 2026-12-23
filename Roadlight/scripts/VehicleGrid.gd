@@ -91,7 +91,7 @@ func center(i,k,angle):
 func fits(i,k,angle):
 	var list=space(i,k,angle)
 	if list.is_empty():return false
-	if module_id==1:
+	if get_parent().rig:
 		var size=Cargo.dimensions(k)
 		if angle%2:size=Vector3(size.z,size.y,size.x)
 		var box=AABB(position+center(i,k,angle)-size*.5,size)
@@ -109,7 +109,7 @@ func can_reach(p):
 	var a=to_local(p.eye())
 	var car=get_parent()
 	var rear=car.opening[1]>.8 and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
-	var side=car.opening[0]>.85 and a.x*car.rig.skin.side>1.4 and absf(a.x)<3.8 and absf(a.z-car.rig.skin.center)<1.08
+	var side=car.rig.skin.passage(a)!=0 or car.opening[0]>.85 and a.x*car.rig.skin.side>1.4 and absf(a.x)<3.8 and absf(a.z-car.rig.skin.center)<1.08
 	return rear or side
 
 # A raised lid can obscure the floor several tiles behind the actual load.
@@ -175,7 +175,7 @@ func preview(p,goods):
 	return i
 
 func put(i,k,angle=0,hp=100):
-	if k<0 or k>2 or hp<=0 or !fits(i,k,angle):return false
+	if k<0 or k>=Cargo.TYPES.size() or hp<=0 or !fits(i,k,angle):return false
 	for cell in space(i,k,angle):cells[cell]=i
 	loads[i]={"kind":k,"turn":angle,"hp":hp}
 	var n=Cargo.model(self,k)
@@ -223,23 +223,30 @@ func total():
 func sell():
 	var amount=total()
 	GameState.credits+=amount
-	for i in loads.keys():erase(i)
+	for i in loads.keys():
+		if loads[i].kind<3:erase(i)
 	return amount
 
 func pack():
 	var data=PackedByteArray()
 	for i in loads:
 		var d=loads[i]
-		data.append_array(PackedByteArray([i,d.kind+d.turn*4,d.hp]))
+		data.append_array(PackedByteArray([i,d.kind+d.turn*4 if d.kind<3 else 16+d.kind*4+d.turn,d.hp]))
 	return data
+
+static func decode_kind(code):
+	return code%4 if code<16 else (code-16)/4
+
+static func decode_angle(code):
+	return code/4 if code<16 else code%4
 
 func sync(data):
 	if data.size()%3!=0:return
 	var seen=[]
 	for j in range(0,data.size(),3):
 		var i=int(data[j])
-		var k=int(data[j+1])%4
-		var a=int(data[j+1])/4
+		var k=decode_kind(int(data[j+1]))
+		var a=decode_angle(int(data[j+1]))
 		if i not in loads or loads[i].kind!=k or loads[i].turn!=a:
 			# Replacement may overlap a previous multi-cell box.
 			clear_slots(data)
@@ -252,4 +259,4 @@ func sync(data):
 func clear_slots(data):
 	for i in loads.keys():erase(i)
 	for j in range(0,data.size(),3):
-		put(int(data[j]),int(data[j+1])%4,int(data[j+1])/4,int(data[j+2]))
+		put(int(data[j]),decode_kind(int(data[j+1])),decode_angle(int(data[j+1])),int(data[j+2]))

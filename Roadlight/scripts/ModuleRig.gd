@@ -3,17 +3,18 @@ extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const Grid=preload("res://scripts/VehicleGrid.gd")
 const Art=preload("res://scripts/ModuleArt.gd")
-const NAMES=["标准旅行舱","侧挂货舱","折叠平台","折叠平台","薄型冷机","薄型冷机","高顶保温舱","标准侧门","标准尾门","加固侧门","加固尾门","右驾驶窗","左驾驶窗","旅行窗","全景窗","全景窗","侧舱窗"]
-const MASS=[0.,295.,61.,61.,44.,44.,152.,0.,0.,19.,34.,0.,0.,0.,0.,0.,0.]
-const STOCK=[[],[1],[2,3],[4,5]]
-const TOOL=["检查组件","侧挂货舱","折叠平台","薄型冷机","更换主车厢","安装车门","安装车窗","维修焊枪"]
+const NAMES=["标准旅行舱","侧挂货舱","折叠平台","折叠平台","薄型冷机","薄型冷机","高顶保温舱","标准侧门","标准尾门","加固侧门","加固尾门","右驾驶窗","左驾驶窗","旅行窗","全景窗","全景窗","侧舱窗","光伏阵列"]
+const MASS=[0.,295.,61.,61.,44.,44.,152.,0.,0.,19.,34.,0.,0.,0.,0.,0.,0.,26.]
+const STOCK=[[],[1],[2,3],[4,5],[],[],[],[17]]
+const TOOL=["检查组件","侧挂货舱","折叠平台","薄型冷机","更换主车厢","安装车门","安装车窗","光伏阵列","维修焊枪"]
 const BAY=1
 const DECK=2
 const PUMP=3
 const COACH=4
 const DOOR=5
 const WINDOW=6
-const WELD=7
+const SOLAR=7
+const WELD=8
 var skin
 var car
 var world
@@ -33,7 +34,8 @@ var moment=Vector3.ZERO
 var overhang=Vector2.ZERO
 var cooldown=0.
 var probe=BoxShape3D.new()
-var display
+var previous_widths={}
+var shed=[]
 var loaded_mass=0.
 
 func _ready():
@@ -58,6 +60,8 @@ func _ready():
 
 func reset():
 	coach=0
+	shed.clear()
+	previous_widths.clear()
 	skin.reset()
 	hp=[]
 	for i in NAMES.size():hp.append(100)
@@ -69,7 +73,7 @@ func reset():
 	rebuild({})
 
 func bay():
-	return parts.get(1,{})
+	return parts[1] if parts.has(1) and !parts[1].fold else {}
 
 func available(k):
 	for i in STOCK[k]:
@@ -82,11 +86,16 @@ func make_part(id,k,parent,side,at,turn,fold=false):
 		size=Vector3(1.22,.14,1.56)
 		if turn:size=Vector3(size.z,size.y,size.x)
 		if fold:size=Vector3(.154,.18,size.z)
+	if k==SOLAR:
+		size=Vector3(1.06,.095,1.42) if !turn else Vector3(1.42,.095,1.06)
+		if side:size=Vector3(size.y,size.x,size.z)
 	if k==PUMP:
 		size=Vector3(.54,.251,.72) if !turn else Vector3(.72,.251,.54)
 		if side:size=Vector3(size.y,size.x,size.z)
 	var pos=at+Vector3.RIGHT*side*size.x*.5 if side else at+Vector3.UP*size.y*.5
-	if k==BAY:pos=Vector3(-2.146,1.76,at.z)
+	if k==BAY:
+		if fold:size.x=.29
+		pos=Vector3(-1.496-size.x*.5,1.76,at.z)
 	return {"id":id,"k":k,"parent":parent,"side":side,"at":at,"pos":pos,"turn":turn,"fold":fold,"on":false,"box":AABB(pos-size*.5,size)}
 
 func racks():
@@ -112,9 +121,13 @@ func rebuild(loads):
 	art=Art.new()
 	add_child(art)
 	art.build(self)
+	for d in parts.values():
+		if previous_widths.has(d.id) and previous_widths[d.id]!=d.box.size.x:art.phase(d,previous_widths[d.id])
+	previous_widths.clear()
+	for d in parts.values():previous_widths[d.id]=d.box.size.x
 	car.refresh_controls()
 	for d in parts.values():
-		if d.k==PUMP or d.fold:continue
+		if d.k in [PUMP,SOLAR] or d.fold:continue
 		var grid=Grid.new()
 		var b=d.box
 		var at=Vector3(d.pos.x,.719 if d.k==BAY else b.end.y+.013,d.pos.z)
@@ -138,6 +151,8 @@ func reweigh():
 	moment=Vector3.ZERO
 	overhang=Vector2.ZERO
 	add_mass(MASS[coach],Vector3(0,2.66,3.93))
+	for row in skin.extra:
+		if row:add_mass(35. if !row[0] else 14.,Vector3(1.5*row[1],row[2],row[3]))
 	for i in 2:
 		if doors[i]>=0:add_mass(MASS[doors[i]],car.leaf_hits[i].position)
 	for d in parts.values():
@@ -147,7 +162,7 @@ func reweigh():
 	loaded_mass=0.
 	for grid in grids.values():
 		for i in grid.loads:
-			var kg=[3.5,2.1,8.][grid.loads[i].kind]
+			var kg=Grid.Cargo.weight(grid.loads[i].kind)
 			add_mass(kg,grid.position+grid.installed[i].position)
 			loaded_mass+=kg
 
@@ -173,6 +188,7 @@ func portal(z):
 	return AABB(Vector3(-1.56,.68,z-.51),Vector3(1.17,2.14,1.02))
 
 func reserved(box):
+	if skin.conflicts(box.grow(.17)):return true
 	if doors[0]>=0 and skin.access(skin.side,skin.center).intersects(box):return true
 	if doors[1]>=0 and path_box(1,0.).grow(.13).intersects(box):return true
 	if bay() and portal(bay().pos.z).intersects(box):return true
@@ -187,10 +203,14 @@ func affected(d):
 	return result
 
 func store_furniture(indices):
+	if 0 in indices:
+		for child in [9,10]:
+			if car.cabin.pieces[child].placed and !indices.has(child):indices.append(child)
 	for k in indices:
 		var piece=car.cabin.pieces[k]
 		piece.on=false
 		piece.placed=false
+		if k>=2:world.utility.disconnect_device(k)
 		car.cabin.refresh(k)
 		if !stored.has(k):stored.append(k)
 
@@ -217,6 +237,7 @@ func target(p):
 	if leaf>=0:id=doors[leaf]
 	elif id==1 and skin.window_index(at)==5:id=16
 	elif !parts.has(id) and skin.window_index(at)>=0:id=11+skin.window_index(at)
+	if shape.has_meta("extra"):return {"id":coach,"at":at,"side":int(signf(at.x)),"leaf":-1,"extra":shape.get_meta("extra")}
 	if shape.has_meta("wheel_slot"):return {}
 	var side=0 if normal.y>.8 else int(signf(normal.x)) if absf(normal.x)>.8 else 2
 	return {"id":id,"leaf":leaf,"at":at,"side":side}
@@ -224,7 +245,7 @@ func target(p):
 func plan(p,hit):
 	var k=p.gear
 	if !hit:return {"why":"瞄准车身外壁或车顶"}
-	if !GameState.parked or absf(car.speed)>.12:return {"why":"请先停车"}
+	if hit.has("extra"):return {"why":"右键回收附加门窗"}
 	if k==DOOR:return skin.door_plan(hit,p.spin)
 	if k==WINDOW:return skin.glass_plan(hit,p.spin)
 	if k==COACH:
@@ -236,7 +257,7 @@ func plan(p,hit):
 			if d.parent==0 and !d.side and top.intersects(d.box):return {"why":"先拆下后半部车顶组件"}
 		if occupied(top):return {"why":"请清空后舱顶部"}
 		return {"id":6-coach,"box":top,"store":affected(AABB(Vector3(-1.13,2.7,2.58),Vector3(2.26,.25,2.7))) if !coach else affected(top),"why":""}
-	if k not in [BAY,DECK,PUMP]:return {"why":""}
+	if k not in [BAY,DECK,PUMP,SOLAR]:return {"why":""}
 	var id=available(k)
 	if id<0:return {"why":"库存已用完 · 右键回收"}
 	if hit.leaf>=0:return {"why":"保留门板活动空间"}
@@ -245,14 +266,14 @@ func plan(p,hit):
 	var at=hit.at
 	if hit.id==16:parent=1
 	if k==BAY:
-		if side!=-1 or at.x> -1.4 or parent or at.z<1.06 or at.z>3.22:return {"why":"对准左侧两扇生活区车窗之间的墙面"}
-		at=Vector3(-1.5,1.76,clampf(at.z,1.55,2.73))
+		if side!=-1 or at.x> -1.4 or parent or at.z<-.23 or at.z>2.77:return {"why":"对准左侧两扇生活区车窗之间的墙面"}
+		at=Vector3(-1.5,1.76,clampf(at.z,-.21,2.73))
 	elif parent:
 		if side==2:return {"why":"选择平整的外壁或上表面"}
 		var mount=parts[parent]
-		if !hp[parent] or mount.fold or mount.k==PUMP:return {"why":"该组件无法承重"}
+		if !hp[parent] or mount.fold or mount.k in [PUMP,SOLAR]:return {"why":"该组件无法承重"}
 		if side and (mount.k!=BAY or side!=-1):return {"why":"请选择组件的承重面"}
-		if !side and mount.k==DECK and k!=PUMP:return {"why":"平台上只能加装机械设备"}
+		if !side and mount.k==DECK and k not in [PUMP,SOLAR]:return {"why":"平台上只能加装机械设备"}
 		if side:at.x=mount.box.position.x-.013
 		else:at.y=mount.box.end.y+.014
 	else:
@@ -267,11 +288,12 @@ func plan(p,hit):
 
 func invalid(d):
 	var b=d.box
+	if skin.conflicts(b.grow(.08)):return "与门窗重叠"
+	if affected(b):return "与家具重叠"
 	if d.parent:
 		if d.parent==1 and skin.bay_glass and skin.bay_pane(bay().pos.z).grow(.024).intersects(b):return "请避开侧舱车窗"
-		var base=parts[d.parent].box.grow(.015)
-		for axis in [1 if d.side else 0,2]:
-			if b.position[axis]<base.position[axis] or b.end[axis]>base.end[axis]:return "底座太小 · 移向中心或按 R 转向"
+		var base=parts[d.parent].box.grow(.013)
+		if !preload("res://scripts/Mount.gd").supported(base,b,0 if d.side else 1):return "底座太小 · 移向中心或按 R 转向"
 	elif d.side and d.k!=BAY:
 		if b.position.z< -1.1 or b.end.z>5.56 or b.position.y<.67 or b.end.y>2.78:return "超出承重侧壁"
 		if d.side>0 and b.intersects(AABB(Vector3(1.39,.54,1.19),Vector3(1.23,1.49,1.14))):return "请避开油箱盖"
@@ -293,6 +315,7 @@ func invalid(d):
 		if doors[i]>=0 and interferes(i,b):return "请避开车门展开路径"
 	for other in parts.values():
 		if other.id!=d.id and other.id!=d.parent and b.grow(.012).intersects(other.box):return "与已安装组件重叠"
+	if b.intersects(AABB(Vector3(1.29,1.67,2.81),Vector3(.23,.45,.4))):return "与电源重叠"
 	if occupied(b.grow(-.013)):return "有人员、货物或场景物件阻挡"
 	if d.k==BAY:
 		var access=portal(d.pos.z)
@@ -302,6 +325,11 @@ func invalid(d):
 		for p in world.players.values():
 			if p.sleeping:return "请先起床"
 	return ""
+
+func supported_items(d):
+	if d.fold or d.k not in [BAY,DECK]:return []
+	var b=d.box
+	return affected(AABB(Vector3(b.position.x,b.end.y,b.position.z),Vector3(b.size.x,.027,b.size.z)))
 
 func locked(id):
 	if id not in parts:return "请对准已安装的组件"
@@ -318,7 +346,9 @@ func commit(plan_data,k):
 	if plan_data.why!="":return plan_data.why
 	var id=plan_data.id
 	store_furniture(plan_data.get("store",[]))
-	if k==COACH:coach=id
+	if plan_data.has("extra"):
+		skin.extra.append(plan_data.extra)
+	elif k==COACH:coach=id
 	elif k==DOOR:
 		var i=plan_data.leaf
 		if doors[i]<0:
@@ -339,19 +369,25 @@ func commit(plan_data,k):
 
 func remove(hit):
 	if !hit:return "请瞄准组件"
-	if hit.leaf>=0:
+	if hit.has("extra"):
+		if occupied(skin.extra_box(hit.extra).grow(.07)):return "请清空门口"
+		skin.extra[hit.extra]=[]
+		world.utility.disconnect_device(200+hit.extra)
+	elif hit.leaf>=0:
 		var i=hit.leaf
 		if occupied(path_box(i,0.).grow(.055)):return "请清空门口"
 		if car.hinges[i].holder:return "请先松开车门"
 		doors[i]=-1
 		car.hinges[i].reset()
 	elif hit.id==16:skin.bay_glass=false
-	elif hit.id>=11:
+	elif hit.id in range(11,16):
 		skin.lights[hit.id-11][0]=0
 	else:
 		var reason=locked(hit.id)
 		if reason:return reason
 		if hit.id==1:store_furniture(affected(parts[1].box))
+		store_furniture(supported_items(parts[hit.id]))
+		world.utility.disconnect_device(hit.id+20)
 		parts.erase(hit.id)
 	rebuild(racks())
 	return "已收入车辆组件库"
@@ -360,15 +396,27 @@ func interact(id):
 	var d=parts[id]
 	if !hp[id]:return "组件损坏 · V 切换焊枪"
 	if d.k==PUMP:
-		if !d.on and GameState.fuel<=0:return "燃油不足"
+		if !d.on and !world.utility.powered(20+id):return "冷机未接电"
 		d.on=!d.on
 		return "冷机已开启" if d.on else "冷机已关闭"
-	if d.k==DECK and d.side:
+	if d.k in [DECK,BAY] and d.side:
 		var reason=locked(id)
 		if reason:return reason
-		var next=make_part(id,DECK,d.parent,d.side,d.at,d.turn,!d.fold)
+		var next=make_part(id,d.k,d.parent,d.side,d.at,d.turn,!d.fold)
+		if d.k==BAY:
+			if !d.fold:
+				store_furniture(affected(d.box))
+				store_furniture(supported_items(d))
+			else:
+				if occupied(portal(d.pos.z)):return "请清空侧舱通道"
+				if invalid(next):return invalid(next)
+				store_furniture(affected(portal(d.pos.z)))
+			parts[id]=next
+			rebuild(racks())
+			return "侧舱已收起" if next.fold else "侧舱已展开"
 		reason=invalid(next)
 		if reason:return reason
+		if !d.fold:store_furniture(supported_items(d))
 		parts[id]=next
 		rebuild(racks())
 		return "平台已收起" if next.fold else "平台已展开"
@@ -385,8 +433,11 @@ func action(p,key):
 	if p.gear<0:
 		if key=="use" and !p.driving() and !p.hammer and p.held<0:
 			var hit=target(p)
-			if hit and parts.has(hit.id) and (parts[hit.id].k==PUMP or (parts[hit.id].k==DECK and parts[hit.id].side)):
-				world.note(p,interact(hit.id) if GameState.parked or parts[hit.id].k==PUMP else "请先停车")
+			if hit and hit.has("extra"):
+				skin.toggle_extra(hit.extra)
+				return true
+			if hit and parts.has(hit.id) and ((parts[hit.id].k==BAY and !p.inside) or parts[hit.id].k==PUMP or (parts[hit.id].k==DECK and parts[hit.id].side)):
+				world.note(p,interact(hit.id) )
 				return true
 		return false
 	if key=="hammer":
@@ -403,16 +454,18 @@ func action(p,key):
 	if p.gear==WELD:
 		if key=="throw":p.gear=-1
 		elif hit and hit.id>=0 and p.welding<=0.:
-			if car.to_global(hit.at).distance_to(p.eye())>3.8:world.note(p,"请靠近受损组件")
+			if hit.has("extra") and car.to_global(hit.at).distance_to(p.eye())<=3.8:
+				var d=skin.extra[hit.extra]
+				d[5]=mini(100,d[5]+25)
+				p.welding=.33
+			elif car.to_global(hit.at).distance_to(p.eye())>3.8:world.note(p,"请靠近受损组件")
 			elif hp[hit.id]==100:world.note(p,"组件完好")
 			else:
 				p.welding=.33
 				hp[hit.id]=mini(100,hp[hit.id]+25)
 				world.note(p,NAMES[hit.id]+"  ·  耐久 %d / 100"%hp[hit.id])
 		return true
-	if !GameState.parked or absf(car.speed)>.12:
-		world.note(p,"停车后才能改装")
-		return true
+
 	var msg="← → / 滚轮选择组件，右键拆下"
 	if key=="throw":msg=remove(hit)
 	elif p.gear>0:
@@ -432,7 +485,7 @@ func cabin_step(q,previous,through_door):
 			q.z=clampf(q.z,center-half,center+half)
 			if absf(q.z-center)>.236:q.x=minf(q.x,-1.79)
 		if absf(q.z-center)<=.237 or previous.x< -1.18:limit=-2.445
-	q.x=clampf(q.x,-1.7 if through_door and skin.side<0 else limit,1.7 if through_door and skin.side>0 else 1.18)
+	q.x=clampf(q.x,-1.7 if through_door and skin.passage(q)<0 else limit,1.7 if through_door and skin.passage(q)>0 else 1.18)
 	return q
 
 func roof_step(q,previous,lift):
@@ -478,18 +531,29 @@ func degrees(p):
 	return car.cabin.zone.degrees
 
 func tick(dt):
+	skin.animate(dt)
+	for id in shed.duplicate():
+		if parts.has(id) and hp[id]<=0 and locked(id)=="":
+			var d=parts[id]
+			if id==1:store_furniture(affected(d.box))
+			store_furniture(supported_items(d))
+			world.utility.disconnect_device(20+id)
+			parts.erase(id)
+			rebuild(racks())
+			fracture(d)
+		shed.erase(id)
 	cooldown=maxf(0.,cooldown-dt)
 	for i in stored.duplicate():
 		if car.cabin.pieces[i].placed:stored.erase(i)
 	var cold=[false,false]
 	for d in parts.values():
 		if d.k==PUMP and d.on:
-			if !hp[d.id] or GameState.fuel<=0:d.on=false
+			if !hp[d.id] or !world.utility.powered(20+d.id):d.on=false
 			else:
 				var parent=d.parent
 				while parent and parent!=1:parent=parts[parent].parent
 				cold[parent]=true
-				GameState.fuel=maxf(0.,GameState.fuel-dt*.085)
+
 	# The main and side cabins never exchange heat. Limit the shift of the
 	# equilibrium temperature instead of subtracting degrees once per frame.
 	var room=car.cabin
@@ -499,7 +563,7 @@ func tick(dt):
 	if bay():
 		var inputs=[]
 		for load_data in grids[1].loads.values():inputs.append(Grid.Cargo.TYPES[load_data.kind].temperature)
-		var fan=room.pieces[3]
+		var fan=room.pieces[14] if room.pieces[14].on and room.pieces[14].pos.x< -1.55 else room.pieces[3]
 		var local_fan=fan.on and fan.pos.x< -1.55
 		thermal.step(dt,room.outdoor(),inputs,false,cold[1] or local_fan,maxi(2,fan.grade) if cold[1] and local_fan else 2 if cold[1] else fan.grade)
 	art.animate(dt,parts,thermal.degrees,hp)
@@ -507,8 +571,13 @@ func tick(dt):
 func damage(id,amount):
 	if id<0 or hp[id]<=0 or amount<=0:return
 	hp[id]=maxi(0,hp[id]-amount)
+	if parts.has(id):
+		for other in parts.values():
+			if other.parent==id:damage(other.id,ceili(amount*.45) if hp[id] else 100)
 	if !hp[id]:
-		if parts.has(id):parts[id].on=false
+		if parts.has(id):
+			parts[id].on=false
+			if !shed.has(id):shed.append(id)
 		world.toast(NAMES[id]+" 受损 · V 维修焊枪")
 
 func strike(side,strength):
@@ -533,6 +602,8 @@ func obstacle(before):
 func impact(strength):
 	for grid in grids.values():grid.shock(strength)
 	if strength<=4.:return
+	for row in skin.extra:
+		if row:row[5]=maxi(0,row[5]-ceili(strength*(.42 if row[6] else .8)))
 	for j in 5:
 		if skin.lights[j][0]:damage(j+11,ceili((strength-4.)*.45))
 	if bay() and skin.bay_glass:damage(16,ceili((strength-4.)*.45))
@@ -554,15 +625,15 @@ static func valid(data):
 	if !(data is Array) or data.size()!=7 or !integer(data[0]) or int(data[0]) not in [0,6]:return false
 	for i in [1,2,3,5]:
 		if !(data[i] is Array):return false
-	if data[1].size()!=2 or data[2].size()!=NAMES.size() or data[5].size()>5:return false
+	if data[1].size()!=2 or data[2].size()!=NAMES.size() and data[2].size()!=17 or data[5].size()>6:return false
 	if !integer(data[1][0]) or !integer(data[1][1]) or int(data[1][0]) not in [-1,7,9] or int(data[1][1]) not in [-1,8,10]:return false
 	if typeof(data[4]) not in [TYPE_INT,TYPE_FLOAT] or !is_finite(data[4]):return false
 	for v in data[2]:
 		if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or v<0 or v>100:return false
 	for k in data[3]:
-		if !integer(k) or int(k) not in range(9):return false
+		if !integer(k) or int(k) not in range(16):return false
 	var wall=data[6]
-	if !(wall is Array) or wall.size()!=4 or !(wall[3] is bool) or !integer(wall[0]) or absf(wall[0])!=1.:return false
+	if !(wall is Array) or wall.size() not in [4,5] or !(wall[3] is bool) or !integer(wall[0]) or absf(wall[0])!=1.:return false
 	if typeof(wall[1]) not in [TYPE_INT,TYPE_FLOAT] or !is_finite(wall[1]) or absf(wall[1])>3.:return false
 	if !(wall[2] is Array) or wall[2].size()!=5:return false
 	for loc in wall[2]:
@@ -570,6 +641,10 @@ static func valid(data):
 		for v in loc:
 			if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or !is_finite(v) or absf(v)>6.:return false
 		if absf(loc[0])>1:return false
+	if wall.size()==5:
+		if !(wall[4] is Array):return false
+		for row in wall[4]:
+			if !(row is Array) or (row.size()!=0 and (row.size()!=7 or !integer(row[0]) or !integer(row[1]) or absf(row[1])!=1 or !(row[4] is bool) or !integer(row[5]))):return false
 	var seen=[0]
 	for row in data[5]:
 		if !(row is Array) or row.size()!=11:return false
@@ -577,13 +652,13 @@ static func valid(data):
 			if typeof(row[i]) not in [TYPE_INT,TYPE_FLOAT] or !is_finite(row[i]) or absf(row[i])>12.:return false
 		for j in 4:
 			if !integer(row[j]):return false
-		if int(row[1]) not in [1,2,3] or int(row[0]) not in STOCK[int(row[1])] or int(row[0]) in seen or int(row[2]) not in seen or int(row[3]) not in [-1,0,1]:return false
+		if int(row[1]) not in [1,2,3,7] or int(row[0]) not in STOCK[int(row[1])] or int(row[0]) in seen or int(row[2]) not in seen or int(row[3]) not in [-1,0,1]:return false
 		if !(row[7] is bool) or !(row[8] is bool) or !(row[9] is bool):return false
 		if !(row[10] is Array) or row[10].size()%3 or row[10].size()>60:return false
 		for n in row[10]:
 			if typeof(n) not in [TYPE_INT,TYPE_FLOAT] or n<0 or n>100:return false
 		for j in range(0,row[10].size(),3):
-			if row[10][j]>=20 or int(row[10][j+1])%4==3:return false
+			if row[10][j]>=20 or Grid.decode_kind(int(row[10][j+1]))>=Grid.Cargo.TYPES.size():return false
 		seen.append(int(row[0]))
 	return true
 
@@ -594,7 +669,7 @@ func sync(data,restore=false):
 	skin.sync(data[6])
 	doors=next_doors
 	coach=int(data[0])
-	for i in hp.size():hp[i]=int(data[2][i])
+	for i in mini(hp.size(),data[2].size()):hp[i]=int(data[2][i])
 	stored.clear()
 	for k in data[3]:stored.append(int(k))
 	thermal.degrees=data[4]
@@ -612,3 +687,39 @@ func sync(data,restore=false):
 	else:
 		for i in grids:grids[i].sync(loads[i])
 		reweigh()
+
+func free_surface(box,k,base_id=0):
+	if occupied(box) or affected(box):return false
+	if skin.conflicts(box.grow(.1)):return false
+	if k==13:
+		if box.position.z< -1.2 or box.end.z>5.46 or box.position.y<.72 or box.end.y>2.79:return false
+		for i in 5:
+			if skin.lights[i][0] and skin.pane(i,skin.lights[i]).grow(.09).intersects(box):return false
+		for i in 2:
+			if doors[i]>=0 and interferes(i,box):return false
+	elif !parts.has(base_id):
+		if box.position.z< -2.88 or box.end.z>5.49 or maxf(absf(box.end.x),absf(box.position.x))>1.51:return false
+		if box.intersects(AABB(Vector3(-.59,2.8,.63),Vector3(1.18,1.04,1.43))):return false
+		for z in [-1.35,3.65]:
+			if !(coach and z>0) and box.intersects(AABB(Vector3(-.66,2.9,z-.47),Vector3(1.32,.42,.94))):return false
+	for d in parts.values():
+		if box.intersects(d.box):return false
+	return true
+
+func fracture(d):
+	# Debris is transient. Keep the broken part at zero HP in the module stock.
+	for j in 5:
+		var rb=RigidBody3D.new()
+		world.add_child(rb)
+		rb.position=car.to_global(d.pos+Vector3(0,.13*(j-2),.09*(j-2)))
+		rb.mass=2.
+		rb.collision_layer=0
+		rb.collision_mask=1|8
+		rb.linear_velocity=-car.global_basis.z*car.speed+Vector3(d.side*2.,1.+j*.2,j-2.)
+		rb.angular_velocity=Vector3(2,j-2,4)
+		var size=Vector3(.127,.115,.37)
+		G.part(rb,Vector3.ZERO,size,"8a9389" if j%2 else "336965","steel")
+		G.collider(rb,Vector3.ZERO,size)
+		var fade=rb.create_tween()
+		fade.tween_interval(4.)
+		fade.tween_callback(rb.queue_free)

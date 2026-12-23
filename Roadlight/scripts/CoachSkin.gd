@@ -24,15 +24,20 @@ func _init(owner_rig):
 	reset()
 
 func reset():
+	extra=[]
 	lights=DEFAULTS.duplicate(true)
 	bay_glass=true
 	side=1
 	center=-.51
 
 func pack():
-	return [side,center,lights.duplicate(true),bay_glass]
+	return [side,center,lights.duplicate(true),bay_glass,extra.duplicate(true)]
 
 func sync(data):
+	extra=data[4].duplicate(true) if data.size()>4 else []
+	for row in extra:
+		if row:
+			for i in [0,1,5]:row[i]=int(row[i])
 	bay_glass=data[3]
 	side=int(data[0])
 	center=data[1]
@@ -65,6 +70,7 @@ func window_index(point):
 	return -1
 
 func aperture_free(box):
+	if conflicts(box):return false
 	for i in 5:
 		if lights[i][0] and pane(i,lights[i]).grow(.05).intersects(box):return false
 	if rig.bay() and rig.portal(rig.bay().pos.z).intersects(box):return false
@@ -84,7 +90,7 @@ func door_plan(hit,reinforced):
 			signum=int(signf(at.x))
 			z=clampf(at.z,-.714,2.704)
 		else:return {"why":"对准车厢侧壁或车尾平面"}
-		if rig.doors[i]>=0:return {"why":"先右键回收原车门，再选择新位置"}
+		if rig.doors[i]>=0:return more_plan(at,0,reinforced) if i==0 else {"why":"车尾已安装门板"}
 	if car.hinges[i].holder:return {"why":"请先松开门板"}
 	var id=(9 if reinforced else 7)+i
 	if swapping and id==rig.doors[i]:return {"why":"当前已安装 · R 切换门型"}
@@ -130,7 +136,7 @@ func glass_plan(hit,wide):
 			if !lights[j][0]:
 				i=j
 				break
-		if i<0:return {"why":"请先右键回收一扇车厢窗"}
+		if i<0:return more_plan(at,1,false)
 		var w=.74 if i==2 else .97
 		loc=[s,clampf(at.y,2.074,2.29),clampf(at.z,-1.18+w,5.40-w)]
 	elif lights[i][0] or at.z< -2.94:return {"why":"请对准可安装的侧壁"}
@@ -170,8 +176,13 @@ func assemble(art):
 		room.WINDOWS[i]=Vector3(1.39*loc[0],loc[1],loc[2])
 		node.position=room.WINDOWS[i]
 		if i>=2:glass(art,i,loc)
+	tracks.clear()
 	for signum in [-1,1]:
 		var cuts=[]
+		for j in extra.size():
+			if extra_live(j) and extra[j][1]==signum:
+				cuts.append(extra_box(j))
+				build_extra(art,j)
 		if rig.doors[0]>=0 and side==signum:cuts.append(doorway(side,center))
 		if rig.bay() and signum==-1:cuts.append(AABB(Vector3(-1.59,.695,rig.bay().pos.z-.47),Vector3(.16,2.085,.94)))
 		for i in range(2,5):
@@ -180,22 +191,9 @@ func assemble(art):
 		fill(art,signum,Rect2(-1.23,1.59,6.69,1.2),cuts)
 
 func fill(art,signum,rect,cuts):
-	var pieces=[rect]
-	for cut in cuts:
-		var next=[]
-		var hole=Rect2(cut.position.z,cut.position.y,cut.size.z,cut.size.y)
-		for region in pieces:
-			var overlap=region.intersection(hole)
-			if !overlap.has_area():
-				next.append(region)
-				continue
-			var a=region.position
-			var b=region.end
-			var x=overlap.position
-			var y=overlap.end
-			for part in [Rect2(a.x,a.y,x.x-a.x,b.y-a.y),Rect2(y.x,a.y,b.x-y.x,b.y-a.y),Rect2(x.x,a.y,y.x-x.x,x.y-a.y),Rect2(x.x,y.y,y.x-x.x,b.y-y.y)]:
-				if part.size.x>.001 and part.size.y>.001:next.append(part)
-		pieces=next
+	var openings=[]
+	for cut in cuts:openings.append(Rect2(cut.position.z,cut.position.y,cut.size.z,cut.size.y))
+	var pieces=preload("res://scripts/Mount.gd").subtract(rect,openings)
 	for r in pieces:
 		var mid=r.get_center()
 		art.solid(Vector3(signum*1.4975,mid.y,mid.x),Vector3(.105,r.size.y,r.size.x))
@@ -221,3 +219,89 @@ func glass(art,i,loc):
 	art.panel(mid+Vector3(.06*loc[0],.472,0),Vector3(.113,.062,w+.064),art.IVORY)
 	art.panel(mid+Vector3(-.098*loc[0],-.475,0),Vector3(.124,.038,w+.036),"b57b4d","oak")
 	art.owner_id=0
+
+# Compact roll-up doors and windows use the same skin cutter as factory units.
+var extra=[]
+var tracks={}
+func extra_live(i):
+	return i>=0 and i<extra.size() and !extra[i].is_empty()
+
+func extra_center(i):
+	var d=extra[i]
+	return Vector3(1.5*d[1],d[2],d[3])
+
+func extra_box(i):
+	var d=extra[i]
+	return doorway(d[1],d[3]) if d[0]==0 else pane(2,[d[1],d[2],d[3]])
+
+func conflicts(b):
+	for i in extra.size():
+		if extra_live(i) and extra_box(i).grow(.081).intersects(b):return true
+	return false
+
+func more_plan(at,kind,armored):
+	var s=int(signf(at.x))
+	var y=1.73 if !kind else clampf(at.y,2.074,2.29)
+	var z=clampf(at.z,-.70,2.70) if !kind else clampf(at.z,-.44,4.66)
+	var box=doorway(s,z) if !kind else pane(2,[s,y,z])
+	var area=access(s,z) if !kind else box.grow(.127)
+	var data={"id":13 if kind else 9 if armored else 7,"box":box,"extra":[kind,s,y,z,false,100,armored],"why":"","store":rig.affected(area)}
+	if !aperture_free(box) or (rig.doors[0]>=0 and doorway(side,center).grow(.08).intersects(box)):data.why="安装面已有开口"
+	if !kind and s==1 and box.end.z>1.24 and box.position.z<2.32:data.why="与油箱盖重叠"
+	if rig.occupied(area):data.why="请清空开口附近"
+	for p in rig.world.players.values():
+		if p.sleeping and 1 in data.store:data.why="床上有人"
+	for part in rig.parts.values():
+		if box.grow(.08).intersects(part.box):data.why="与外部组件重叠"
+	return data
+
+func passage(q):
+	if rig.doors[0]>=0 and car.opening[0]>.85 and absf(q.z-center)<.365 and (absf(q.x)<.7 or q.x*side>0):return side
+	for i in tracks:
+		var d=extra[i]
+		if d[0]==0 and tracks[i].f>.94 and absf(q.z-d[3])<.36 and (absf(q.x)<.7 or q.x*d[1]>0):return d[1]
+	return 0
+
+func toggle_extra(i):
+	var d=extra[i]
+	if d[5]<=0 or (!d[0] and d[4] and rig.occupied(access(d[1],d[3]))):return
+	d[4]=!d[4]
+
+func build_extra(art,i):
+	var d=extra[i]
+	var b=extra_box(i)
+	var mid=b.get_center()
+	var slide=G.group(art,mid)
+	var hit=art.solid(mid,b.size)
+	hit.set_meta("extra",i)
+	var half=b.size.z*.5
+	for s in [-1,1]:
+		art.panel(mid+Vector3.BACK*(half+.005)*s,Vector3(.157,b.size.y,.055),art.INK)
+		art.panel(mid+Vector3.UP*(b.size.y*.5-.018)*s,Vector3(.147,.045,b.size.z),art.ALLOY)
+	if d[0]:
+		var glass=G.box(art,mid,Vector3(.018,.88,1.48),art.INK)
+		glass.material_override=car.glass
+		glass.cast_shadow=0
+		G.part(slide,Vector3(-.088*d[1],0,0),Vector3(.026,.86,1.43),art.MINT,"hide")
+	else:
+		for j in 16:
+			G.part(slide,Vector3(0,.99375-j*.1325,0),Vector3(.103,.132,.99),art.MINT if j in [10,11] else "9aaeb5" if d[6] else art.IVORY,"steel",.009)
+		for s in [-1,1]:
+			var button=mid+Vector3(s*.087,-.084,.456)
+			art.panel(button,Vector3(.063,.245,.094),art.GOLD)
+			art.solid(button,Vector3(.074,.261,.125)).set_meta("extra",i)
+		art.panel(mid+Vector3(.16*d[1],-1.34,0),Vector3(.428,.074,.934),art.INK)
+	tracks[i]={"node":slide,"hit":hit,"f":float(d[4])}
+
+func animate(dt):
+	for i in tracks:
+		var d=extra[i]
+		var t=tracks[i]
+		if !d[0] and !d[4] and t.f>.05 and rig.occupied(access(d[1],d[3])):d[4]=true
+		t.f=move_toward(t.f,float(d[4]),dt*1.5)
+		var mid=extra_center(i)
+		t.node.scale.y=maxf(.026,1.-t.f)
+		t.node.position.y=mid.y+t.f*(.43 if d[0] else 1.025)
+		if !d[0]:
+			t.hit.position.y=t.node.position.y
+			t.hit.shape.size.y=2.12*t.node.scale.y

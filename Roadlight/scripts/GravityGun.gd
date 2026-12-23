@@ -9,7 +9,7 @@ static func resolve(p,goods):
 	return p.get_parent().props.bodies.get(p.held)
 
 static func pick(p):
-	if p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
+	if !p.life.has_kind(5) or p.wire_tool or p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
 	var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*8.5,G.INTERACT_MASK|G.SECURED_LAYER)
 	var hit=p.get_world_3d().direct_space_state.intersect_ray(ray)
 	if !hit:return {}
@@ -83,9 +83,25 @@ static func pull(player,goods,dt):
 	var length=player.reach if player.manual_reach else (1.04 if player.inside else 2.16)
 	var desired=player.eye()+player.aim()*length
 	var local=player.car.to_local(player.eye())
+	var parcel=cargo and body.get_meta("kind") in range(3,19)
+	var passage=player.car.rig.skin.passage(local)
 	var fuel=cargo and player.car.refinery.opened and player.car.refinery.aimed(player)
 	if cargo and !player.manual_reach:desired.y-=.16
-	if fuel:
+	if parcel and !player.inside and !player.manual_reach and passage and absf(local.x)<4.1 and player.aim().dot(player.car.global_basis.x)*passage<-.81:
+		# Use the narrow side of a large crate. Pull through by force, without
+		# bypassing contacts or changing the shape at the threshold.
+		var frame=player.car.rig.skin
+		var z=frame.center
+		for i in frame.tracks:
+			if frame.extra[i][0]==0 and frame.extra[i][1]==passage and absf(frame.extra[i][3]-local.z)<.36:z=frame.extra[i][3]
+		var staging=player.car.to_local(desired)
+		staging.z=z
+		staging.x=passage*clampf(absf(local.x)-2.88,.68,1.8)
+		staging.y=clampf(staging.y,1.32,2.20)
+		desired=player.car.to_global(staging)
+		if body.get_meta("kind") in [3,4,9,10,14,16]:player.turn=0
+		player.lock_rotation=true
+	elif fuel:
 		desired=player.car.refinery.staged()
 	elif cargo and !player.manual_reach and player.inside and local.z>1.55 and local.x> -1.2 and player.car.to_local(desired).x> -1.44:
 		# Carry to the side of the reticle on the deck, keeping the case
@@ -124,7 +140,7 @@ static func pull(player,goods,dt):
 	# Split off a central stabilizer for small objects without overriding contacts.
 	body.apply_force(force*.32,arm)
 	body.apply_central_force(force*.68)
-	var align=player.lock_rotation or fuel or (cargo and player.inside)
+	var align=parcel or player.lock_rotation or fuel or (cargo and player.inside)
 	body.angular_damp=6. if !align else 9.
 	if align:
 		var goal=player.car.global_basis*Basis(Vector3.UP,player.turn*PI*.5)

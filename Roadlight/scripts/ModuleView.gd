@@ -27,18 +27,18 @@ func _ready():
 	var world=get_parent()
 	hud=world.ui
 	rig=world.rig
-	board=hud.panel(hud.game,-339,97,312,340,"102832f4",1,0,13)
+	board=hud.panel(hud.game,-339,97,312,367,"102832f4",1,0,13)
 	head=hud.label(board,"",20,10,284,25,14,GOLD)
 	title=hud.label(board,"",20,39,280,36,23)
 	subtitle=hud.label(board,"",20,74,280,27,15,MINT)
 	hud.panel(board,20,109,272,1,"7097918a")
-	for j in 7:
+	for j in 8:
 		var bg=hud.panel(board,13,116+j*25,286,24,"00000000",0,0,5)
 		items.append([bg,hud.label(bg,"",9,0,201,24,15),hud.label(bg,"",197,0,80,24,14,MINT,2)])
-	hud.panel(board,20,302,272,1,"7097918a")
-	capacity=hud.label(board,"",20,305,278,30,14,GOLD)
+	hud.panel(board,20,330,272,1,"7097918a")
+	capacity=hud.label(board,"",20,332,278,30,14,GOLD)
 	bar=hud.panel(board,20,100,272,5,MINT)
-	hp_text=hud.label(hud.game,"",-333,447,301,59,16,GOLD,2,1)
+	hp_text=hud.label(hud.game,"",-333,470,301,59,16,GOLD,2,1)
 	warehouse=hud.label(hud.game,"",31,235,340,135,16,MINT)
 	warehouse.add_theme_constant_override("outline_size",6)
 	warehouse.add_theme_color_override("font_outline_color",Color("102832"))
@@ -83,6 +83,7 @@ func preview(spec,k,p):
 		if k==rig.BAY:ghost.annex(spec.d,rig.skin.bay_glass)
 		elif k==rig.DECK:ghost.deck(spec.d)
 		elif k==rig.PUMP:ghost.heat_pump(spec.d)
+		elif k==rig.SOLAR:ghost.solar(spec.d)
 		else:
 			var center=ghost_origin
 			G.box(ghost,center,box.size,"81eaca")
@@ -139,7 +140,9 @@ func update(w,p,dt):
 				hud.detail.text=rig.NAMES[d.id]+"   /   耐久 %d%%"%rig.hp[d.id]
 				if d.k==rig.PUMP:hud.bottom.text="E "+("关闭" if d.on else "开启")+"冷机    ·    G 组件    V 焊枪"
 				elif d.k==rig.DECK and d.side:hud.bottom.text="E "+("展开" if d.fold else "收起")+"平台    ·    G 组件    V 焊枪"
-				elif d.k==rig.BAY:hud.detail.text+="   /   %.1f °C"%rig.thermal.degrees
+				elif d.k==rig.BAY:
+					hud.detail.text+="   /   %.1f °C"%rig.thermal.degrees
+					if !p.inside:hud.bottom.text="E "+("展开" if d.fold else "收起")+"侧舱    ·    G 组件"
 		return
 	board.show()
 	w.gun.visible=k!=rig.WELD
@@ -170,18 +173,18 @@ func update(w,p,dt):
 		row[1].text=("›   " if current else "    ")+rig.TOOL[j]
 		row[1].add_theme_color_override("font_color",Color(MINT if current else "f5ecd8"))
 		var detail=""
-		if j in [1,2,3]:
+		if j in [1,2,3,7]:
 			var spare=0
 			for slot in rig.STOCK[j]:
 				if !rig.parts.has(slot):spare+=1
 			detail="%d / %d"%[spare,rig.STOCK[j].size()]
 		if j==4:detail="高顶" if rig.coach else "标准"
-		if j==5:detail="%d / 2"%(2-rig.doors.count(-1))
+		if j==5:detail="%d 件"%(2-rig.doors.count(-1)+rig.skin.extra.filter(func(d):return d and !d[0]).size())
 		if j==6:
 			var count=0
 			for loc in rig.skin.lights:
 				if loc[0]:count+=1
-			detail="%d / 5"%count if !rig.bay() else "%d / 6"%(count+int(rig.skin.bay_glass))
+			detail="%d 件"%(count+int(!rig.bay().is_empty() and rig.skin.bay_glass)+rig.skin.extra.filter(func(d):return d and d[0]).size())
 		row[2].text=detail
 	capacity.text="附加载重 %d kg    ·    暂存家具 %d 件"%[roundi(rig.mass),rig.stored.size()]
 	hud.detail.text="对准组件查看状态" if id<0 else rig.NAMES[id]+"   ·   耐久 %d%%"%rig.hp[id]
@@ -195,4 +198,13 @@ func update(w,p,dt):
 		if hit and id>=0:
 			hp_text.text="目标   /   %s    %d%%"%[rig.NAMES[id],rig.hp[id]]
 			hp_text.show()
+	if hit and hit.has("extra"):
+		var row=rig.skin.extra[hit.extra]
+		var name_tag=w.utility.name_of(200+hit.extra)
+		if alt:
+			title.text=name_tag
+			bar.size.x=maxf(.01,2.72*row[5])
+			subtitle.text="部件耐久    %d / 100"%row[5]
+			hud.detail.text=name_tag+"   ·   耐久 %d%%"%row[5]
+		else:hp_text.text=name_tag+"   %d%%"%row[5]
 	if hit:draw_beam(w,p,hit,dt)

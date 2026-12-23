@@ -1,4 +1,4 @@
-# 余晖公路 · M5.0 房车改装
+# 余晖公路 · M6.0 房车工坊
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -7,6 +7,13 @@
 三座回收站共用一条连续的试车路，车辆中心的 Z 范围为 −565 至 16 米。转向维持公路行驶方向，支持倒车，横向限制在护栏内。四个车轮分别计算轮胎接触力、弹簧力与阻尼，车身根据悬挂反力升降、俯仰和侧倾，离地时受重力作用。碰撞伤害覆盖护栏、路端与硬着陆。当前不模拟翻车和车身变形，部分路边装饰没有碰撞。
 
 车内角色在局部坐标中移动，走到打开的门口时切换到车外物理。关闭的门阻挡通行。司机离座后自动刹车，角色跳跃受车内高度限制。重力枪操控的货物使用刚体接触检测，固定货物按占用格记录。耐久归零时发出 EventBus.cargo_destroyed，播放碎裂效果。货物爆炸和连锁伤害留待后续开发。
+
+## 工坊系统
+
+- Mount.gd 为车体与橱柜共用的面板开孔、承重面边界和射线计算。CoachSkin.gd 管理追加门窗。原厂铰链门与新增卷帘门分别处理旋转和升降。
+- Packing.gd 声明家具名称、类别和包装规格。家具编号对应一个实例，打包时保留柜内物品。VehicleGrid 在原有三个回收物品编码外增加家具和设备的旋转编码，旧存档保持可读。
+- Utility.gd 管理设备端点、按钮绑定、电量、发动机和烹饪。Kit.gd 绘制接线、轮盘和烹饪界面。改装、设备与柜内状态变更走可靠同步，移动和实时温度走高频快照。
+- 新增的 WorkshopTest 包含打包回装、过门、实物发动机更换、断电、绑定、料理和读档检查。运行截图场景时给 Preview.tscn 传入 -- workshop。
 
 ## 组件与存档
 
@@ -42,7 +49,7 @@
 | scripts/Instruments.gd | 单个视口绘制舱温、时速、燃油三块表和两块状态屏，按读数变化刷新 |
 | scripts/Mirrors.gd | 两个外后视镜和一个车尾摄像头视口。车内可见时最高约 20 Hz，车外近处约 10 Hz，镜面及仪表使用独立渲染层以免递归 |
 | scripts/Refinery.gd | 右侧油箱盖、投入口检测、压油量与 100 L 上限 |
-| scripts/Inventory.gd | 背包和五处车内储物共用的格子、旋转、序列化与交换校验 |
+| scripts/Inventory.gd | 背包和六处车内储物共用的格子、旋转、序列化与交换校验 |
 | scripts/Survival.gd | 三段生命、体力、热伤害与燃烧、背包占格，预留 cold_exposure 信号 |
 | scripts/Tablet.gd、Supplies.gd | 背包与柜子共享拖拽、悬停卡和单击菜单，负责补给台与丢下的小物品 |
 | scripts/Inspection.gd | 将家具与货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
@@ -107,6 +114,7 @@ godot --headless --fixed-fps 60 res://tests/MotorTest.tscn
 godot --headless --fixed-fps 60 res://tests/AxleTest.tscn
 godot --headless --fixed-fps 60 res://tests/FieldTest.tscn
 godot --headless --fixed-fps 60 res://tests/ModuleTest.tscn
+godot --headless --fixed-fps 60 res://tests/WorkshopTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```

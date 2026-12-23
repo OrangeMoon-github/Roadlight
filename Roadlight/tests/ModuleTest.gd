@@ -81,6 +81,12 @@ func _ready():
 		get_tree().quit(1)
 		return
 	print("Stored ",rig.stored)
+	rig.interact(1)
+	await tick(60)
+	check(rig.parts[1].fold and !rig.bay() and !rig.grids.has(1),"retracted side room restores wall")
+	rig.interact(1)
+	await tick(60)
+	check(rig.grids.has(1) and !rig.parts[1].fold,"restore the extending room")
 	check(rig.stored.has(1) and rig.stored.has(7) and !room.pieces[1].placed and room.lockers[7].items.size()==1,"portal stores bed and full cabinet")
 	p.inside=true
 	p.offset=Vector3(0,.72,2.12)
@@ -109,15 +115,22 @@ func _ready():
 	check(rig.plan(p,{"id":16,"side":-1,"leaf":-1,"at":Vector3(-2.8,2.,2.1)}).why!="","cooler cannot cover glass")
 	act("drop")
 	act("use")
+	check(!rig.parts[4].on,"unpowered cooler stays off")
+	w.utility.wire(p,0)
+	w.utility.wire(p,24)
+	act("use")
 	check(rig.parts.has(4) and rig.parts[4].on,"local mechanical control")
 	var fuel=GameState.fuel
-	for i in 60:rig.tick(.2)
-	check(GameState.fuel<fuel and rig.thermal.degrees<room.zone.degrees,"independent cooling consumes fuel")
+	var energy=w.utility.charge
+	for i in 60:
+		w.utility.tick(.2)
+		rig.tick(.2)
+	check(GameState.fuel==fuel and w.utility.charge<energy and rig.thermal.degrees<room.zone.degrees,"independent cooling consumes electricity")
 	rig.impact(16.)
 	var old=rig.hp[4]
 	act("weld")
 	act("grab")
-	check(p.gear==7 and old<100 and rig.hp[4]==mini(100,old+25),"impact and targeted welding")
+	check(p.gear==rig.WELD and old<100 and rig.hp[4]==mini(100,old+25),"impact and targeted welding")
 	check(rig.grids[1].put(0,1,1,76),"secure cargo in bay")
 	p.gear=5
 	p.position=car.to_global(Vector3(0,0,8.85))
@@ -195,10 +208,17 @@ func _ready():
 	p.offset=Vector3(-.69,3.04,-.11)
 	p.update_pose()
 	p.spin=true
+	rig.store_furniture([12])
+	await tick(2)
 	point(car.to_global(Vector3(.88,3.015,-.16)))
 	install()
 	await tick(2)
 	check(rig.parts.has(3) and !rig.parts[3].side and rig.parts[3].turn,"rotated roof deck")
+	var rack=rig.parts.get(2)
+	if rack:
+		rig.damage(2,100)
+		await tick(3)
+		check(!rig.parts.has(2) and rig.hp[2]==0,"broken empty platform separates without repair")
 	check(rig.valid(JSON.parse_string(JSON.stringify(rig.pack()))),"save round trip including occupied roof")
 	var old_build=SaveSystem.read_station()
 	old_build.erase("rig")

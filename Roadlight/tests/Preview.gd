@@ -23,6 +23,10 @@ func _ready():
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "workshop" in OS.get_cmdline_user_args():
+		await workshop(p)
+		get_tree().quit()
+		return
 	if "modules" in OS.get_cmdline_user_args():
 		await modules(p)
 		get_tree().quit()
@@ -504,10 +508,54 @@ func modules(p):
 	w.camera.fov=67.
 	w.camera.look_at(Vector3(-2.53,1.66,2.13))
 	await snap("Portal")
-	p.gear=7
+	p.gear=rig.WELD
 	rig.damage(4,61)
 	point_field(p,Vector3(-2.89,1.14,2.13))
 	w.set_process(true)
 	w.ui.game.show()
 	w.camera.fov=64.
 	await snap("Weld")
+
+func workshop(p):
+	w.set_physics_process(false)
+	w.notice_timer=0
+	p.offset=Vector3(-.22,.72,.78)
+	p.update_pose()
+	point_field(p,Vector3(1.,1.49,1.53))
+	w.camera.fov=66.
+	await snap("Cooktop")
+	w.kit.radial=true
+	w.kit.chosen=3
+	await snap("WheelKit")
+	w.kit.radial=false
+	w.tablet.toggle(true)
+	w.tablet.age=1.
+	await snap("ToolBag")
+	w.tablet.toggle(false)
+	p.cook=[2,1,0,.42,1,1.]
+	await snap("Kitchen")
+	p.cook=[]
+	p.offset=Vector3(-.29,.72,1.43)
+	p.update_pose()
+	point_field(p,Vector3(1.36,2.,2.34))
+	w.utility.equip(p,8)
+	await snap("Wiring")
+	w.utility.equip(p,5)
+	w.set_process(false)
+	w.ui.game.hide()
+	w.gun.hide()
+	w.kit.tracer.hide()
+	w.flux.hide()
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.camera.position=Vector3(8.33,2.28,-8.51)
+	w.camera.fov=31.
+	w.camera.look_at(Vector3(0,1.41,.51))
+	await snap("CleanBody")
+	w.cargo.clear_all()
+	for i in 3:w.cargo.create(55+i,[5,6,3][i],Vector3(3.8+[.26,.4,.62][i],w.cargo.dimensions([5,6,3][i]).y*.5,.12+i*1.06))
+	w.camera.position=Vector3(6.75,1.59,-.81)
+	w.camera.fov=38.
+	w.camera.look_at(Vector3(4.28,.28,1.13))
+	await snap("Crates")

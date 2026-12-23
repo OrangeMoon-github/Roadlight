@@ -7,6 +7,10 @@ var climb=0.
 var progress=0.
 var sleeping=false
 var bed_return=Vector3.ZERO
+var wire_tool=false
+var signal_mode=false
+var pin_a=-1
+var cook=[]
 var gear=-1
 var spin=false
 var welding=0.
@@ -158,10 +162,11 @@ func step(dt):
 			update_pose()
 			return
 		q.y=.72+lift
-		var side=car.rig.skin.side_pass(q)
+		var entry=car.rig.skin.passage(q)
+		var side=entry!=0
 		var rear=car.opening[1]>.8 and absf(q.x)<.48
-		if side and q.x*car.rig.skin.side>1.61:
-			q.x=1.99*car.rig.skin.side
+		if side and q.x*entry>1.61:
+			q.x=1.99*entry
 			exit_walk(q)
 			return
 		if rear and q.z>5.73:
@@ -188,11 +193,12 @@ func step(dt):
 	else:
 		var local=car.to_local(position)
 		var move=car.global_basis.inverse()*direction
-		var side=car.rig.skin.side_pass(local) and local.x*car.rig.skin.side>1.45 and absf(local.x)<2.12 and move.x*car.rig.skin.side<-.2
+		var entry=car.rig.skin.passage(local)
+		var side=entry!=0 and local.x*entry>1.45 and absf(local.x)<2.12 and move.x*entry<-.2
 		var rear=car.opening[1]>.8 and absf(local.x)<.48 and local.z>5.6 and local.z<6.38 and move.z<-.2
 		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
 			inside=true
-			offset=Vector3(1.23*car.rig.skin.side,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
+			offset=Vector3(1.23*entry,.72,local.z) if side else Vector3(clampf(local.x,-.26,.26),.72,5.48)
 			yaw-=car.rotation.y
 			velocity=Vector3.ZERO
 			lift=0.
@@ -219,7 +225,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook]
 
 func sync(row,local):
 	inside=row[1]
@@ -245,4 +251,8 @@ func sync(row,local):
 	gear=row[20]
 	spin=row[21]
 	welding=row[22]
+	wire_tool=row[23]
+	signal_mode=row[24]
+	pin_a=row[25]
+	cook=row[26]
 	update_pose()

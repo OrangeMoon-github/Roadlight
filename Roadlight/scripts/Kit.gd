@@ -1,0 +1,191 @@
+extends Control
+const G=preload("res://scripts/Geo.gd")
+const FONT=preload("res://assets/Roadlight.otf")
+const INK=Color("102631f5")
+const MINT=Color("81efd0")
+const GOLD=Color("ffc774")
+const WHITE=Color("fff6df")
+var w
+var held=false
+var elapsed=0.
+var radial=false
+var delta=Vector2.ZERO
+var chosen=0
+var pl
+var tracer
+var last=-1
+var blend=0.
+
+func _ready():
+	mouse_filter=MOUSE_FILTER_IGNORE
+	tracer=G.group(w.camera,Vector3(.265,-.232,-.52))
+	tracer.rotation.y=.21
+	G.part(tracer,Vector3(0,-.066,.061),Vector3(.098,.234,.12),"253949","rubber")
+	G.part(tracer,Vector3.ZERO,Vector3(.145,.14,.292),"398678","enamel",.024)
+	G.part(tracer,Vector3(0,.069,.034),Vector3(.112,.024,.145),"112739")
+	for j in 4:G.part(tracer,Vector3((j-1.5)*.022,.083,.032),Vector3(.011,.009,.086),"96f8db")
+	for s in [-1,1]:
+		G.cyl(tracer,Vector3(s*.035,0,-.20),.022,.188,"d19b50").rotation.x=PI*.5
+		G.part(tracer,Vector3(s*.035,0,-.298),Vector3.ONE*.032,"91fff3")
+	tracer.hide()
+
+func input_event(e):
+	var me=w.players.get(multiplayer.get_unique_id())
+	if !me or me.sleeping or me.driving() or me.climb:return false
+	if e is InputEventKey and !e.echo:
+		if e.keycode==KEY_TAB and !me.cook:
+			if e.pressed:
+				held=true
+				elapsed=0.
+				delta=Vector2.ZERO
+				chosen=0
+			elif held:
+				if radial:w.issue("slot",chosen)
+				else:
+					if me.held>=0 or me.gear>=0 or me.wire_tool:w.issue("drop",0)
+					w.tablet.toggle(true)
+				radial=false
+				held=false
+			return true
+		if e.pressed and e.keycode>=KEY_1 and e.keycode<=KEY_4:
+			held=false
+			radial=false
+			w.issue("slot",e.keycode-KEY_1)
+			return true
+		if me.cook and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE]:
+			if e.pressed:w.issue("drop",0)
+			return true
+	if held and e is InputEventMouseMotion:
+		delta=(delta+e.relative).limit_length(100.)
+		if delta.length()>9:chosen=posmod(roundi((delta.angle()+PI*.5)/(PI*.5)),4)
+		return true
+	return radial
+
+func update(p,dt):
+	pl=p
+	if held:
+		elapsed+=dt
+		radial=elapsed>.21
+	var u=w.utility
+	var k=u.tool(p)
+	w.ui.prompt.visible=!radial and !p.cook and !w.tablet.opened
+	if k!=last:
+		last=k
+		blend=1.
+	blend=move_toward(blend,0.,dt*5.)
+	tracer.visible=p.wire_tool and !w.tablet.opened
+	tracer.position.y=-.232-blend*.24
+	w.hammer.rotation.x-=blend*.78
+	w.module_view.welder.rotation.x=.13-blend*.64
+	w.gun.rotation.x=.117-blend*.58
+	queue_redraw()
+	if w.paused or w.tablet.opened:return
+	var hud=w.ui
+	if p.cook or radial:
+		hud.inspector.clear()
+		hud.bottom.text=""
+		hud.detail.text=""
+		w.gun.hide()
+		return
+	if p.wire_tool:
+		w.flux.hide()
+		hud.inspector.clear()
+		var id=u.socket(p)
+		hud.detail.text=("控制线" if p.signal_mode else "电力线")+"  /  "+(u.name_of(p.pin_a)+" → " if p.pin_a>=0 else "")+u.name_of(id)
+		hud.bottom.text="E 连接或断开    R 切换线路    Q 取消    C 收起"
+	elif p.hammer and p.plan<0:
+		var b=u.cargo_target(p)
+		if b and b.get_meta("kind") in range(3,19):hud.bottom.text="E 拆开家具箱并收纳"
+	elif p.gear<0 and !p.hammer:
+		var hit=w.rig.target(p)
+		if hit and hit.has("extra"):
+			var row=w.rig.skin.extra[hit.extra]
+			hud.detail.text=("卷帘门" if row[0]==0 else "附加窗")+"  ·  耐久 %d%%"%row[5]
+			hud.bottom.text="E 开关"
+		if u.hood_aim(p):
+			hud.detail.text="%s  ·  %d kg 载重  /  %.1f °C  /  耐久 %d%%"%["旅行引擎" if u.engine_type==1 else "重载引擎",u.rated,u.engine_temp,u.wear[u.engine_type-1]]
+			hud.bottom.text="E 开关检修盖   ·   打开后用重力枪携带引擎按 E 更换"
+		if p.inside and u.aim_box(p,u.BANK,Vector3(.22,.45,.41)):
+			hud.detail.text="生活电源   %d / 1200 Wh   ·   发电 %d W    消耗 %d W"%[u.charge,u.production,u.demand]
+			hud.bottom.text="E 调节发电机  %d / 3 档    C 接线    动力电池 + E 补充"%u.alternator
+		if u.book_aim(p):hud.bottom.text="E 领取野营食谱"
+		if p.driving():hud.detail.text+="   ·   载重 %d / %d kg   %.0f°C"%[u.ballast,u.rated,u.engine_temp]
+
+func box(pos,dim,col,r=9):
+	var style=StyleBoxFlat.new()
+	style.bg_color=col
+	style.set_corner_radius_all(r)
+	draw_style_box(style,Rect2(pos,dim))
+
+func word(pt,text,fs=16,color=WHITE):
+	draw_string(FONT,pt-Vector2(220,0),text,HORIZONTAL_ALIGNMENT_CENTER,440,fs,color)
+
+func line(a,b,c):
+	var points=PackedVector2Array()
+	for j in 21:
+		var t=j/20.
+		points.append(a.lerp(b,t)+Vector2.DOWN*sin(t*PI)*minf(48.,a.distance_to(b)*.18))
+	draw_polyline(points,INK,5.,true)
+	draw_polyline(points,c,2.,true)
+
+func _draw():
+	if !pl or !is_instance_valid(pl) or !w.active or w.paused or w.tablet.opened:return
+	var u=w.utility
+	var c=size*.5
+	if radial:
+		draw_rect(Rect2(Vector2.ZERO,size),Color("05142480"))
+		draw_circle(c,162,INK)
+		for i in 4:
+			var v=Vector2.UP.rotated(i*PI/2.)
+			var color=MINT if chosen==i else Color("305259")
+			draw_arc(c,151,v.angle()-.746,v.angle()+.746,48,color,6.,true)
+			var k=pl.life.favorites[i]
+			var pt=c+v*103.
+			word(pt-Vector2(0,8),str(i+1),15,GOLD)
+			word(pt+Vector2(0,16),pl.life.NAMES[k] if pl.life.has_kind(k) else "未携带",17,WHITE if chosen!=i else MINT)
+		draw_circle(c,51,Color("24474c"))
+		word(c+Vector2(0,5),"收藏",18)
+		draw_circle(c+delta.limit_length(45.),4.,GOLD)
+	elif pl.cook:
+		var data=pl.cook
+		var list=u.ingredients(pl)
+		box(c+Vector2(-226,48),Vector2(452,184),INK,16)
+		word(c+Vector2(0,81),"岛台厨房    /    "+("掌握火候" if data[0]==2 else "自由组合"),21,GOLD)
+		if data[0]==2:
+			word(c+Vector2(0,117),"在绿色区按 E     %d / 3"%data[4])
+			box(c+Vector2(-180,143),Vector2(360,12),Color("43616a"))
+			box(c+Vector2(-44,143),Vector2(88,12),MINT)
+			box(c+Vector2(-3+360.*(absf(data[3]-1.)-.5),137),Vector2(6,24),GOLD)
+		elif list.size()>=2 and data[1]<list.size():
+			var first=pl.life.NAMES[list[data[2]][0]] if data[2] in range(list.size()) else "第一份"
+			word(c+Vector2(0,125),first+"    +    ‹  "+pl.life.NAMES[list[data[1]][0]]+"  ›",20,MINT)
+			word(c+Vector2(0,158),"R 使用已获食谱 · 燕麦浓汤" if pl.life.known else "未知料理   /   ？",15)
+		else:word(c+Vector2(0,129),"需要两份新鲜原料")
+		word(c+Vector2(0,206),"← → 选择   ·   E 确认   ·   Q 取消",15)
+	elif pl.wire_tool:
+		var points={}
+		var color=GOLD if pl.signal_mode else MINT
+		var devices=[0,1,2,3,10,11,12,13,14,24,25,37,40,41,42,43]
+		if pl.signal_mode:
+			devices.append_array(range(100,108))
+			for i in w.rig.skin.extra.size():devices.append(200+i)
+		for id in devices:
+			if !u.installed(id):continue
+			if !pl.signal_mode and (id==13 or id>=40):continue
+			var loc=w.car.to_global(u.at(id))
+			if w.camera.is_position_behind(loc):continue
+			var pt=w.camera.unproject_position(loc)
+			if Rect2(Vector2.ZERO,size).grow(32.).has_point(pt):points[id]=pt
+		for i in (8 if pl.signal_mode else 1):
+			var src=100+i if pl.signal_mode else 0
+			if !points.has(src):continue
+			for id in (u.bindings[i] if pl.signal_mode else u.cables):
+				if points.has(id):line(points[src],points[id],color)
+		if points.has(pl.pin_a):line(points[pl.pin_a],c,WHITE)
+		for id in points:
+			var pos=points[id]
+			draw_circle(pos,8.,INK)
+			draw_circle(pos,4.,color)
+			if id<100 or id>=200:
+				box(pos+Vector2(-47,-35),Vector2(94,24),INK)
+				word(pos-Vector2(0,17),u.name_of(id),13,color)

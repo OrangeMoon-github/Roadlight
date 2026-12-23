@@ -133,7 +133,7 @@ var contacts=0
 var impact_wait=0.
 const OPEN_ANGLES=[-PI*.5,deg_to_rad(-110.)]
 const CLOSED_ANGLES=[PI*.5,0.]
-const LABELS={"seat":"主驾驶座","lamp":"车灯","horn":"喇叭","interior":"室内顶灯","fan":"舱内风扇","side":"侧门","rear":"后门","leave":"离开驾驶位"}
+const LABELS={"aux1":"辅助 A1","aux2":"辅助 A2","seat":"主驾驶座","lamp":"车灯","horn":"喇叭","interior":"室内顶灯","fan":"舱内风扇","side":"侧门","rear":"后门","leave":"离开驾驶位"}
 const SEAT=Vector3(-.42,.72,-1.66)
 
 func reset_car():
@@ -238,6 +238,7 @@ func aimed_control(p):
 	var choice={}
 	for c in controls:
 		if c.has("fitting") and !fittings[c.fitting].visible:continue
+		if c.key in ["aux1","aux2"] and !get_parent().utility.console:continue
 		if c.key=="seat" and (p.driving() or !p.inside):continue
 		if c.key=="leave" and !p.driving():continue
 		if !p.inside:
@@ -262,7 +263,7 @@ func operate(key):
 		"interior","fan":
 			var index=2 if key=="interior" else 3
 			var piece=cabin.pieces[index]
-			if !piece.placed or (index==3 and GameState.fuel<=0 and !piece.on):return
+			if !piece.placed or (!piece.on and !get_parent().utility.powered(index)):return
 			piece.on=!piece.on
 			cabin.refresh(index)
 		"horn":
@@ -407,7 +408,9 @@ func drive(dt:float,axes:Vector2):
 	controls_tick(dt)
 	impact_wait-=dt
 	var cap=14.+GameState.motor*3.
-	if GameState.fuel<=0:cap=4.
+	var util=get_parent().utility
+	cap*=util.factor()
+	if rig:cap/=1.+(rig.overhang.x+rig.overhang.y)*.065
 	in_sand=false
 	for patch in GameState.sand_patches():
 		if absf(position.z-patch.y)<3.5 and absf(position.x-patch.x)<2.65:
@@ -416,10 +419,11 @@ func drive(dt:float,axes:Vector2):
 	# Resolve gravity along the slope under power. Idle braking holds a slope.
 	var grade=sin(rotation.x) if contacts>0 else 0.
 	var requested=-axes.y*(cap if axes.y<0 else 6.)-absf(axes.y)*grade*7.
+	if util.factor()<=0:requested=0.
 	var decel=20. if requested*speed<0 or !driver else 8.
 	var previous=speed
 	if requested*speed>=0 and driver:
-		decel-=signf(requested)*grade*9.8
+		decel=maxf(.5,decel*maxf(.2,util.factor())-signf(requested)*grade*9.8)
 	if rig and rig.mass>0:decel/=1.+rig.mass/2640.
 	speed=move_toward(speed,requested,dt*decel)
 	var turn=-axes.x*(.39-.15*absf(speed)/maxf(1.,cap))

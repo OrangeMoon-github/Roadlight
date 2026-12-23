@@ -44,10 +44,21 @@ func build(rig):
 	rig.skin.assemble(self)
 	for d in rig.parts.values():
 		owner_id=d.id
+		var start=get_child_count()
+		var initial=hits.size()
 		match d.k:
-			1:annex(d,rig.skin.bay_glass)
+			1:
+				if d.fold:stowed(d)
+				else:annex(d,rig.skin.bay_glass)
 			2:deck(d)
 			3:heat_pump(d)
+			7:solar(d)
+		var nodes=get_children().slice(start)
+		var root=G.group(self)
+		for child in nodes:child.reparent(root,false)
+		var shapes=[]
+		for h in hits.slice(initial):shapes.append([h,h.position,h.shape.size.x])
+		sections[d.id]=[root,shapes]
 
 func alpine():
 	# A raised sleeping/cold-weather coach with a real opening in its original roof.
@@ -104,11 +115,6 @@ func annex(d,glazed=true):
 	panel(Vector3(-2.798,1.36,z),Vector3(.021,.189,1.86),MINT)
 	panel(Vector3(-2.797,1.247,z),Vector3(.018,.016,1.86),INK)
 	if glazed:panel(Vector3(-2.69,1.578,z),Vector3(.128,.054,1.78),"b88352","oak")
-	for j in 2:
-		var pos=Vector3(-2.803,1.01,z+(j-.5)*.83)
-		panel(pos,Vector3(.046,.31,.747),ALLOY)
-		panel(pos+Vector3.LEFT*.014,Vector3(.042,.28,.71),IVORY)
-		panel(pos+Vector3(-.041,.055,0),Vector3(.03,.045,.147),INK)
 	panel(Vector3(-2.07,1.962,z-.89),Vector3(.442,.278,.071),INK)
 	var label=G.sign_text(self,Vector3(-2.07,1.966,z-.849),"","8affd8",.104)
 	label.font=preload("res://assets/Roadlight.otf")
@@ -159,8 +165,55 @@ func heat_pump(d):
 	lights[d.id]=G.part(base,Vector3(0,.153,.317),Vector3(.222,.021,.02),GOLD)
 
 func animate(dt,parts,bay_temp,hp):
+	flex(dt,parts,hp)
 	for id in fans:
 		var active=parts[id].on and hp[id]>0
 		lights[id].material_override=G.paint("60ffb8" if active else "d78938")
 		if active:fans[id].rotation.y+=dt*8.
 	for label in meters.values():label.text="%.1f °C"%bay_temp
+
+func solar(d):
+	solid(d.pos,d.box.size)
+	var n=G.group(self,d.pos)
+	n.rotation.z=-d.side*PI*.5
+	var size=d.box.size
+	if d.side:size=Vector3(size.y,size.x,size.z)
+	preload("res://scripts/Fixtures.gd").solar(n,size)
+
+var sections={}
+var travel={}
+var time=0.
+func stowed(d):
+	var b=d.box
+	slab(d.pos,b.size,IVORY,"enamel",.064)
+	for s in [-1,1]:
+		panel(d.pos+Vector3(-.143,0,.92*s),Vector3(.068,2.27,.058),INK,"rubber")
+		for t in [-1,1]:panel(d.pos+Vector3(-.174,.88*t,.92*s),Vector3(.051,.16,.095),GOLD)
+	panel(d.pos+Vector3(-.148,-.398,0),Vector3(.035,.19,1.89),MINT)
+	for j in 7:panel(d.pos+Vector3(-.15,.32+j*.081,0),Vector3(.019,.033,1.525),"d2b48d","oak")
+
+func phase(d,previous_width):
+	if !sections.has(d.id) or !d.side:return
+	travel[d.id]=[previous_width,0.]
+
+func flex(dt,parts,hp):
+	time+=dt
+	for id in sections:
+		if !parts.has(id):continue
+		var d=parts[id]
+		var mount=sections[id]
+		var loose=maxf(0.,1.-hp[id]/38.)
+		var angle=loose*(.048+.014*sin(time*8.+id))*-d.side
+		var scale_x=1.
+		if travel.has(id):
+			var t=travel[id]
+			t[1]=minf(1.,t[1]+dt*1.15)
+			scale_x=lerpf(t[0]/d.box.size.x,1.,smoothstep(0.,1.,t[1]))
+			if t[1]>=1.:travel.erase(id)
+		var pivot=d.at
+		var basis=Basis(Vector3.BACK,angle)*Basis.from_scale(Vector3(scale_x,1,1))
+		mount[0].transform=Transform3D(basis,pivot-basis*pivot)
+		for hit in mount[1]:
+			hit[0].position=pivot+basis*(hit[1]-pivot)
+			hit[0].rotation.z=angle
+			hit[0].shape.size.x=hit[2]*scale_x

@@ -107,10 +107,10 @@ func tablet():
 	check(p.life.items[0]==[0,32,1] and !tab.menu,"rotate around grabbed tile")
 	await click(tile(2))
 	await click(tab.origin()+tab.menu_pos+Vector2(62,62))
-	check(p.life.items.size()==5 and p.life.food>78.,"use food from menu")
+	check(p.life.items.size()==9 and p.life.food>78.,"use food from menu")
 	await click(tile(32))
 	await click(tab.origin()+tab.menu_pos+Vector2(62,102))
-	check(p.life.items.size()==4 and w.supplies.loose.size()==1,"menu drops real item")
+	check(p.life.items.size()==8 and w.supplies.loose.size()==1,"menu drops real item")
 	await key(KEY_ESCAPE)
 	check(!w.tablet.opened and !w.paused,"tablet escape")
 	var data=SaveSystem.read_station()
@@ -119,9 +119,9 @@ func tablet():
 	check(item.get_parent()==w.car,"floor item attached to vehicle")
 	aim(item.position+Vector3.UP*.111)
 	act()
-	check(w.supplies.loose.is_empty() and p.life.items.size()==5,"recover dropped snack with E")
+	check(w.supplies.loose.is_empty() and p.life.items.size()==9,"recover dropped snack with E")
 func reinstall(k,target):
-	aim(room.pieces[k].pos)
+	aim(room.pieces[k].pos if k else Vector3(.788,1.15,.62))
 	check(room.hit(p)==k,"aim "+room.LABEL[k])
 	for i in 3:
 		act("grab")
@@ -129,8 +129,14 @@ func reinstall(k,target):
 		if i==0:check(room.pieces[k].wear==1,"hammer cooldown")
 		await ticks(21)
 	check(!room.pieces[k].placed and room.colliders[k].disabled,"removed "+room.LABEL[k])
-	act("next")
-	check(p.plan==k,"cycle to removed piece")
+	var found=false
+	for b in w.cargo.goods.values():
+		if b.get_meta("kind")!=3+k:continue
+		aim(w.car.to_local(b.position))
+		w.act(p,"use",0)
+		found=p.plan==k
+		break
+	check(found,"recover furniture from physical box")
 	aim(target)
 	check(room.candidate(p,k).get("ok",false),"valid "+room.MOUNT[room.MODE[k]])
 	act()
@@ -158,9 +164,10 @@ func _ready():
 	check(room.shades==4,"independent curtain")
 	aim(room.pieces[3].pos)
 	var fuel=GameState.fuel
+	var battery=w.utility.charge
 	act()
 	await ticks(15)
-	check(room.pieces[3].on and GameState.fuel<fuel and room.zone.degrees<22.,"fan consumes fuel and cools")
+	check(room.pieces[3].on and GameState.fuel==fuel and w.utility.charge<battery and room.zone.degrees<22.,"fan consumes electricity and cools")
 	act()
 	aim(room.pieces[2].pos)
 	act()
@@ -205,7 +212,9 @@ func _ready():
 	await reinstall(2,Vector3(.62,2.86,2.44))
 	await reinstall(0,Vector3(.996,.72,1.323))
 	check(absf(room.pieces[0].pos.x-.996)<.001,"no grid snap")
-	act("prev")
+	for j in room.pieces.size():
+		act("next")
+		if p.plan==5:break
 	act("rotate")
 	aim(Vector3(-.51,.72,2.16))
 	act()
@@ -214,13 +223,13 @@ func _ready():
 	GameState.credits=10
 	aim(room.pieces[0].pos)
 	act()
-	check(GameState.credits==5 and p.life.items.size()==6,"buy food")
+	check(GameState.credits==10 and p.life.items.size()==9,"bare island never sells food")
 	p.inside=false
 	p.position=Vector3(5.25,0.,2.55)
 	aim(w.car.to_local(w.supplies.goods[1].global_position+Vector3.UP*.14))
 	act()
 	act()
-	check(w.supplies.taken==2 and p.life.items.size()==7,"pick up water only once")
+	check(w.supplies.taken==2 and p.life.items.size()==10,"pick up water only once")
 	var saved=p.life.items.duplicate(true)
 	var hp=p.life.hp
 	w.finish("")

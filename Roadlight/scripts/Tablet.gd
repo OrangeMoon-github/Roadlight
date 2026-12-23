@@ -19,6 +19,7 @@ var source=0
 var picked=[]
 var turn=0
 var dragging=false
+var assigning=false
 var menu=false
 var menu_pos=Vector2.ZERO
 var start=Vector2.ZERO
@@ -37,6 +38,7 @@ func _ready():
 func cancel():
 	picked=[]
 	menu=false
+	assigning=false
 	dragging=false
 
 func toggle(value):
@@ -123,6 +125,10 @@ func menu_row(pos):
 
 func handle(e):
 	if e is InputEventKey and e.pressed and !e.echo:
+		if menu and assigning and e.keycode>=KEY_1 and e.keycode<=KEY_4:
+			command.emit("favorite",picked[0]*4+e.keycode-KEY_1)
+			cancel()
+			return
 		match e.keycode:
 			KEY_ESCAPE:
 				if picked.is_empty():toggle(false)
@@ -150,6 +156,9 @@ func handle(e):
 			return
 		if menu:
 			var option=menu_row(pos)
+			if option==0 and !source and picked[0] in [5,6,7,8]:
+				assigning=true
+				return
 			if option in [0,1]:
 				command.emit("consume" if option==0 else "discard",S.command(maxi(locker,0),source,0,picked,0,0))
 			cancel()
@@ -203,6 +212,18 @@ func vitals():
 
 func icon(kind,c,ink):
 	match kind:
+		5,6,7,8:
+			var pivot=c+Vector2(0,4)
+			draw_line(pivot+Vector2(-9,12),pivot+Vector2(2,-8),ink,6)
+			draw_line(c+Vector2(-10,-8),c+Vector2(11,-8),ink,10)
+			if kind!=6:
+				draw_circle(c+Vector2(9,-8),4,Cream)
+				draw_line(c+Vector2(11,-8),c+Vector2(17,-8),ink,4)
+			txt(c+Vector2(-2,17),["G","H","V","C"][kind-5],13,ink)
+		9:txt(c+Vector2(-14,6),"食谱",14,ink)
+		10,11,12,13:
+			draw_arc(c,14,0,PI,18,ink,6)
+			for i in 3:draw_line(c+Vector2(i*8-8,-3),c+Vector2(i*8-5,-13),ink,2)
 		0:
 			box(c-Vector2(12,18),Vector2(24,36),ink,3)
 			for i in 3:draw_line(c+Vector2(-7,-6+i*6),c+Vector2(7,-6+i*6),Cream,2)
@@ -246,13 +267,20 @@ func draw_card(side,row):
 	var kind=row[0]
 	var dim=player.life.dimensions(kind,row[2])
 	var effect=("生命" if kind==3 else "体力")+"  +%d"%S.EFFECT[kind]
+	if S.edible(kind):
+		var meta=inventory(side).stats(row)
+		effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  体力 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
+	if kind in [5,6,7,8]:
+		var slot=player.life.favorites.find(kind)
+		effect="已收藏 · 快捷键 %d"%(slot+1) if slot>=0 else "点击分配快捷键"
+	if kind==9:effect="阅读获得燕麦浓汤配方"
 	if kind==4:effect+="    /    可扑灭身上的火"
 	draw_line(pin,Vector2(pin.x,pos.y+96),Mint,1.75,true)
 	draw_colored_polygon(PackedVector2Array([pin+Vector2(-5,0),pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5)]),Mint)
 	draw_style_box(panel,Rect2(pos,Vector2(264,96)))
 	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),Mint)
 	txt(pos+Vector2(16,31),S.NAMES[kind],21)
-	txt(pos+Vector2(210,29),TYPES[kind],15,Mint)
+	txt(pos+Vector2(210,29),TYPES[kind] if kind<5 else "装备" if kind<9 else "食谱" if kind==9 else "料理",15,Mint)
 	txt(pos+Vector2(16,55),("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y],14,Sub)
 	txt(pos+Vector2(16,80),effect,16)
 
@@ -260,12 +288,16 @@ func draw_menu():
 	draw_style_box(panel,Rect2(menu_pos,MENU_SIZE))
 	txt(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17,Mint)
 	draw_line(menu_pos+Vector2(14,38),menu_pos+Vector2(175,38),Color("466674"),1)
+	if assigning:
+		txt(menu_pos+Vector2(18,84),"按数字键 1 – 4",18,Mint)
+		txt(menu_pos+Vector2(18,121),"分配收藏位置",15,Cream)
+		return
 	var focus=menu_row(pointer-origin())
 	for i in 3:
 		var at=menu_pos+Vector2(8,43+i*40)
 		if focus==i:box(at,Vector2(174,39),Color("304e59"))
-		txt(at+Vector2(12,26),["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
-		if i==0:
+		txt(at+Vector2(12,26),"收藏 · 分配快捷键" if !source and i==0 and picked[0] in [5,6,7,8] else ["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
+		if i==0 and picked[0]<5:
 			var kind=picked[0]
 			txt(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
 
@@ -328,8 +360,8 @@ func _draw():
 			txt(at,("体力" if i else "生命")+"     %d / %d"%[ceili(value),90 if i else int(life.cap())],16,Cream)
 			box(at+Vector2(0,12),Vector2(192,6),Navy,3)
 			box(at+Vector2(0,12),Vector2(value/90.*192,6),Color("f9bd56" if i else "ef786b"),3)
-		txt(Vector2(610,394),"悬停查看物品信息",15,Sub)
-		txt(Vector2(610,423),"单击使用或扔掉",15,Sub)
+		txt(Vector2(610,394),"节能饱腹  %d 秒"%ceili(life.buff) if life.buff>0 else "烹饪熟练度   %d"%life.ability,15,Mint)
+		txt(Vector2(610,423),"点装备收藏 · 长按 Tab 轮盘",15,Sub)
 	if !message.is_empty():
 		var at=Vector2(44,412) if locker>=0 else Vector2(44,439)
 		box(at,Vector2(803,38),Navy)
