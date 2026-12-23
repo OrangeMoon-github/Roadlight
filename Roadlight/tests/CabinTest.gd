@@ -30,14 +30,22 @@ func key(code):
 		Input.parse_input_event(e)
 		await ticks(2)
 
-func click(tile):
-	for down in [true,false]:
-		var e=InputEventMouseButton.new()
+func tile(i):
+	return w.tablet.origin()+w.tablet.GRID+Vector2(i%8,i/8)*64+Vector2(20,20)
+
+func pointer(pos,down=null):
+	var e=InputEventMouseMotion.new() if down==null else InputEventMouseButton.new()
+	if down!=null:
 		e.button_index=MOUSE_BUTTON_LEFT
 		e.pressed=down
-		e.position=w.tablet.origin()+w.tablet.GRID+Vector2(tile%8,tile/8)*64+Vector2(20,20)
-		get_viewport().push_input(e,true)
-		await ticks(2)
+	else:e.button_mask=MOUSE_BUTTON_MASK_LEFT if w.tablet.dragging else 0
+	e.position=pos
+	get_viewport().push_input(e,true)
+	await ticks(2)
+
+func click(pos):
+	await pointer(pos,true)
+	await pointer(pos,false)
 
 func survival():
 	var s=preload("res://scripts/Survival.gd").new()
@@ -79,19 +87,39 @@ func tablet():
 	await key(KEY_TAB)
 	await ticks(14)
 	check(w.tablet.opened,"tablet opens")
-	await click(0)
+	var tab=w.tablet
+	await pointer(tile(2))
+	check(tab.hover==[0,[1,2,0]],"hover can shows its card")
+	await click(tile(0))
+	check(tab.menu and !tab.dragging and tab.picked==[0,0,0],"click opens menu")
+	await click(tile(37))
+	check(!tab.menu and p.life.items[0]==[0,0,0],"clicking empty space cannot move item")
+	await pointer(tile(0),true)
+	await pointer(tile(2))
 	await key(KEY_R)
-	check(w.tablet.selected==0 and w.tablet.turn==1,"tablet select and rotate")
-	await click(2)
-	check(p.life.items[0]==[0,0,0] and w.tablet.selected==0,"occupied tile rejected")
-	await click(32)
-	check(p.life.items[0]==[0,32,1] and w.tablet.selected==-1,"repack 2x1")
-	await click(2)
-	await key(KEY_E)
-	check(p.life.items.size()==5 and p.life.food>78.,"eat from tablet")
+	check(tab.dragging and tab.turn==1,"rotate during drag")
+	await pointer(tile(2),false)
+	check(p.life.items[0]==[0,0,0] and !tab.dragging,"overlap snaps back")
+	await pointer(tile(8),true)
+	await pointer(tile(33))
+	await key(KEY_R)
+	await pointer(tile(33),false)
+	check(p.life.items[0]==[0,32,1] and !tab.menu,"rotate around grabbed tile")
+	await click(tile(2))
+	await click(tab.origin()+tab.menu_pos+Vector2(62,62))
+	check(p.life.items.size()==5 and p.life.food>78.,"use food from menu")
+	await click(tile(32))
+	await click(tab.origin()+tab.menu_pos+Vector2(62,102))
+	check(p.life.items.size()==4 and w.supplies.loose.size()==1,"menu drops real item")
 	await key(KEY_ESCAPE)
 	check(!w.tablet.opened and !w.paused,"tablet escape")
-
+	var data=SaveSystem.read_station()
+	check(data.has("drops") and data.drops.size()==1,"floor item saved")
+	var item=w.supplies.loose[0]
+	check(item.get_parent()==w.car,"floor item attached to vehicle")
+	aim(item.position+Vector3.UP*.111)
+	act()
+	check(w.supplies.loose.is_empty() and p.life.items.size()==5,"recover dropped snack with E")
 func reinstall(k,target):
 	aim(room.pieces[k].pos)
 	check(room.hit(p)==k,"aim "+room.LABEL[k])

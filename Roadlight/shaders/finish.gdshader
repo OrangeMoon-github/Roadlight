@@ -37,6 +37,18 @@ void fragment() {
 		float ring = sin(p.x*225.+fibre*7.+sin(p.z*4.));
 		variation += fibre*.54 + ring*.069;
 		grit = fibre + ring*.14;
+	} else if (surface_type == 5) {
+		// Sawn maple with fine, meandering pores running across the dashboard.
+		float height = p.y + .64 * p.z;
+		float warp = texture(grain,vec2(.09*p.x,.27*height)).r - .5;
+		float h = height + warp*.033 + sin(p.x*4.+height*13.)*.004;
+		float fibre = texture(grain,vec2(p.x*.085,h*2.8)).r - .5;
+		float ribbon = sin(h*338.+warp*5.+fibre*2.);
+		float ray = texture(grain,vec2(p.x*.19,h*8.)).r - .5;
+		variation = fibre*.47 + ribbon*.058 + ray*.29 + warp*.16;
+		grit = fibre + ray*.36;
+		CLEARCOAT = .27;
+		CLEARCOAT_ROUGHNESS = .37;
 	} else if (surface_type == 4) {
 		CLEARCOAT = .48;
 		CLEARCOAT_ROUGHNESS = .27;

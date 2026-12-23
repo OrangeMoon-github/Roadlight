@@ -41,7 +41,7 @@ func _ready():
 	await tap(KEY_E)
 	check(p.driving(),"seat")
 	for c in w.car.controls:
-		if c.p.z> -2.4 or c.key=="leave":continue
+		if c.p.z> -2. or c.key=="leave":continue
 		await aim_at(w.car.to_global(c.p))
 		check(w.car.target(p)==c.key,c.key)
 		await tap(KEY_E)

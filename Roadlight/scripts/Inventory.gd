@@ -54,12 +54,15 @@ func sync_items(data):
 static func command(k,source,target,row,cell,turn):
 	return cell | turn<<6 | row[1]<<7 | row[0]<<13 | row[2]<<16 | source<<17 | target<<18 | k<<19
 
+static func original(code):
+	return [(code>>13)&7,(code>>7)&63,(code>>16)&1]
+
 static func transfer(bag,locker,code):
 	var pair=[bag,locker]
 	var src=pair[(code>>17)&1]
 	var dst=pair[(code>>18)&1]
 	var kind=(code>>13)&7
-	var index=src.items.find([kind,(code>>7)&63,(code>>16)&1])
+	var index=src.items.find(original(code))
 	if index<0:return false
 	var cell=code&63
 	var turn=(code>>6)&1

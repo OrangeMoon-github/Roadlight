@@ -163,6 +163,7 @@ func step(dt):
 		q.z=clampf(q.z,-2.26,5.8 if rear else 5.41)
 		q.x=clampf(q.x,-1.18,1.7 if side else 1.18)
 		if absf(q.z-4.56)<.82:q.x=clampf(q.x,-1.02,1.02) # wheel housings only
+		if q.x<.886:q.z=maxf(q.z,-1.648)
 		if q.z< -1.08:q.x=maxf(q.x,.09)
 		elif q.z<-.77:q.x=maxf(q.x,-.28)
 		if car.cabin.blocked(q):

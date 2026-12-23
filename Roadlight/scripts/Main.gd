@@ -125,6 +125,7 @@ func start(load_save=false):
 	car.reset_car()
 	var data=SaveSystem.read_station() if load_save else {}
 	supplies.sync(int(data.get("taken",0)))
+	supplies.sync_drops([])
 	if data:
 		SaveSystem.restore(data,grid,cargo)
 	else:
@@ -164,6 +165,7 @@ func finish(reason):
 	cargo.clear_all()
 	grid.clear_all()
 	car.reset_car()
+	supplies.sync_drops([])
 	frame=PackedByteArray()
 	snapshot_id=-1
 	queued.clear()
@@ -219,7 +221,7 @@ func make_frame():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents()]
+		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents(),supplies.dropped]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -248,6 +250,7 @@ func apply_frame(bytes):
 	car.cabin.set_extension(data[17])
 	car.refinery.opened=data[18]
 	car.cabin.restore_contents(data[19])
+	supplies.sync_drops(data[20])
 	car.refresh_controls()
 	var live=[]
 	for row in data[7]:
@@ -289,6 +292,7 @@ func face(angles:Vector2):
 
 @rpc("authority","call_remote","reliable")
 func toast(message:String):
+	if tablet and tablet.opened:tablet.feedback(message)
 	ui.message.text=message
 	notice_timer=2.6
 	audio.cue()
@@ -348,6 +352,41 @@ func show_storage(k:int):
 		tablet.toggle(true)
 		tablet.locker=k
 
+# Use the item's original footprint as its identity, including for context menus.
+func item_command(p,action,code):
+	if code<0 or p.driving():return
+	var room=car.cabin
+	var k=code>>19
+	var source=(code>>17)&1
+	var other=(code>>18)&1
+	var locker=null
+	if source or other or action=="store":
+		if !p.inside or p.roof or p.hammer or p.held>=0:return
+		if !room.drawer(p,k) or room.hit(p)!=k:return
+		locker=room.lockers[k]
+	var inv=locker if source else p.life
+	var index=inv.items.find(room.Inventory.original(code))
+	if index<0:
+		note(p,"物品已移动，请重新选择")
+		return
+	match action:
+		"store","repack":
+			if !room.Inventory.transfer(p.life,locker,code):
+				note(p,"位置已被占用")
+				return
+		"consume":
+			if !p.life.consume(index,inv):
+				note(p,"当前无需使用")
+				return
+		"discard":
+			var kind=inv.items[index][0]
+			if !supplies.drop(p,kind):
+				note(p,"附近没有空位，物品已保留")
+				return
+			inv.items.remove_at(index)
+			note(p,room.Inventory.NAMES[kind]+" 已放在附近 · 对准按 E 捡回")
+	SaveSystem.save_station(grid,cargo)
+
 func act(p,action,cell):
 	if p.climb!=0.:return
 	if p.sleeping:
@@ -359,21 +398,15 @@ func act(p,action,cell):
 	if action=="use" and car.refinery.aimed(p):
 		car.refinery.interact(p)
 		return
-	if action=="store":
-		var k=cell>>19
-		var room=car.cabin
-		if !p.inside or p.roof or p.driving() or p.hammer or p.held>=0:return
-		if !room.drawer(p,k) or room.hit(p)!=k:return
-		if room.Inventory.transfer(p.life,room.lockers[k],cell):
+	if action in ["store","repack","consume","discard"]:
+		item_command(p,action,cell)
+		return
+	if action=="use":
+		var ground=supplies.ground_target(p)
+		if ground>=0:
+			note(p,supplies.recover(p,ground))
 			SaveSystem.save_station(grid,cargo)
-		else:note(p,"柜内物品已变动，请重新选择")
-		return
-	if action=="eat":
-		if !p.life.consume(cell):note(p,"当前无法使用")
-		return
-	if action=="repack":
-		if cell>=0 and !p.life.move(cell/80,cell%40,(cell/40)%2):note(p,"背包位置冲突")
-		return
+			return
 	if action=="use" and !p.inside:
 		var supply=supplies.target(p)
 		if supply>=0:
@@ -592,8 +625,13 @@ func _process(dt):
 	ui.message.visible=notice_timer>0
 	ui.update_game(p,car,grid,players.size(),cargo,camera,dt)
 	car.cabin.describe(p,ui)
+	var ground=supplies.ground_target(p)
 	var supply=supplies.target(p)
-	if supply>=0:
+	if ground>=0:
+		ui.inspector.clear()
+		ui.detail.text=supplies.S.NAMES[int(supplies.dropped[ground][0])]+"    /    E 捡起"
+		ui.bottom.text="Tab 查看背包"
+	elif supply>=0:
 		ui.detail.text=supplies.S.NAMES[supplies.KINDS[supply%3]]+"    /    E 放入背包"
 		ui.bottom.text="Tab 查看背包"
 	elif !p.inside and p.hammer:

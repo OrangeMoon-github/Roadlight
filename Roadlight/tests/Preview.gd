@@ -23,6 +23,14 @@ func _ready():
 		await showroom(p)
 		get_tree().quit()
 		return
+	if "inventory" in OS.get_cmdline_user_args():
+		await inventory(p)
+		get_tree().quit()
+		return
+	if "cockpit" in OS.get_cmdline_user_args():
+		await cockpit(p)
+		get_tree().quit()
+		return
 	if "motor" in OS.get_cmdline_user_args():
 		await motor(p)
 		get_tree().quit()
@@ -128,9 +136,10 @@ func cabin(p):
 	p.life.food=55.
 	p.life.hp=49.
 	w.tablet.toggle(true)
-	w.tablet.selected=2
+	w.tablet.picked=p.life.items[2].duplicate()
+	w.tablet.dragging=true
 	w.tablet.turn=1
-	get_viewport().warp_mouse(Vector2(580,354))
+	w.tablet.pointer=Vector2(580,354)
 	await snap("Tablet")
 	w.tablet.toggle(false)
 	w.act(p,"hammer",0)
@@ -276,3 +285,64 @@ func showroom(p):
 	await snap("Cap")
 	w.act(p,"use",0)
 	await snap("Fuel")
+
+func cockpit(p):
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.ui.game.hide()
+	w.set_process(false)
+	w.camera.position=Vector3(.72,1.957,-.132)
+	w.camera.fov=57.
+	w.camera.look_at(Vector3(.005,1.709,-2.347))
+	w.car.mirrors.update_feeds(1.,w.camera,true)
+	await snap("Lounge")
+	w.set_process(true)
+	w.camera.fov=74
+	p.seat()
+	w.look=Vector2(-.411,-.499)
+	await snap("Wheel")
+	w.ui.game.show()
+	aim_at(p,w.car.to_global(w.car.controls[2].p))
+	await snap("Buttons")
+	w.look=Vector2(0.,-.06)
+	await snap("Sight")
+
+func inventory(p):
+	var tab=w.tablet
+	p.life.food=65.
+	p.life.hp=71.
+	tab.toggle(true)
+	tab.age=1.
+	tab.pointer=tab.origin()+tab.GRID+Vector2(5.65,1.5)*tab.TILE
+	await snap("Hover")
+	for state in [true,false]:
+		var button=InputEventMouseButton.new()
+		button.position=tab.pointer
+		button.button_index=MOUSE_BUTTON_LEFT
+		button.pressed=state
+		tab.handle(button)
+	tab.pointer=tab.origin()+tab.menu_pos+Vector2(50,62)
+	await snap("Actions")
+	tab.toggle(false)
+	p.offset=Vector3(0,.72,.1)
+	p.update_pose()
+	aim_at(p,w.car.cabin.pieces[6].pos)
+	p.yaw=w.look.x
+	p.pitch=w.look.y
+	p.update_pose()
+	w.act(p,"use",0)
+	tab.age=1.
+	for i in 3:await get_tree().process_frame
+	w.car.cabin.lockers[6].items=[[2,0,0],[3,20,0],[1,25,0]]
+	var press=InputEventMouseButton.new()
+	press.position=tab.origin()+tab.BINS[0]+Vector2(4.5,2.5)*tab.CELL
+	press.button_index=MOUSE_BUTTON_LEFT
+	press.pressed=true
+	tab.handle(press)
+	var motion=InputEventMouseMotion.new()
+	motion.position=tab.origin()+tab.BINS[1]+Vector2(6.5,1.5)*tab.CELL
+	get_viewport().warp_mouse(motion.position)
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	tab.handle(motion)
+	await snap("Drag")

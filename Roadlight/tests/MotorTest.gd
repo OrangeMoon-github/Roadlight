@@ -22,15 +22,23 @@ func aim(local):
 func act(action="use"):
 	w.act(p,action,0)
 
-func click(side,cell):
+func drag(src,i,dst,j,rotate=false):
 	var tab=w.tablet
+	var a=tab.origin()+tab.BINS[src]+Vector2(i%8,i/8)*tab.CELL+Vector2(15,18)
+	var b=tab.origin()+tab.BINS[dst]+Vector2(j%8,j/8)*tab.CELL+Vector2(15,18)
 	for down in [true,false]:
 		var e=InputEventMouseButton.new()
 		e.button_index=MOUSE_BUTTON_LEFT
 		e.pressed=down
-		e.position=tab.origin()+tab.BINS[side]+Vector2(cell%8,cell/8)*tab.CELL+Vector2(15,18)
+		e.position=a if down else b
 		tab.handle(e)
 		await ticks(2)
+		if down:
+			var motion=InputEventMouseMotion.new()
+			motion.position=b
+			motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+			tab.handle(motion)
+			if rotate:await key(KEY_R)
 
 func key(code):
 	var e=InputEventKey.new()
@@ -55,20 +63,16 @@ func storage():
 	act()
 	await ticks(14)
 	var inv=room.lockers[6]
-	await click(0,20)
-	await key(KEY_R)
-	await click(1,39)
+	await drag(0,20,1,39,true)
 	check(inv.items.is_empty() and p.life.items.size()==6,"edge rejects rotated bottle")
-	await click(1,4)
+	await drag(0,20,1,4,true)
 	check(inv.items==[[4,4,1]] and p.life.items.size()==5,"rotated deposit")
-	await click(0,0)
-	await click(1,5)
+	await drag(0,0,1,5)
 	check(inv.items.size()==1 and p.life.items.size()==5,"overlap rejected")
-	await key(KEY_E)
-	check(inv.items.has([0,0,0]) and inv.items.size()==2,"quick deposit")
-	await click(1,0)
-	await key(KEY_E)
-	check(inv.items==[[4,4,1]] and p.life.items.size()==5,"quick withdraw")
+	await drag(0,0,1,0)
+	check(inv.items.has([0,0,0]) and inv.items.size()==2,"drag deposit")
+	await drag(1,0,0,0)
+	check(inv.items==[[4,4,1]] and p.life.items.size()==5,"drag withdraw")
 	await key(KEY_ESCAPE)
 	var request=room.Inventory.command(6,1,0,[4,4,1],32,1)
 	aim(room.pieces[7].pos)
@@ -115,6 +119,40 @@ func storage():
 	w.cargo.clear_all()
 	SaveSystem.restore(old,w.grid,w.cargo)
 	check(room.pieces.size()==9 and room.pieces[6].placed and room.lockers[6].items.is_empty(),"old save gains empty lockers")
+
+func item_menu():
+	p.inside=false
+	p.position=Vector3(4.0,0.,-.8)
+	p.yaw=0.
+	p.pitch=-.65
+	p.update_pose()
+	w.cargo.clear_all()
+	await ticks(3)
+	var count=p.life.items.size()
+	var code=room.Inventory.command(0,0,0,[3,25,0],0,0)
+	w.act(p,"discard",code)
+	w.act(p,"discard",code)
+	check(w.supplies.loose.size()==1 and p.life.items.size()==count-1,"discard command idempotent")
+	var save=SaveSystem.read_station()
+	w.supplies.sync_drops([])
+	SaveSystem.restore(save,w.grid,w.cargo)
+	check(w.supplies.loose.size()==1 and w.supplies.dropped[0][1]==0,"outdoor item disk round trip")
+	if w.supplies.loose.is_empty():return
+	aim(w.car.to_local(w.supplies.loose[0].global_position+Vector3.UP*.11))
+	act()
+	check(w.supplies.loose.is_empty() and p.life.items.size()==count,"retrieve dropped kit outdoors")
+	p.inside=true
+	p.roof=true
+	p.offset=Vector3(.9,3.04,.4)
+	p.update_pose()
+	var row=p.life.items[0]
+	w.act(p,"discard",room.Inventory.command(0,0,0,row,0,0))
+	check(w.supplies.dropped.size()==1 and w.supplies.dropped[0][1]==2,"roof supply remains on roof")
+	if !w.supplies.loose.is_empty():
+		aim(w.supplies.loose[0].position+Vector3.UP*.11)
+		act()
+	check(w.supplies.loose.is_empty() and p.life.items.size()==count,"retrieve from roof")
+	p.roof=false
 
 func fill():
 	var cap=w.car.refinery
@@ -178,5 +216,6 @@ func _ready():
 	p=w.players[1]
 	room=w.car.cabin
 	await storage()
+	await item_menu()
 	await fill()
 	get_tree().quit(1 if failed else 0)

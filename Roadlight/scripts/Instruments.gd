@@ -1,11 +1,24 @@
 extends Control
+# A shared instrument texture. Each dial has its own recessed, round mesh.
 const FONT=preload("res://assets/Roadlight.otf")
-const WHITE=Color("fff3d7")
-const MINT=Color("71f3d1")
-const AMBER=Color("ffb651")
+const WHITE=Color("fff4df")
+const MINT=Color("80edcb")
+const AMBER=Color("ffba67")
+const NEEDLE=Color("ff8860")
+const PAPER=Color("adbdb8")
+const SIZE=Vector2i(1536,512)
+const SPEED=Rect2(0,0,352,352)
+const TEMP=Rect2(352,0,352,352)
+const DRIVE=Rect2(704,0,480,352)
+const FUEL=Rect2(1184,0,352,352)
+const STRIP=Rect2(0,368,848,132)
 var last=[]
+
 func refresh(car):
-	var state=[roundi(car.speed*3.6),roundi(GameState.fuel),car.headlights,true in car.opened,GameState.motor]
+	var room=car.cabin
+	var state=[roundi(car.speed*3.6),roundi(GameState.fuel),car.headlights,
+		car.opened[0],car.opened[1],roundi(room.zone.degrees*10.),
+		room.pieces[2].on,room.pieces[3].on,room.pieces[2].placed,room.pieces[3].placed]
 	if state==last:return
 	last=state
 	queue_redraw()
@@ -15,31 +28,65 @@ func label_at(center,content,fs,c):
 	var w=FONT.get_string_size(content,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
 	draw_string(FONT,center-Vector2(w*.5,0),content,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,c)
 
-func dial(pos,ratio,col):
-	draw_arc(pos,102,2.42,7.0,72,Color("233e46"),12,true)
-	draw_arc(pos,102,2.42,2.42+4.58*ratio,72,col,12,true)
-	for i in 21:
-		var dir=Vector2.from_angle(2.42+i*.229)
-		draw_line(pos+dir*93,pos+dir*(79 if i%5==0 else 86),WHITE,3 if i%5==0 else 1.5,true)
+func dial(pos,fraction,marks,readout,unit,low,high):
+	var start=2.33
+	var span=4.762
+	draw_circle(pos,176,Color("121719"))
+	draw_circle(pos,162,Color("25292a"))
+	draw_arc(pos,153,start,start+span,96,Color("5d6664"),3,true)
+	draw_arc(pos,153,start,start+span*.15,16,low,7,true)
+	draw_arc(pos,153,start+span*.85,start+span,16,high,7,true)
+	var count=(marks.size()-1)*5
+	for i in count+1:
+		var v=Vector2.from_angle(start+span*i/count)
+		draw_line(pos+v*145,pos+v*(121 if i%5==0 else 135),WHITE,5 if i%5==0 else 2.4,true)
+		if i%5==0:label_at(pos+v*95+Vector2(0,9),marks[i/5],26,WHITE)
+	var hand=Vector2.from_angle(start+clampf(fraction,0.,1.)*span)
+	var normal=hand.orthogonal()
+	draw_colored_polygon(PackedVector2Array([pos+hand*134,pos-hand*27+normal*9,pos-hand*27-normal*9]),NEEDLE)
+	draw_circle(pos,19,Color("eacb9b"))
+	draw_circle(pos,13,Color("242728"))
+	draw_circle(pos,6,WHITE)
+	label_at(pos+Vector2(0,85),readout,48,WHITE)
+	label_at(pos+Vector2(0,125),unit,22,MINT)
+
+func van(at):
+	draw_set_transform(at)
+	draw_colored_polygon(PackedVector2Array([Vector2(-97,15),Vector2(-97,-39),Vector2(-91,-44),Vector2(34,-44),Vector2(47,-39),Vector2(74,-6),Vector2(94,0),Vector2(97,22),Vector2(-97,22)]),WHITE)
+	for x in [-84,-41,3]:
+		draw_rect(Rect2(x,-32,32,23),Color("162729"))
+	draw_colored_polygon(PackedVector2Array([Vector2(42,-31),Vector2(62,-8),Vector2(42,-8)]),Color("162729"))
+	draw_line(Vector2(-95,3),Vector2(92,3),Color("3b977e"),7)
+	for x in [-60,59]:
+		draw_circle(Vector2(x,23),20,Color("182126"))
+		draw_circle(Vector2(x,23),12,WHITE)
+	if last[2]:
+		draw_colored_polygon(PackedVector2Array([Vector2(100,1),Vector2(142,-10),Vector2(142,21),Vector2(100,11)]),AMBER)
+	if last[3]:draw_rect(Rect2(-1,-37,39,59),AMBER,false,7)
+	if last[4]:draw_line(Vector2(-106,-36),Vector2(-106,18),AMBER,8)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw():
 	if last.is_empty():return
-	draw_rect(Rect2(0,0,832,256),Color("08191f"))
+	draw_rect(Rect2(Vector2.ZERO,SIZE),Color("10191d"))
 	var speed=last[0]
 	var fuel=last[1]
-	var lit=MINT if fuel>20 else Color("ff734f")
-	dial(Vector2(152,129),clampf(absf(speed)/100.,0.,1.),MINT)
-	label_at(Vector2(152,153),"%02d"%abs(speed),85,WHITE)
-	label_at(Vector2(152,204),"KM/H",27,MINT)
-	dial(Vector2(680,129),fuel/100.,lit)
-	label_at(Vector2(680,151),"%d L"%fuel,63,WHITE)
-	label_at(Vector2(680,204),"FUEL",27,lit)
-	label_at(Vector2(416,45),"R O A D L I G H T",22,AMBER)
-	draw_line(Vector2(305,63),Vector2(527,63),Color("527277"),2)
-	label_at(Vector2(416,141),"R" if speed<0 else "D" if speed>0 else "P",74,WHITE)
-	label_at(Vector2(416,188),"ENGINE   %02d"%last[4],24,MINT)
+	var temp=last[5]*.1
+	dial(SPEED.get_center(),absf(speed)/100.,["0","20","40","60","80","100"],"%02d"%abs(speed),"km/h",MINT,NEEDLE)
+	dial(TEMP.get_center(),(temp+20.)/80.,["-20","0","20","40","60"],"%d°"%roundi(temp),"CABIN",Color("79baf4"),NEEDLE)
+	dial(FUEL.get_center(),fuel/100.,["E","¼","½","¾","F"],"%d L"%fuel,"FUEL",NEEDLE,MINT)
+	var center=DRIVE.get_center()
+	label_at(center-Vector2(0,83),"REVERSE" if speed<0 else "DRIVE" if speed>0 else "PARK",68,WHITE)
+	van(center+Vector2(0,2))
+	for i in 3:
+		var on=last[2+i]
+		var x=center.x-145+145*i
+		draw_line(Vector2(x-52,264),Vector2(x+52,264),AMBER if on else Color("30615a"),8)
+		label_at(Vector2(x,311),["车灯","侧门","后门"][i],31,AMBER if on else PAPER)
+	draw_rect(STRIP,Color("1c2021"))
 	for i in 2:
-		var x=354+i*128
-		var state=last[2+i]
-		draw_rect(Rect2(x-54,202,108,40),AMBER if state else Color("17363d"))
-		label_at(Vector2(x,231),["LIGHT","DOOR"][i],23,Color("10212d") if state else WHITE)
+		var x=128+i*590
+		var status="--" if !last[8+i] else "ON" if last[6+i] else "OFF"
+		label_at(Vector2(x,451),["LIGHT   ","FAN   "][i]+status,36,MINT if last[6+i] else PAPER)
+		draw_line(Vector2(267+315*i,396),Vector2(267+315*i,476),Color("5d6765"),3)
+	label_at(Vector2(424,456),"%.1f °C"%temp,54,WHITE)

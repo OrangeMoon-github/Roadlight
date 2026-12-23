@@ -42,9 +42,9 @@ func tick(dt,temp,running,sleeping):
 		if sleeping:hp=minf(cap(),hp+dt*2.)
 		elif rest>5.:hp=minf(cap(),minf(ceilf(hp/STEP)*STEP,hp+dt*.85))
 
-func consume(index):
-	if index<0 or index>=items.size():return false
-	var kind=items[index][0]
+func consume(index,inventory=self):
+	if index<0 or index>=inventory.items.size():return false
+	var kind=inventory.items[index][0]
 	if kind==3:
 		if hp>=cap():return false
 		hp=minf(cap(),hp+EFFECT[kind])
@@ -54,7 +54,7 @@ func consume(index):
 			heat_time=0.
 		elif food>=FULL-.1:return false
 		food=minf(FULL,food+EFFECT[kind])
-	items.remove_at(index)
+	inventory.items.remove_at(index)
 	return true
 
 func pack():

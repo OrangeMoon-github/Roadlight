@@ -127,7 +127,7 @@ func _ready():
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
 	status=label(front,"",68,561,630,38,17,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 4.0   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"M 4.1   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -220,6 +220,9 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		if key=="seat":verb="入座"
 		if key=="leave":verb="离座"
 		if key=="lamp":verb="关闭" if car.headlights else "打开"
+		if key in ["interior","fan"]:
+			var d=car.cabin.pieces[2 if key=="interior" else 3]
+			verb="未安装" if !d.placed else "关闭" if d.on else "打开"
 		if key=="horn":verb="鸣响"
 		if key in ["side","rear"]:verb="关闭" if car.opened[0 if key=="side" else 1] else "打开"
 		detail.text="E  /  左键      "+verb

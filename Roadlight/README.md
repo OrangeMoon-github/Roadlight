@@ -1,4 +1,4 @@
-# 余晖公路 · M4 房车生活
+# 余晖公路 · M4.1 房车生活
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -25,12 +25,13 @@
 | scripts/Meadow.gd、shaders/ | 湖面、远山、树木、草地、云层、日照和雾 |
 | scripts/Cabin.gd、Fixtures.gd | 装修、设备、窗帘、天窗和梯子，家具品质用 0 到 3 表示三级至特级 |
 | scripts/Thermal.gd | 每个模块实例各自维护温度。当前房车只有一个主舱，整个车尾均计入主舱 |
-| scripts/Instruments.gd | 根据车速、余油和车辆状态重绘双表，贴到驾驶台 |
+| scripts/Cockpit.gd | 木饰驾驶台、方向盘、斜面中控、杯架、座椅、灯光和交互定位 |
+| scripts/Instruments.gd | 单个视口绘制舱温、时速、燃油三块表和两块状态屏，按读数变化刷新 |
 | scripts/Mirrors.gd | 两个外后视镜和一个车尾摄像头视口。车内可见时最高约 20 Hz，车外近处约 10 Hz，镜面及仪表使用独立渲染层以免递归 |
 | scripts/Refinery.gd | 右侧油箱盖、投入口检测、压油量与 100 L 上限 |
 | scripts/Inventory.gd | 背包和五处车内储物共用的格子、旋转、序列化与交换校验 |
 | scripts/Survival.gd | 三段生命、体力、热伤害与燃烧、背包占格，预留 cold_exposure 信号 |
-| scripts/Tablet.gd、Supplies.gd | 平板交互、物资拾取与领取位掩码 |
+| scripts/Tablet.gd、Supplies.gd | 背包与柜子共享拖拽、悬停卡和单击菜单，负责补给台与丢下的小物品 |
 | scripts/Inspection.gd | 将家具与货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
 | scripts/CargoMesh.gd | 三种货物的几何细节，按材质合并表面并复用网格 |
 | scripts/Hud.gd、Sound.gd | 中文界面、情境提示、合成引擎声与提示音 |
@@ -39,7 +40,7 @@
 
 ## 车舱交互
 
-- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4。
+- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4.1。
 - Inspection 统一管理准星信息卡，Cabin 只在小锤拆除模式标记可拆卸家具。
 - Thermal.FAN_DROP 按品质设置最大温差。先计算天气、通风和货物共同决定的自然平衡温度，再按风扇档次减去固定温差，最后平滑趋近目标。没有独立的风扇停冷温度。
 
@@ -51,7 +52,7 @@
 
 ## 湖岸画面
 
-路面、地面碰撞和路旁植被共用 GameState.elevation。每 180 米包含 4.2 米长坡、1.55 米短坡和一组起伏路。路左是湖面，路右是缓坡和装货区。积沙与物资数量由路线设置控制。日照根据车辆位置由早晨过渡到夜晚，倒车时倒推，停车后风和云继续移动。车头两束暖色聚光灯由仪表台 LIGHT 控制，仪表台另有常亮小灯。
+路面、地面碰撞和路旁植被共用 GameState.elevation。每 180 米包含 4.2 米长坡、1.55 米短坡和一组起伏路。路左是湖面，路右是缓坡和装货区。积沙与物资数量由路线设置控制。日照根据车辆位置由早晨过渡到夜晚，倒车时倒推，停车后风和云继续移动。车头两束暖色聚光灯由中控台「车灯」按钮 控制，仪表台另有常亮小灯。
 
 - Geo.gd 缓存带倒角的零件和可平铺高度纹理。finish.gdshader 使用物体局部坐标投射纹理，由 FINISHES 配置金属度、粗糙度、微表面凹凸和清漆。road.gdshader 按世界坐标生成路面颗粒、磨损标线与轮迹。
 - 修改草量可调整 Meadow.gd 中 dressing 的每段采样数。MultiMesh 以 10 米分段，62 米外的草丛不再绘制。
@@ -96,6 +97,8 @@ godot --fixed-fps 12 res://tests/Preview.tscn
 godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
 godot --fixed-fps 10 res://tests/Preview.tscn -- showroom
 godot --fixed-fps 10 res://tests/Preview.tscn -- motor
+godot --fixed-fps 10 res://tests/Preview.tscn -- cockpit
+godot --fixed-fps 10 res://tests/Preview.tscn -- inventory
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin
 godot --fixed-fps 8 res://tests/Preview.tscn -- layout
 godot --fixed-fps 10 res://tests/Preview.tscn -- details

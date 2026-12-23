@@ -243,6 +243,7 @@ func valid(box,k=-1):
 	var driver_zone=AABB(Vector3(-1.45,.70,-2.51),Vector3(1.53,1.53,1.70))
 	if driver_zone.intersects(box) and !(k==8 and recess.encloses(box)):return false
 	for obstacle in [
+		AABB(Vector3(-.10,.71,-2.52),Vector3(.84,.83,.654)),
 		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
 		AABB(Vector3(1.24,.71,-2.68),Vector3(.21,.5,1.24)),
 		AABB(Vector3(1.20,.70,-1.11),Vector3(.25,2.16,1.14)),

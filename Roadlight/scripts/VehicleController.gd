@@ -6,6 +6,7 @@ var wheels=[]
 var speed := 0.0
 var driver := 0
 var in_sand=false
+var cockpit
 var dash
 var steer
 var refinery=preload("res://scripts/Refinery.gd").new()
@@ -63,54 +64,15 @@ func _ready():
 					lenses.append(m)
 				n.material_override=m
 	dash=G.group(self,Vector3(0,0,0))
-	G.part(dash,Vector3(0,1.377,-2.89),Vector3(2.02,.165,.49),"29414a","hide",0.034)
-	G.part(dash,Vector3(0,1.288,-2.84),Vector3(2.03,.09,.46),"d68949","oak",0.02)
-	steer=G.group(dash,Vector3(-.42,1.53,-2.51))
-	steer.rotation.x=-.44
-	var ring=TorusMesh.new()
-	ring.inner_radius=.22
-	ring.outer_radius=.284
-	var rim=G.shape(steer,ring,Vector3.ZERO,Vector3.ONE,"263340")
-	rim.rotation.x=PI/2
-	rim.material_override=G.finish("25353c","hide")
-	for side in [-1,1]:
-		G.part(steer,Vector3(side*.177,.018,.023),Vector3(.109,.027,.012),"b4c2bf","steel",.005)
-		G.part(dash,Vector3(-.42+side*.253,1.525,-1.239),Vector3(.016,.676,.018),"cb874d","hide",.007).rotation.x=.09
-	for i in 4:
-		G.part(dash,Vector3(.66+i*.064,1.53,-2.676),Vector3(.031,.102,.041),"20333b","rubber",.011)
-	G.part(steer,Vector3.ZERO,Vector3(.504,.07,.046),"263340","rubber",0.018)
-	G.part(steer,Vector3(0,-.112,0),Vector3(.066,.22,.046),"263340","rubber",0.018)
-	G.cyl(steer,Vector3.ZERO,.098,.096,"d78b4c").rotation.x=PI/2
-	G.cyl(steer,Vector3(0,0,.05),.075,.015,"213944",1.,40).rotation.x=PI/2
-	for i in 5:
-		G.part(steer,Vector3(0,.013*i-.026,.061),Vector3(.094-.005*(i-2)**2,.008,.006),"f5b651","alloy",.002)
 	mirrors=preload("res://scripts/Mirrors.gd").new()
 	add_child(mirrors)
 	add_child(refinery)
-	km=G.group(dash,Vector3(.328,1.604,-2.681))
-	km.rotation=Vector3(-.23,-.222,0)
-	G.part(km,Vector3.ZERO,Vector3(.87,.302,.112),"192c36","hide",.043)
-	G.part(km,Vector3(0,0,.045),Vector3(.833,.273,.038),"ba9053","alloy",.018)
-	G.part(km,Vector3(0,0,.06),Vector3(.823,.264,.018),"101d23","rubber",.008)
-	var view=SubViewport.new()
-	view.size=Vector2i(832,256)
-	view.disable_3d=true
-	view.gui_disable_input=true
-	add_child(view)
-	cluster=preload("res://scripts/Instruments.gd").new()
-	view.add_child(cluster)
-	cluster.size=view.size
-	var display=MeshInstance3D.new()
-	km.add_child(display)
-	display.position.z=.07
-	display.mesh=QuadMesh.new()
-	display.mesh.size=Vector2(.79,.243)
-	display.layers=mirrors.SURFACE
-	display.cast_shadow=0
-	var screen=StandardMaterial3D.new()
-	screen.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	screen.albedo_texture=view.get_texture()
-	display.material_override=screen
+	cockpit=preload("res://scripts/Cockpit.gd").new()
+	dash.add_child(cockpit)
+	cockpit.build(self)
+	km=cockpit.fascia
+	cluster=cockpit.cluster
+	steer=cockpit.wheel
 	G.part(dash,Vector3(0,.694,1.25),Vector3(2.86,.022,8.72),"a47256","oak",0.004)
 	for i in range(11):
 		G.box(dash,Vector3((i-5)*.24,.708,1.25),Vector3(.009,.003,8.72),"64473e")
@@ -153,7 +115,7 @@ var contacts=0
 var impact_wait=0.
 const OPEN_ANGLES=[-PI*.5,deg_to_rad(-110.)]
 const CLOSED_ANGLES=[PI*.5,0.]
-const LABELS={"seat":"主驾驶座","lamp":"车灯","horn":"喇叭","side":"侧门","rear":"后门","leave":"离开驾驶位"}
+const LABELS={"seat":"主驾驶座","lamp":"车灯","horn":"喇叭","interior":"室内顶灯","fan":"舱内风扇","side":"侧门","rear":"后门","leave":"离开驾驶位"}
 const SEAT=Vector3(-.42,.72,-1.66)
 
 func reset_car():
@@ -179,17 +141,6 @@ func control(key,p,radius,node=null):
 	controls.append({"key":key,"p":p,"r":radius,"node":node})
 
 func build_front_trim():
-	# Wrap the dash around the wheel arch with an inset slatted air outlet.
-	G.part(dash,Vector3(1.19,1.366,-2.88),Vector3(.43,.18,.481),"2b444b","hide",.044)
-	G.part(dash,Vector3(1.157,1.348,-2.638),Vector3(.322,.14,.069),"172c34","rubber",.024)
-	for i in 4:
-		G.part(dash,Vector3(1.157,1.306+.027*i,-2.596),Vector3(.279,.011,.029),"819897","alloy",.004)
-	G.part(dash,Vector3(1.329,1.223,-2.037),Vector3(.318,.117,1.488),"bb7942","oak",.034)
-	G.part(dash,Vector3(1.326,1.294,-1.933),Vector3(.243,.039,1.065),"263942","rubber",.018)
-	for i in 19:
-		G.part(dash,Vector3(1.32,1.315,-1.491-.049*i),Vector3(.173,.007,.017),"385b5c","rubber",.003)
-	G.part(dash,Vector3(1.226,.941,-2.06),Vector3(.05,.402,1.206),"326266","hide",.024)
-	G.part(dash,Vector3(.017,1.103,-2.926),Vector3(2.1,.393,.421),"1e373d","hide",.043)
 	for x in [-.55,-.282]:
 		var pedal=G.group(dash,Vector3(x,.87,-2.491))
 		pedal.rotation.x=-.39
@@ -205,13 +156,13 @@ func build_driver_console():
 	# Join the wheel housing to the dash without covering glass or curtain rails.
 	var n=G.group(dash)
 	n.name="DriverConsole"
-	G.part(n,Vector3(-1.106,.985,-2.134),Vector3(.613,.55,1.521),"285462","enamel",.042)
+	G.part(n,Vector3(-1.106,.985,-2.134),Vector3(.613,.55,1.521),"44796f","enamel",.042)
 	G.collider(self,Vector3(-1.106,1.017,-2.134),Vector3(.613,.612,1.521))
-	G.part(n,Vector3(-1.106,1.268,-1.938),Vector3(.64,.069,1.94),"c7844b","oak",.026)
+	G.part(n,Vector3(-1.106,1.268,-1.938),Vector3(.64,.069,1.94),"dc9d60","maple",.026)
 	G.part(n,Vector3(-1.365,1.335,-1.957),Vector3(.072,.103,1.71),"74492e","oak",.019)
 	# Two soft leather panels with contrasting piping for the left elbow.
 	G.part(n,Vector3(-.958,1.352,-1.645),Vector3(.293,.113,.769),"824432","hide",.052)
-	G.part(n,Vector3(-.958,1.391,-1.645),Vector3(.29,.076,.766),"db8b45","hide",.034)
+	G.part(n,Vector3(-.958,1.391,-1.645),Vector3(.29,.076,.766),"c68c5d","hide",.034)
 	for side in [-1,1]:
 		G.part(n,Vector3(-.958+.106*side,1.429,-1.645),Vector3(.005,.003,.665),"fad994","hide",.001)
 	# Rubber cup wells, a lidded travel mug and a folded map in the side tray.
@@ -229,46 +180,8 @@ func build_driver_console():
 		G.part(page,Vector3.ZERO,Vector3(.142,.009,.288),"efd7a2","hide",.004)
 		G.box(page,Vector3(.018,.006,-.036),Vector3(.077,.003,.182),"91b89a")
 		G.box(page,Vector3(-.041,.006,.015),Vector3(.019,.003,.21),"be7346")
-	# Dash end and the outboard air vent.
-	G.part(n,Vector3(-1.206,1.373,-2.879),Vector3(.385,.168,.465),"2b444b","hide",.03)
-	G.part(n,Vector3(-1.189,1.366,-2.634),Vector3(.268,.129,.05),"182e38","rubber")
-	for i in 4:
-		G.part(n,Vector3(-1.189,1.324+.027*i,-2.603),Vector3(.236,.009,.023),"819897","alloy",.004)
 
 func build_controls():
-	# Seat, arm rests and the ribbed fabric back are all in RV space.
-	var anchor=Vector3(-.42,1.03,-1.66)
-	G.cyl(dash,Vector3(-.42,.86,-1.66),.19,.33,"284351")
-	G.part(dash,anchor,Vector3(.64,.18,.68),"194959","alloy",0.032)
-	G.part(dash,anchor+Vector3(0,.105,0),Vector3(.59,.081,.6),"d88446","hide",0.045)
-	G.part(dash,Vector3(-.42,1.47,-1.32),Vector3(.61,.89,.14),"204a55","hide",0.06).rotation.x=.09
-	for i in 5:
-		G.part(dash,Vector3(-.42,1.22+i*.128,-1.411),Vector3(.54,.105,.062),"d98448","hide",0.038)
-	G.part(dash,Vector3(-.42,1.995,-1.29),Vector3(.47,.24,.16),"d98448","hide",0.038)
-	G.sign_text(dash,Vector3(-.42,1.68,-1.215),"DRIVE","ffdb90",.105)
-	control("seat",Vector3(-.42,1.54,-1.46),.53)
-	control("seat",Vector3(-.42,1.06,-1.76),.38)
-	control("leave",steer.position,.32)
-	# A low-power panel lamp leaves the switches readable at dusk.
-	var panel_light=OmniLight3D.new()
-	dash.add_child(panel_light)
-	panel_light.position=Vector3(.1,1.95,-1.95)
-	panel_light.light_color=Color("ffdfac")
-	panel_light.light_energy=.62
-	panel_light.omni_range=1.7
-	# Four physical pushbuttons, separated from the steering wheel.
-	G.part(dash,Vector3(.31,1.32,-2.56),Vector3(1.12,.32,.14),"15313c","alloy",0.024)
-	var keys=["lamp","side","rear","horn"]
-	for i in 4:
-		var pos=Vector3(-.08+i*.26,1.34,-2.456)
-		G.part(dash,pos-Vector3(0,0,.039),Vector3(.246,.208,.043),"ba985d","alloy",.019)
-		G.part(dash,pos-Vector3(0,0,.03),Vector3(.236,.197,.058),"0c1c27","rubber",.023)
-		var button=G.part(dash,pos,Vector3(.202,.157,.09),"218577","enamel",0.023)
-		control(keys[i],pos,.128,button)
-		G.part(button,Vector3(0,.049,.046),Vector3(.09,.008,.004),"f9ce78","alloy",.002)
-		for j in 3:
-			G.part(button,Vector3(0,-.035-.008*j,.046),Vector3(.114,.004,.005),"15353a","rubber",.002)
-		G.sign_text(button,Vector3(0,.004,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.046)
 	# Levers on each side of the door frames, usable from both sides.
 	for i in 2:
 		var pos=Vector3(1.495,1.64,-1.155) if i==0 else Vector3(.928,1.61,5.705)
@@ -322,6 +235,12 @@ func operate(key):
 		"side","rear":
 			var i=0 if key=="side" else 1
 			opened[i]=!opened[i]
+		"interior","fan":
+			var index=2 if key=="interior" else 3
+			var piece=cabin.pieces[index]
+			if !piece.placed or (index==3 and GameState.fuel<=0 and !piece.on):return
+			piece.on=!piece.on
+			cabin.refresh(index)
 		"horn":
 			horn_serial+=1
 			sound_horn()
@@ -345,11 +264,8 @@ func refresh_controls():
 	for c in controls:
 		if !c.node:continue
 		var on=headlights if c.key=="lamp" else horn_time>0 if c.key=="horn" else opened[0 if c.key=="side" else 1]
-		if c.p.z< -2.:
-			c.node.material_override=G.finish("ed8433" if on else "286b7a","enamel")
-			c.node.position.z=c.p.z-(.021 if on else 0.)
-		else:
-			c.node.rotation.z=.43 if on else -.43
+		c.node.rotation.z=.43 if on else -.43
+	if cabin:cockpit.refresh()
 
 func _process(dt):
 	if horn_time>0:
@@ -361,6 +277,7 @@ func _process(dt):
 		n.position.y=.52+wheel_travel[i]
 		springs[i].scale.y=clampf((.26-wheel_travel[i])/.27,.58,1.85)
 	cluster.refresh(self)
+	cockpit.refresh()
 
 func controls_tick(dt):
 	for i in 2:

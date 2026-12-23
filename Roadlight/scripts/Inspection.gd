@@ -15,17 +15,21 @@ var card={}
 var control_tip={}
 var hits={}
 var bars=[]
-var panel=StyleBoxFlat.new()
+var panel=card_style()
 
 func _ready():
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
-	panel.bg_color=Color("0a222ef5")
-	panel.set_corner_radius_all(9)
-	panel.border_color=Color("89bdc24d")
-	panel.set_border_width_all(1)
-	panel.shadow_size=5
-	panel.shadow_color=Color("08172048")
-	panel.shadow_offset=Vector2(0,3)
+
+static func card_style():
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("0a222ef5")
+	style.set_corner_radius_all(9)
+	style.border_color=Color("89bdc24d")
+	style.set_border_width_all(1)
+	style.shadow_size=5
+	style.shadow_color=Color("08172048")
+	style.shadow_offset=Vector2(0,3)
+	return style
 
 func clear():
 	cabin_focus=-1
@@ -101,6 +105,10 @@ func control_label(camera,car,control):
 	elif key=="lamp" or key in ["side","rear"]:
 		lit=car.headlights if key=="lamp" else car.opened[0 if key=="side" else 1]
 		text+="   /   "+("已开启" if lit else "已关闭")
+	elif key in ["interior","fan"]:
+		var d=car.cabin.pieces[2 if key=="interior" else 3]
+		lit=d.on
+		text+="   /   "+("未安装" if !d.placed else "已开启" if lit else "缺油" if key=="fan" and GameState.fuel<=0 else "已关闭")
 	elif key=="horn":
 		lit=car.horn_time>0.
 	var pt=camera.unproject_position(point)
@@ -108,9 +116,9 @@ func control_label(camera,car,control):
 	var width=FONT.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+45.
 	var rect=Rect2(clampf(pt.x-width*.5,8.,size.x-width-8.),maxf(10.,pt.y-56.),width,36.)
 	# Leave the dash speed readout clear, even while the driver looks down.
-	if control.p.z< -2.4:
+	if control.key in car.cockpit.KEYS and control.p.z< -2.:
 		var meter_pos=camera.unproject_position(car.km.global_position)
-		var right=camera.unproject_position(car.km.global_position+car.global_basis.x*.44)
+		var right=camera.unproject_position(car.km.global_position+car.global_basis.x*.74)
 		var gap=absf(right.x-meter_pos.x)+12.
 		if absf(pt.x-meter_pos.x)<gap+width*.5:
 			rect.position.x=clampf(meter_pos.x-gap-width if pt.x<meter_pos.x else meter_pos.x+gap,8.,size.x-width-8.)

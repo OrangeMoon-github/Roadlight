@@ -42,12 +42,13 @@ func solo():
 	p.offset=Vector3(.35,.72,-1.2)
 	p.update_pose()
 	for c in car.controls:
-		if c.p.z> -2.4 or c.key=="leave":continue
+		if c.p.z> -2. or c.key=="leave":continue
 		point(car.to_global(c.p))
 		check(car.target(p)==c.key,"standing "+c.key)
 		w.act(p,"grab",0)
 	check(car.headlights and !car.opened[0] and !car.opened[1] and car.horn_serial==1,"standing switches")
-	for key in ["side","rear","lamp"]:car.operate(key)
+	check(!car.cabin.pieces[2].on and car.cabin.pieces[3].on,"console toggles existing light and fan")
+	for key in ["side","rear","lamp","fan","interior"]:car.operate(key)
 	p.offset=Vector3(0,.72,5.38)
 	p.yaw=0
 	p.axes=Vector2.DOWN
@@ -227,6 +228,7 @@ func pair(host):
 			await ticks(1)
 		check(!w.car.opened[0],"passenger operated door")
 		check(w.car.cabin.lockers[6].items.has([4,5,1]),"host received passenger deposit")
+		check(w.supplies.dropped.size()==1 and w.supplies.dropped[0][0]==3,"passenger discarded first aid kit")
 		w.grid.shock(5.)
 		p.axes=Vector2.UP
 		# The two processes can advance at different rates on a busy renderer.
@@ -248,7 +250,8 @@ func pair(host):
 		check(w.tablet.locker==6,"open shared cabinet")
 		w.request.rpc_id(1,"store",w.car.cabin.Inventory.command(6,0,1,[4,20,0],5,1),aim)
 		w.tablet.toggle(false)
-		w.request.rpc_id(1,"repack",72,Vector2.ZERO)
+		w.request.rpc_id(1,"repack",w.car.cabin.Inventory.command(0,0,0,[0,0,0],32,1),Vector2.ZERO)
+		w.request.rpc_id(1,"discard",w.car.cabin.Inventory.command(0,0,0,[3,25,0],0,0),Vector2.ZERO)
 		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
 		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
 		var angles=point(w.car.to_global(Vector3(1.328,1.64,-1.155)))
@@ -257,6 +260,7 @@ func pair(host):
 			if w.car.opening[0]<.05:break
 			await ticks(1)
 		check(p.life.items[0]==[0,32,1],"remote inventory move")
+		check(w.supplies.dropped.size()==1 and w.supplies.loose[0].get_parent()==w.car,"dropped kit replicated aboard")
 		check(w.car.opening[0]<.05,"door replicated")
 		check(w.ui.inspector.hits.has(-17) and w.grid.loads[16].hp==57,"passenger receives damage feedback")
 		# Walk into the extended ladder, then stow it from the passenger client.
