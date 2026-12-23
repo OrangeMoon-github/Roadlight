@@ -103,45 +103,140 @@ for s in (-1,1):
     window((s*1.494,-4.275,2.13),(0,1.94,.88),0)
 window((-1.494,.225,2.13),(0,1.49,.88),0)
 cut(shell,box("RoofOpening",(0,-1.3,2.95),(1.04,1.16,.7),.026))
-for sign in [-1,1]:
-    box("RoofRail",(1.28*sign,-1.25,3.06),(.088,8.15,.125),.03,trim)
-    for offset in range(8):
-        box("Marker",(1.55*sign,2.68-offset*1.1,2.72),(.05,.15,.064),.02,light)
-    box("MirrorStem",(1.68*sign,2.61,1.79),(.55,.066,.06),.018,trim)
-    box("Mirror",(1.93*sign,2.61,1.97),(.26,.14,.43),.063,trim)
-    box("MirrorGlass",(1.93*sign,2.54,1.97),(.2,.024,.35),.01,chrome)
-bevel(shell,.009,3)
+# Rake the whole cab, including the actual seals and side window apertures.
+def rake(y,z):
+    return y-.42*max(0,z-1.39)*max(0,min(1,(y-1.23)/1.86))
+for obj in list(root.children):
+    if obj.type!='MESH' or obj.name.startswith('WheelWell'):continue
+    for v in obj.data.vertices:
+        x,y,z=obj.location+v.co
+        v.co.y=rake(y,z)-obj.location.y
+    obj.data.update()
+amber=finish('Amber',.66)
+alloy=finish('Nickel',.52)
+lens=finish('Lens',.62)
+def line(name,a,b,r,mat):
+    a,b=Vector(a),Vector(b)
+    part=box(name,(a+b)*.5,(r,r,(a-b).length),r*.35,mat)
+    part.rotation_euler=(b-a).to_track_quat('Z','Y').to_euler()
+    return part
+def hoop(name,x,y,z,ra,rb,depth,mat,start=0,end=2*pi,steps=64):
+    pts=[];faces=[]
+    for i in range(steps+1):
+        t=start+(end-start)*i/steps
+        for h,r in ((0,ra),(depth,ra),(depth,rb),(0,rb)):
+            pts.append((x+h,y+r*math.cos(t),z+r*math.sin(t)))
+        if i:
+            for j in range(4):
+                n=i*4+j;m=i*4+(j+1)%4
+                faces.append((n-4,m-4,m,n))
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(pts,[],faces if depth>0 else [f[::-1] for f in faces])
+    mesh.update()
+    o=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(o)
+    o.parent=root
+    mesh.materials.append(mat)
+    return bevel(o,.006,2)
+for s in [-1,1]:
+    box("RoofRail",(1.28*s,-1.55,3.06),(.067,7.60,.102),.028,alloy)
+    box("Gutter",(1.529*s,-1.721,2.81),(.072,7.49,.059),.022,alloy)
+    for y in [-5.37,-2.01,.08,1.98]:
+        box("Marker",(1.57*s,y,2.75),(.052,.161,.056),.022,amber)
+    for y,length,z in [(-4.275,1.94,2.13),(-.225,1.49,2.13)]:
+        if y> -1 and s==1:continue
+        box("WindowDivider",(1.51*s,y-.18,z),(.059,.037,.809),.012,trim)
+        box("WindowShade",(1.556*s,y,z+.479),(.10,length+.089,.063),.027,white)
+        box("WindowLatch",(1.56*s,y-.18,z-.30),(.038,.117,.039),.014,alloy)
+    for y in [1.15,-5.41]:
+        box("BodySeam",(s*1.546,y,1.721),(.012,.022,2.15),.004,alloy)
+    box("DoorHandleInset",(s*1.558,1.39,1.392),(.034,.289,.091),.016,dark)
+    box("DoorHandle",(s*1.586,1.38,1.398),(.048,.236,.048),.019,alloy)
+    for y in (-4.56,2.06):
+        hoop('WheelArch',s*1.521,y,.52,.66,.728,.069*s,white,-.07,pi+.07,48)
+        hoop('Lip',s*1.546,y,.52,.646,.663,.041*s,dark,-.063,pi+.063,48)
+        box('SplashGuard',(s*1.414,y-.624,.348),(.298,.043,.434),.019,dark)
+    for y,d in [(-2.88,1.65),(-1.46,.92),(.54,.58)]:
+        if s>0 and y>0:continue
+        box("Sill",(s*1.54,y,.572),(.076,d,.139),.029,trim)
+    for y,d in [(-3.11,1.07),(-1.77,.83),(-.52,.62)]:
+        if s>0 and y> -3:continue
+        box("UtilitySeal",(s*1.549,y,.914),(.039,d,.50),.018,trim)
+        box("UtilityDoor",(s*1.565,y,.914),(.038,d-.036,.469),.018,white)
+        if d==1.07:
+            for k in range(6):
+                box("Louvre",(s*1.591,y,.821+.046*k),(.024,.70,.021),.009,alloy)
+        else:
+            for h in [-.16,.16]:
+                box("Catch",(s*1.59,y+h,.738),(.038,.089,.038),.012,alloy)
+            drum("Lock",(s*1.59,y,1.072),.038,.022,trim,r=.004)
+    # Twin wiper arms lie on the sloping windshield.
+    line("WiperArm",(s*.99,3.282,1.452),(s*.59,3.197,1.646),.028,dark)
+    line("WiperBlade",(s*1.14,3.172,1.707),(s*.087,3.238,1.566),.032,dark)
+    box('CabSignal',(1.551*s,2.87,1.302),(.069,.193,.084),.028,amber)
+box("RolloutAwning",(1.604,-1.845,2.831),(.146,6.78,.17),.057,white)
+box("AwningTrack",(1.667,-1.845,2.802),(.032,6.66,.038),.013,alloy)
+for y in (-5.169,1.48):
+    box("AwningEnd",(1.609,y,2.833),(.165,.135,.183),.037,trim)
+for y in (-3.65,1.35):
+    box("RoofVentBase",(0,y,3.034),(1.3,.91,.088),.038,trim)
+    box("RoofVent",(0,y,3.128),(1.23,.85,.174),.079,white)
+    for j in range(10):
+        box("VentSlot",(-.419+j*.093,y+.388,3.12),(.042,.082,.07),.014,alloy)
 for s in (-1,1):
     for y in (-4.56,2.06):
         w=empty("Wheel_"+("R" if s==1 else "L")+("F" if y>0 else "B"),(1.41*s,y,.52))
         w.parent=root
         drum("Tyre",(0,0,0),.52,.33,dark,w,.061)
-        drum("Rim",(.15*s,0,0),.335,.073,chrome,w,.024)
-        drum("Inset",(.181*s,0,0),.266,.024,trim,w,.009)
-        drum("Hub",(.197*s,0,0),.136,.031,white,w)
-        for j in range(32):
-            t=pi*j/16
-            pad=box("Tread",(0,.514*math.cos(t),.514*math.sin(t)),(.245,.019,.062),.007,dark,w)
+        drum("Rim",(.15*s,0,0),.337,.073,alloy,w,.024)
+        drum("Inset",(.181*s,0,0),.267,.024,alloy,w,.009)
+        drum("Hub",(.197*s,0,0),.114,.031,trim,w)
+        for j in range(40):
+            t=pi*j/20
+            pad=box("Tread",(0,.514*math.cos(t),.514*math.sin(t)),(.295,.021,.056),.007,dark,w)
             pad.rotation_euler.x=t
+        for j in range(12):
+            t=pi*j/6
+            drum("HubVent",(.197*s,.244*math.cos(t),.244*math.sin(t)),.035,.012,dark,w,.004)
         for j in range(6):
             t=pi*j/3
-            drum("Lug",(.206*s,.195*math.cos(t),.195*math.sin(t)),.017,.018,chrome,w,.005)
+            drum("Lug",(.206*s,.155*math.cos(t),.155*math.sin(t)),.022,.026,alloy,w,.005)
     for a,b in ([(-5.51,-.01),(1.03,3.01)] if s==1 else [(-5.51,3.01)]):
-        box('BeltSide',(s*1.544,(a+b)/2,1.36),(.024,b-a,.317),.011,belt)
-        box('Pinstripe',(s*1.544,(a+b)/2,1.164),(.019,b-a,.038),.008,trim)
+        box('BeltSide',(s*1.544,(a+b)/2,1.359),(.024,b-a,.189),.011,belt)
+        box('Pinstripe',(s*1.544,(a+b)/2,1.235),(.019,b-a,.021),.008,trim)
     box('RearStop',(s*1.21,-5.738,1.196),(.15,.084,.441),.039,trim)
     box('RearStopLens',(s*1.21,-5.775,1.257),(.115,.045,.252),.02,red)
     box('ReverseLens',(s*1.21,-5.775,1.067),(.115,.045,.086),.02,light)
-    box('RoofMarker',(s*1.22,3.21,2.792),(.148,.069,.065),.031,light)
-box('Nose',(0,3.235,1.143),(2.82,.09,.317),.043,belt)
-box('Grille',(0,3.278,1.143),(.96,.055,.21),.027,trim)
-for h in (1.09,1.145,1.2):
-    box('Bar',(0,3.306,h),(.836,.018,.017),.007,chrome)
+
+# Tapered bonnet. The stock windscreen remains transparent down to the cowl.
+hood=box('Bonnet',(0,3.473,1.016),(3.085,1.336,.836),.194,white)
+for v in hood.data.vertices:
+    t=(v.co.y+.668)/1.336
+    v.co.x*=1-.076*t
+    v.co.z-=.136*t
+hood.data.update()
 for s in (-1,1):
-    box('Bezel',(1.1*s,3.274,1.143),(.378,.093,.264),.044,dark)
-    box('Headlight',(1.1*s,3.32,1.143),(.296,.045,.196),.022,light)
-    box('Bumper',(0,4.46*s-1.25,.626),(2.98,.199,.224),.095,trim)
-    box('BumperLip',(0,4.555*s-1.25,.65),(2.68,.051,.06),.024,chrome)
+    line('HoodCrease',(s*1.063,3.165,1.403),(s*.857,3.962,1.323),.023,alloy)
+    box('NoseStrake',(1.477*s,3.479,1.176),(.083,.874,.191),.035,belt).rotation_euler.z=s*.088
+    box('AccentJoin',(1.535*s,3.052,1.266),(.059,.34,.188),.023,belt).rotation_euler.x=-.61
+    box('Bezel',(1.018*s,4.092,1.041),(.667,.154,.354),.073,trim)
+    box('Reflector',(1.018*s,4.163,1.041),(.589,.047,.293),.021,alloy)
+    box('Headlight',(.955*s,4.194,1.059),(.363,.043,.203),.019,light)
+    box('Indicator',(1.234*s,4.18,1.062),(.123,.06,.203),.028,amber)
+    box('LampCover',(1.018*s,4.208,1.042),(.616,.074,.301),.036,lens)
+    box('FogHousing',(.98*s,4.215,.62),(.361,.06,.139),.029,dark)
+    box('FogLens',(.98*s,4.245,.63),(.218,.026,.077),.012,alloy)
+    box('FogGlass',(.98*s,4.268,.63),(.238,.032,.098),.014,lens)
+    box('RoofMarker',(s*1.16,2.626,2.794),(.161,.077,.057),.026,amber)
+box('GrilleSurround',(0,4.121,1.041),(1.314,.118,.459),.058,alloy)
+box('Grille',(0,4.174,1.041),(1.25,.084,.404),.041,dark)
+for j in range(6):
+    box('Bar',(0,4.221,.883+.062*j),(1.124+.011*j,.031,.022),.009,trim if j%2 else alloy)
+box('Bumper',(0,4.048,.634),(2.945,.366,.353),.12,trim)
+box('LowerIntake',(0,4.225,.699),(1.287,.047,.113),.02,dark)
+box('Plate',(0,4.243,.558),(.542,.045,.13),.02,alloy)
+box('RearBumper',(0,-5.716,.555),(2.985,.219,.221),.082,trim)
+box('BumperLip',(0,-5.827,.584),(2.66,.032,.044),.014,alloy)
 box('Underbody',(0,-1.25,.423),(2.29,8.31,.205),.075,trim)
 for rear in [True,False]:
     w=1.596 if rear else 1.003
@@ -149,8 +244,8 @@ for rear in [True,False]:
     door.parent=root
     door.rotation_euler.z=math.radians(-110 if rear else -87)
     box('DoorPanel',(w/2,0,0),(w,.099,2.081),.046,white,door)
-    box('Inlay',(w/2,.05,.115),(w-.149,.026,1.629),.012,chrome,door)
-    box('DoorBand',(w/2,-.046,-.587),(w-.036,.027,.317),.012,belt,door)
+    box('Inlay',(w/2,.05,.115),(w-.149,.026,1.629),.012,white,door)
+    box('DoorBand',(w/2,-.046,-.371),(w-.036,.027,.189),.012,belt,door)
     box('Pull',(w-.128,-.074,-.13),(.064,.057,.251),.026,trim,door)
     for z in (-.71,.71):
         box('Hinge',(0,.05,z),(.095,.166,.17),.029,chrome,door)

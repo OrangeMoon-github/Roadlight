@@ -2,7 +2,7 @@
 
 第一人称房车回收游戏，支持单人和双人 IP 直连。沿着一条贯穿三座回收站的湖岸公路出发。可以一路开过去，也可以随时起身、走到车尾、开门下车，或把方向盘交给搭档。
 
-![从驾驶舱望向房车内部](Screens/Cabin.png)
+![湖岸公路上的房车](Screens/Tour.png)
 
 ## 开始游戏
 
@@ -10,9 +10,32 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M3.2 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m3.2-cabin.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M4 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m4-motorhome.zip)
 
-## M3.2 车内交互
+## M4 房车
+
+车头换成斜风挡和短引擎盖，车窗、灯罩和车漆各有独立材质。坐上驾驶座，低头看仪表上的车速、挡位、余油和门灯状态。两侧外后视镜能看到车身旁的路面，中央屏幕显示车尾摄像头的画面。
+
+| 驾驶台 | 左后视镜 |
+| --- | --- |
+| ![车速与燃油双表](Screens/Panel.png) | ![左侧车道](Screens/Mirror.png) |
+| ![中央后视屏](Screens/Rear.png) | ![车灯和格栅](Screens/Beam.png) |
+
+停车后从右侧门出来，朝车尾走两步，找到白色的 FUEL 盖板。空手按 E 开盖，用重力枪抓住一件货物，对准入口，按 E 放入或右键投进去。油箱容量 100 L，按货物整件结算，超出容量的部分会损失。
+
+| 车外油箱盖 | 压油口 |
+| --- | --- |
+| ![位置](Screens/Cap.png) | ![打开后](Screens/Fuel.png) |
+
+![车厢布局](Screens/Cabin.png)
+
+两组吊柜、驾驶座左后方的边柜、厨台底柜和床下抽屉各有一个 8×5 储物空间。瞄准柜面按 E，把物品拖到另一侧，按 R 旋转，也可以选中后按 E 快速存取。两位玩家能共用柜子。先清空柜子再用小锤回收。
+
+| 查看三级吊柜 | 平板整理 |
+| --- | --- |
+| ![柜子信息卡](Screens/Locker.png) | ![背包和车内储物](Screens/Storage.png) |
+
+## 车内交互
 
 对准家具，悬浮卡显示名称、品质、安装位置和当前状态。按 H 装备小锤后，可拆卸家具还会显示薄荷绿轮廓。
 
@@ -69,6 +92,8 @@
 ![站旁的房车](Screens/Rig.png)
 
 ## 版本与资源
+
+- [m4-motorhome](https://github.com/OrangeMoon-github/Roadlight/tree/m4-motorhome) 提供新房车、实时后视镜、车外压油与共享储物。首次继续可读取 M3.2 存档。
 
 - [m3.2-cabin](https://github.com/OrangeMoon-github/Roadlight/tree/m3.2-cabin) 添加家具悬浮卡、梯子碰撞、驾驶位左侧柜和分级风扇。沿用 M3.1 存档。
 - [m3.1-deck](https://github.com/OrangeMoon-github/Roadlight/tree/m3.1-deck) 使用一整片隐藏货区、新厨台和靠窗单人床。兼容读取 M3 存档。

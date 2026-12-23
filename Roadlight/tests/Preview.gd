@@ -14,11 +14,19 @@ func _ready():
 	SaveSystem.path="user://preview_%d.json"%OS.get_process_id()
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
-	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args():await snap("Title")
+	if OS.get_cmdline_user_args().is_empty() or "cabin" in OS.get_cmdline_user_args() or "showroom" in OS.get_cmdline_user_args():await snap("Title")
 	w.menu("solo")
 	w.auto_test=true
 	w.notice_timer=0
 	var p=w.players[1]
+	if "showroom" in OS.get_cmdline_user_args():
+		await showroom(p)
+		get_tree().quit()
+		return
+	if "motor" in OS.get_cmdline_user_args():
+		await motor(p)
+		get_tree().quit()
+		return
 	if "details" in OS.get_cmdline_user_args():
 		await details(p)
 		get_tree().quit()
@@ -207,3 +215,64 @@ func details(p):
 	aim_at(p,Vector3(0,2.38,1.6))
 	while room.extension<1.:await get_tree().physics_frame
 	await snap("Ladder")
+
+func motor(p):
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	p.seat()
+	w.look=Vector2(-.44,-.51)
+	await snap("Dash")
+	w.look=Vector2(.985,-.03)
+	await snap("Mirror")
+	w.look=Vector2(-.38,.168)
+	await snap("Rear")
+	p.seat()
+	w.car.position=Vector3(0,0,-180)
+	w.car.rotation=Vector3.ZERO
+	p.inside=false
+	p.position=Vector3(8.65,.04,-188.)
+	w.camera.fov=42
+	aim_at(p,Vector3(0,1.55,-179.7))
+	await snap("Coach")
+
+func showroom(p):
+	w.car.opened=[false,false]
+	w.car.opening=[0.,0.]
+	w.car.refresh_controls()
+	w.set_process(false)
+	w.set_physics_process(false)
+	w.gun.hide()
+	w.ui.game.hide()
+	w.camera.position=Vector3(9.56,2.64,-9.8)
+	w.camera.fov=31
+	w.camera.look_at(Vector3(0,1.43,.11))
+	await snap("Tour")
+	w.camera.position=Vector3(2.78,1.52,-5.71)
+	w.camera.fov=46
+	w.camera.look_at(Vector3(.73,1.25,-3.46))
+	w.car.operate("lamp")
+	await snap("Beam")
+	w.car.operate("lamp")
+	w.camera.position=Vector3(.16,2.14,-1.117)
+	w.camera.fov=77
+	w.camera.look_at(Vector3(0,1.87,1.19))
+	await snap("Salon")
+	w.set_process(true)
+	w.set_physics_process(true)
+	w.ui.game.show()
+	w.camera.fov=70.
+	p.offset=Vector3(-.1,.72,.63)
+	p.update_pose()
+	aim_at(p,w.car.cabin.pieces[6].pos)
+	await snap("Locker")
+	w.act(p,"use",0)
+	w.car.cabin.lockers[6].items=[[2,0,0],[3,20,0],[4,7,0],[1,25,0]]
+	await snap("Storage")
+	w.tablet.toggle(false)
+	p.inside=false
+	p.position=Vector3(3.46,0,1.28)
+	aim_at(p,w.car.refinery.global_position)
+	await snap("Cap")
+	w.act(p,"use",0)
+	await snap("Fuel")

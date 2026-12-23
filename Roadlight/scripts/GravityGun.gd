@@ -31,7 +31,9 @@ static func pull(player,goods):
 	var length=1.04 if player.inside else 2.16
 	var desired=player.eye()+player.aim()*length-Vector3.UP*.16
 	var local=player.car.to_local(player.eye())
-	if player.inside and local.z>1.55:
+	if player.car.refinery.opened and player.car.refinery.aimed(player):
+		desired=player.car.refinery.staged()
+	elif player.inside and local.z>1.55:
 		# Carry to the side of the reticle on the deck, keeping the case
 		# between the wheel wells as the player turns towards a wall.
 		var local_goal=player.car.to_local(desired)
@@ -68,6 +70,7 @@ static func release(player,goods,launch):
 		var body=goods[player.held]
 		body.set_meta("holder",0)
 		body.gravity_scale=1.0
+		body.set_meta("released",Engine.get_physics_frames())
 		body.linear_velocity=player.aim()*15+Vector3.UP*2.5 if launch else Vector3.ZERO
 	player.held=-1
 

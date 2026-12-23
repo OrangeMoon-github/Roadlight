@@ -132,7 +132,8 @@ func solo():
 	point(car.to_global(pt))
 	w.act(p,"use",0)
 	check(grid.cells[0]==0 and grid.loads[0].hp==hp-11,"refasten without repair")
-	check(grid.compress(1) and grid.cells[0]==-1 and GameState.fuel>60,"compress from secondary tile")
+	grid.erase(grid.cells[1])
+	check(grid.cells[0]==-1,"release multi-tile load from secondary tile")
 	if !grid.loads.has(16):return
 	p.inside=false
 	p.position=Vector3(5.4,0,-1.4)
@@ -210,6 +211,8 @@ func pair(host):
 		w.car.cabin.set_extension(1.)
 		w.car.cabin.pieces[3].grade=1
 		w.supplies.sync(2)
+		w.car.cabin.lockers[6].items=[[2,1,1]]
+		w.car.refinery.opened=true
 	for i in 720:
 		if w.players.size()==2:break
 		await ticks(1)
@@ -223,9 +226,12 @@ func pair(host):
 			if !w.car.opened[0]:break
 			await ticks(1)
 		check(!w.car.opened[0],"passenger operated door")
+		check(w.car.cabin.lockers[6].items.has([4,5,1]),"host received passenger deposit")
 		w.grid.shock(5.)
 		p.axes=Vector2.UP
-		for i in 400:
+		# The two processes can advance at different rates on a busy renderer.
+		var deadline=Time.get_ticks_msec()+20000
+		while Time.get_ticks_msec()<deadline:
 			if w.players.size()<2 or !w.players.values()[1].inside:break
 			await ticks(1)
 		check(w.players.size()==2 and !w.players.values()[1].inside and w.car.speed>3.,"passenger walked out in motion")
@@ -233,6 +239,15 @@ func pair(host):
 	else:
 		check(w.car.cabin.shades==4 and w.car.cabin.pieces[3].on and w.supplies.taken==2,"cabin and pickups replicated")
 		check(w.car.cabin.extension==1. and !w.car.cabin.ladder_hit.disabled and w.car.cabin.pieces[3].grade==1,"ladder collider and fan quality replicated")
+		check(w.car.refinery.opened and w.car.cabin.lockers[6].items==[[2,1,1]],"remote cap and locker")
+		var aim=point(w.car.to_global(w.car.cabin.pieces[6].pos))
+		w.request.rpc_id(1,"use",0,aim)
+		for i in 70:
+			if w.tablet.locker==6:break
+			await ticks(1)
+		check(w.tablet.locker==6,"open shared cabinet")
+		w.request.rpc_id(1,"store",w.car.cabin.Inventory.command(6,0,1,[4,20,0],5,1),aim)
+		w.tablet.toggle(false)
 		w.request.rpc_id(1,"repack",72,Vector2.ZERO)
 		check(w.cargo.goods.size()==33 and w.car.headlights and w.car.driver==1,"full route and driver")
 		check(w.grid.cells[17]==16 and w.grid.loads[16].hp==68,"received rotated load")
@@ -257,7 +272,7 @@ func pair(host):
 			await ticks(1)
 		check(w.car.cabin.ladder_hit.disabled,"passenger retracts ladder")
 		for i in 310:
-			if !p.inside:break
+			if !is_instance_valid(p) or !p.inside:break
 			if i%5==0:w.send_input.rpc_id(1,Vector2.DOWN,Vector2.ZERO,false)
 			await ticks(1)
-		check(!p.inside and w.car.speed>3.,"moving exit replicated")
+		check(is_instance_valid(p) and !p.inside and w.car.speed>3.,"moving exit replicated")

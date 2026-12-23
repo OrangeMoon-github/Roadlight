@@ -1,11 +1,17 @@
 extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const F=preload("res://scripts/Fixtures.gd")
-const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳"]
+const LABEL=["房车厨台","房车单人床","暖光顶灯","老旧风扇","主舱温度计","折叠矮凳","破旧吊柜","破旧吊柜","破旧边柜"]
 const QUALITY=["三级","二级","一级","特级"]
 const MOUNT=["地面","墙壁","天花板"]
-const MODE=[0,0,2,1,1,0]
-const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42)]
+const MODE=[0,0,2,1,1,0,1,1,0]
+const STORAGE=[0,1,6,7,8]
+const Inventory=preload("res://scripts/Inventory.gd")
+var lockers={}
+const CURTAIN=9
+const SKY=CURTAIN+5
+const STEPS=SKY+1
+const SIZE=[Vector3(.67,1.18,1.64),Vector3(.84,.78,2.06),Vector3(.45,.17,.45),Vector3(.28,.54,.54),Vector3(.11,.37,.3),Vector3(.42,.44,.42),Vector3(.456,.356,2.28),Vector3(.456,.356,1.34),Vector3(.59,.5,.421)]
 const WINDOWS=[Vector3(1.39,2.07,-2.105),Vector3(-1.39,2.07,-2.105),Vector3(-1.39,2.13,.225),Vector3(1.39,2.13,4.275),Vector3(-1.39,2.13,4.275)]
 const HATCH=Vector3(0,2.91,1.30)
 var pieces=[]
@@ -83,9 +89,11 @@ func _ready():
 func reset():
 	zone.degrees=22.
 	pieces.clear()
-	var positions=[Vector3(1.075,1.31,1.24),Vector3(-.985,1.11,.81),Vector3(.55,2.775,2.268),Vector3(1.305,2.187,1.44),Vector3(1.39,2.13,.32),Vector3.ZERO]
+	for k in STORAGE:lockers[k]=Inventory.new()
+	var positions=[Vector3(1.093,1.31,1.383),Vector3(-.994,1.11,.694),Vector3(.48,2.775,2.336),Vector3(1.305,2.19,1.788),Vector3(1.39,2.13,.48),Vector3.ZERO,
+		Vector3(1.217,2.682,1.29),Vector3(-1.217,2.682,1.78),Vector3(-1.106,.97,-1.16)]
 	for k in SIZE.size():
-		pieces.append({"pos":positions[k],"rot":2 if k in [3,4] else 0,"on":k==2,"wear":0,"placed":k!=5,"grade":0})
+		pieces.append({"pos":positions[k],"rot":2 if k in [3,4,6] else 0,"on":k==2,"wear":0,"placed":k!=5,"grade":0})
 		refresh(k)
 	open=false
 	shades=0
@@ -177,18 +185,18 @@ func hit(p):
 	var b=a+global_basis.inverse()*p.aim()*3.25
 	var best=INF
 	var result=-1
-	for i in range(13):
+	for i in range(STEPS+1):
 		var box
-		if i<6:
+		if i<CURTAIN:
 			var d=pieces[i]
 			if !d.placed or p.roof:continue
 			box=bounds(i,d.pos,d.rot)
-		elif i<11:
+		elif i<SKY:
 			if p.roof:continue
-			var j=i-6
+			var j=i-CURTAIN
 			var span=Vector3(.12,1.28 if j<2 else 1.03,rails[j]*2)
 			box=AABB(WINDOWS[j]-span*.5,span)
-		elif i==11:
+		elif i==SKY:
 			box=AABB(HATCH-Vector3(.56,.14,.61),Vector3(1.12,.32,1.22))
 		else:
 			if !ladder.visible or p.roof:continue
@@ -225,13 +233,16 @@ func candidate(p,k):
 	var rot=p.place_rot if axis==1 else 1 if axis==2 else 2 if ray.x>0 else 0
 	pos[axis]-=signf(ray[axis])*(SIZE[k].y if axis==1 else SIZE[k].x)*.5
 	var box=bounds(k,pos,rot)
-	return {"pos":pos,"rot":rot,"size":box.size,"ok":valid(box)}
+	return {"pos":pos,"rot":rot,"size":box.size,"ok":valid(box,k)}
 
-func valid(box):
+func valid(box,k=-1):
 	if !AABB(Vector3(-1.446,.719,-2.50),Vector3(2.892,2.142,8.141)).encloses(box):return false
 	# Reserve driver equipment, boarding, door levers and ladder clearance.
+	# Only the removable side cabinet fits under the driver's armrest.
+	var recess=AABB(Vector3(-1.438,.715,-1.373),Vector3(.668,.536,.45))
+	var driver_zone=AABB(Vector3(-1.45,.70,-2.51),Vector3(1.53,1.53,1.70))
+	if driver_zone.intersects(box) and !(k==8 and recess.encloses(box)):return false
 	for obstacle in [
-		AABB(Vector3(-1.45,.70,-2.51),Vector3(1.53,1.53,1.70)),
 		AABB(Vector3(-.14,2.80,-2.41),Vector3(.28,.06,1.50)),
 		AABB(Vector3(1.24,.71,-2.68),Vector3(.21,.5,1.24)),
 		AABB(Vector3(1.20,.70,-1.11),Vector3(.25,2.16,1.14)),
@@ -247,9 +258,6 @@ func valid(box):
 	if box.intersects(AABB(Vector3(-grid.WIDTH*.5,.70,grid.FRONT),Vector3(grid.WIDTH,.55,grid.DEPTH))):return false
 	for side in [-1,1]:
 		if box.intersects(AABB(Vector3(1.23 if side>0 else -1.45,.70,3.94),Vector3(.22,.5,1.24))):return false
-	for j in F.LOCKERS.size():
-		var size=F.LOCKER_SIZE[j]
-		if box.intersects(AABB(F.LOCKERS[j]-size*.5,size).grow(.031)):return false
 	for i in WINDOWS.size():
 		var s=Vector3(.18,1.31 if i<2 else 1.04,rails[i]*2)
 		if box.intersects(AABB(WINDOWS[i]-s*.5,s)):return false
@@ -266,8 +274,8 @@ func valid(box):
 	return true
 
 func cycle(p,direction=1):
-	for j in 7:
-		p.plan=posmod(p.plan+1+direction,7)-1
+	for j in pieces.size()+1:
+		p.plan=posmod(p.plan+1+direction,pieces.size()+1)-1
 		if p.plan<0 or !pieces[p.plan].placed:return
 
 func action(p,act):
@@ -292,9 +300,12 @@ func action(p,act):
 				refresh(p.plan)
 				p.plan=-1
 			else:world.note(p,"位置被占用或安装面不符")
-		elif act=="grab" and k>=0 and k<6 and p.plan<0 and p.strike<=0.:
+		elif act=="grab" and k>=0 and k<CURTAIN and p.plan<0 and p.strike<=0.:
 			for other in world.players.values():
 				if k==1 and other.sleeping:return
+			if k in lockers and !lockers[k].items.is_empty():
+				world.note(p,"请先取出柜内物品")
+				return
 			p.strike=.32
 			var d=pieces[k]
 			d.wear+=1
@@ -306,9 +317,9 @@ func action(p,act):
 				world.note(p,LABEL[k]+" 已回收 · 滚轮选择后重新安装")
 		return
 	if k<0 or act not in ["grab","use"]:return
-	if k==11 or k==12:
-		if k==12 and !open:return
-		if open and (p.roof or (k==12 and !behind_ladder(p))):
+	if k==SKY or k==STEPS:
+		if k==STEPS and !open:return
+		if open and (p.roof or (k==STEPS and !behind_ladder(p))):
 			if extension<.98:return
 			p.climb=-1. if p.roof else 1.
 			p.progress=0.
@@ -316,7 +327,9 @@ func action(p,act):
 			for other in world.players.values():
 				if other.roof or other.climb!=0.:return
 			open=!open
-	elif k>=6:shades^=1<<(k-6)
+	elif k>=CURTAIN:shades^=1<<(k-CURTAIN)
+	elif drawer(p,k):
+		world.open_storage(p,k)
 	elif k==1:
 		for other in world.players.values():
 			if other.sleeping:return
@@ -356,8 +369,8 @@ func restore_legacy(data):
 	# kitchen and hammock transforms, then validate custom placements in order.
 	reset()
 	var defaults=pack()
-	for d in pieces:d.placed=false
-	for k in pieces.size():
+	for k in 6:pieces[k].placed=false
+	for k in 6:
 		var row=data[k+3]
 		if !row[6]:continue
 		var at=Vector3(row[0],row[1],row[2])
@@ -379,7 +392,7 @@ func sync(data):
 	open=data[0]
 	shades=int(data[1])
 	zone.degrees=data[2]
-	for k in pieces.size():
+	for k in mini(pieces.size(),data.size()-3):
 		var r=data[k+3]
 		var d=pieces[k]
 		var pos=Vector3(r[0],r[1],r[2])
@@ -392,12 +405,28 @@ func sync(data):
 		d.wear=int(r[5])
 		d.grade=clampi(int(r[7]),0,QUALITY.size()-1)
 
+func contents():
+	var rows=[]
+	for k in STORAGE:rows.append(lockers[k].pack_items())
+	return rows
+
+func restore_contents(data):
+	for i in STORAGE.size():lockers[STORAGE[i]].sync_items(data[i])
+
+func drawer(p,k):
+	if k not in lockers or !pieces[k].placed:return false
+	if k>=6:return true
+	var a=to_local(p.eye())
+	var b=a+global_basis.inverse()*p.aim()*3.25
+	var pt=bounds(k,pieces[k].pos,pieces[k].rot).intersects_segment(a,b)
+	return pt!=null and pt.y<pieces[k].pos.y+(.18 if k==0 else -.025)
+
 func inspect_piece(k):
 	var d=pieces[k]
 	var status="开启" if d.on else "关闭"
 	var info=["补给便当   $5","睡觉可缓慢恢复生命","照明   "+status,
 		"风扇%s    /    最多降温 %d°C"%[status,zone.fan_limit(d.grade)],
-		"主货区    %.1f °C"%zone.degrees,"折叠座具"][k]
+		"主货区    %.1f °C"%zone.degrees,"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size()
 	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":MOUNT[MODE[k]],"info":info}
 
 func describe(p,ui):
@@ -426,20 +455,21 @@ func describe(p,ui):
 				ghost_mat.albedo_color=Color("49f5b580" if spot.ok else "ff624480")
 				ui.detail.text+="   ·   "+("可安装" if spot.ok else "空间不足")
 			return
-	select(models[k] if p.hammer and k>=0 and k<6 else null)
+	select(models[k] if p.hammer and k>=0 and k<CURTAIN else null)
 	if k<0:return
-	if k<6:
+	if k<CURTAIN:
 		if p.hammer:
 			ui.detail.text="拆除  %d / 3"%pieces[k].wear
 			return
 		var running=pieces[k].on
-		var verb=["补给便当","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇 · 消耗燃油","读取温度",""][k]
+		var verb=["补给便当","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇 · 消耗燃油","读取温度",""][k] if k<6 else "打开柜子"
+		if drawer(p,k):verb="打开储物柜"
 		ui.detail.text=""
 		ui.bottom.text=("E "+verb+"     " if verb else "")+"H 装备小锤     Tab 打开背包"
 	elif !p.hammer:
-		if k<11:
-			ui.detail.text="窗帘  ·  "+("拉开" if shades&(1<<(k-6)) else "合上")
+		if k<SKY:
+			ui.detail.text="窗帘  ·  "+("拉开" if shades&(1<<(k-CURTAIN)) else "合上")
 		elif p.roof:ui.detail.text="下到车内"
-		elif k==12 and !behind_ladder(p):ui.detail.text="爬上车顶" if extension>=.98 else "梯子伸缩中"
+		elif k==STEPS and !behind_ladder(p):ui.detail.text="爬上车顶" if extension>=.98 else "梯子伸缩中"
 		else:ui.detail.text="关闭天窗并收梯" if open else "开启天窗并放下伸缩梯"
 		ui.bottom.text="E / 左键 互动"

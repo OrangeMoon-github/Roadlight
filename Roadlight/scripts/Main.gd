@@ -87,8 +87,8 @@ func _ready():
 func show_title():
 	ui.title_mode()
 	camera.fov=41
-	camera.position=Vector3(7.3,1.87,-8.64)
-	camera.look_at(Vector3(1.76,2.03,1.42))
+	camera.position=Vector3(8.74,2.04,-10.14)
+	camera.look_at(Vector3(2.26,1.93,2.16))
 	gun.hide()
 	hammer.hide()
 	tablet.toggle(false)
@@ -219,7 +219,7 @@ func make_frame():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
 		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.pack(),car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension]
+		car.headlights,car.horn_serial,car.wheel_travel,supplies.taken,car.cabin.extension,car.refinery.opened,car.cabin.contents()]
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
 
 func received():
@@ -246,6 +246,8 @@ func apply_frame(bytes):
 	car.wheel_travel=data[15]
 	supplies.sync(data[16])
 	car.cabin.set_extension(data[17])
+	car.refinery.opened=data[18]
+	car.cabin.restore_contents(data[19])
 	car.refresh_controls()
 	var live=[]
 	for row in data[7]:
@@ -336,6 +338,16 @@ func adjust_view(p):
 	if p.peer==1:face(angle)
 	else:face.rpc_id(p.peer,angle)
 
+func open_storage(p,k):
+	if p.peer==1:show_storage(k)
+	else:show_storage.rpc_id(p.peer,k)
+
+@rpc("authority","call_remote","reliable")
+func show_storage(k:int):
+	if active and !paused and k in car.cabin.lockers:
+		tablet.toggle(true)
+		tablet.locker=k
+
 func act(p,action,cell):
 	if p.climb!=0.:return
 	if p.sleeping:
@@ -343,6 +355,18 @@ func act(p,action,cell):
 			p.sleeping=false
 			p.offset=p.bed_return
 			p.update_pose()
+		return
+	if action=="use" and car.refinery.aimed(p):
+		car.refinery.interact(p)
+		return
+	if action=="store":
+		var k=cell>>19
+		var room=car.cabin
+		if !p.inside or p.roof or p.driving() or p.hammer or p.held>=0:return
+		if !room.drawer(p,k) or room.hit(p)!=k:return
+		if room.Inventory.transfer(p.life,room.lockers[k],cell):
+			SaveSystem.save_station(grid,cargo)
+		else:note(p,"柜内物品已变动，请重新选择")
 		return
 	if action=="eat":
 		if !p.life.consume(cell):note(p,"当前无法使用")
@@ -428,12 +452,9 @@ func act(p,action,cell):
 		Gun.release(p,cargo.goods,action=="throw")
 		return
 	if !p.inside or !GameState.parked:return
-	if action!="fuel" and GameState.yard_distance(car.position.z)>14.:return
+	if GameState.yard_distance(car.position.z)>14.:return
 	match action:
 		"sell":note(p,"出售货舱物资  + $%d"%grid.sell())
-		"fuel":
-			if grid.compress(grid.pointed_load(p)):note(p,"压油完成")
-			else:note(p,"请对准已固定的货物，并预留油箱空间")
 		"upgrade":
 			if GameState.motor>=4:note(p,"引擎已满级")
 			elif GameState.credits>=GameState.upgrade_price():
@@ -471,7 +492,7 @@ func _unhandled_input(e):
 		if e.keycode in [KEY_TAB,KEY_B]:
 			if !me.sleeping and !me.driving() and me.climb==0.:tablet.toggle(true)
 			return
-		action={KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_C:"fuel",KEY_R:"rotate" if me.held>=0 or me.hammer else "upgrade",KEY_M:"route"}.get(e.keycode,"")
+		action={KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer else "upgrade",KEY_M:"route"}.get(e.keycode,"")
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: action="grab"
@@ -513,6 +534,7 @@ func _physics_process(dt):
 	car.drive(dt,axes_driver)
 	car.cabin.advance_ladder(dt)
 	check_station()
+	car.refinery.tick()
 	cargo.tick()
 	for p in players.values():
 		var was_inside=p.inside
@@ -559,6 +581,7 @@ func _process(dt):
 	else:
 		camera.position=camera.position.lerp(p.eye(),1.0-exp(-dt*28.0))
 	camera.rotation=Vector3(look.y,look.x+(car.rotation.y if p.inside else 0),0)
+	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	gun.visible=!tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
 	hammer.visible=p.hammer and !tablet.opened
 	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
@@ -575,6 +598,7 @@ func _process(dt):
 		ui.bottom.text="Tab 查看背包"
 	elif !p.inside and p.hammer:
 		ui.bottom.text="H 收锤   ·   进入车内安装家具"
+	car.refinery.describe(p,ui,cargo.goods)
 	tablet.update(p,dt)
 
 func _notification(what):

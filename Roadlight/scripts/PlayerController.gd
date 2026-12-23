@@ -140,6 +140,7 @@ func step(dt):
 		var q=offset+direction*dt*2.85
 		if roof:
 			q.y=3.04+lift
+			if absf(q.x)<.68 and (absf(q.z-3.65)<.48 or absf(q.z+1.35)<.48):q.y+=.185
 			q.z=clampf(q.z,-2.85,5.35)
 			q.x=clampf(q.x,-1.22,1.22)
 			if car.cabin.open and absf(q.x)<.62 and q.z>.64 and q.z<2.06:

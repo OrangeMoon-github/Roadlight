@@ -60,7 +60,7 @@ func _ready():
 	await ticks(4)
 	aim(grid.center(27,1,1))
 	w.act(p,"fuel",0)
-	check(grid.loads.has(0) and !grid.loads.has(27),"fuel uses pointed cargo, not another slot")
+	check(grid.loads.has(0) and grid.loads.has(27),"no compression through obsolete command")
 	grid.clear_all()
 	p.offset=Vector3(0,.72,3.43)
 	p.yaw=0.

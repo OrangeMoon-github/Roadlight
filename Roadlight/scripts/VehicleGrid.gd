@@ -195,13 +195,6 @@ func sell():
 	for i in loads.keys():erase(i)
 	return amount
 
-func compress(i):
-	if i<0 or i>=COUNT or cells[i]<0 or GameState.fuel>=99.99:return false
-	var key=cells[i]
-	GameState.fuel=minf(100,GameState.fuel+Cargo.TYPES[loads[key].kind].liters)
-	erase(key)
-	return true
-
 func pack():
 	var data=PackedByteArray()
 	for i in loads:

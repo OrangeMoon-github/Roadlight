@@ -110,7 +110,7 @@ func control_label(camera,car,control):
 	# Leave the dash speed readout clear, even while the driver looks down.
 	if control.p.z< -2.4:
 		var meter_pos=camera.unproject_position(car.km.global_position)
-		var right=camera.unproject_position(car.km.global_position+car.global_basis.x*.29)
+		var right=camera.unproject_position(car.km.global_position+car.global_basis.x*.44)
 		var gap=absf(right.x-meter_pos.x)+12.
 		if absf(pt.x-meter_pos.x)<gap+width*.5:
 			rect.position.x=clampf(meter_pos.x-gap-width if pt.x<meter_pos.x else meter_pos.x+gap,8.,size.x-width-8.)
@@ -152,7 +152,7 @@ func update_view(camera,p,cargo,grid,control,dt):
 	control_tip=control_label(camera,p.car,control) if can_inspect and !p.hammer else {}
 	if !control_tip.is_empty():occupied.append(control_tip.rect)
 	focus=null
-	if cabin_focus>=0 and cabin_focus<6:
+	if cabin_focus>=0 and cabin_focus<p.car.cabin.pieces.size():
 		card=furniture_card(camera,p.car.cabin,cabin_focus)
 		occupied.append(card.rect.grow(10))
 	elif cabin_focus<0 and !p.hammer and !p.sleeping and p.climb==0.:

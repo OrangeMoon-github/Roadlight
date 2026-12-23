@@ -1,13 +1,18 @@
 extends CharacterBody3D
 const G = preload("res://scripts/Geo.gd")
 const CAM = preload("res://assets/Camper.glb")
-const PALETTE = {"Rubber":"222739","Trim":"274450","Belt":"15908b","Tail":"ee4933","Porcelain":"fff0cd","Rim":"e39a52","Lamp":"fff4c2","Glass":"428e9f"}
+const PALETTE = {"Rubber":"222739","Trim":"274450","Belt":"429e98","Tail":"ee4933","Porcelain":"f5edda","Rim":"e39a52","Lamp":"fff4c2","Glass":"428e9f","Lens":"bddfe5","Amber":"ffa742","Nickel":"b9c7c8"}
 var wheels=[]
 var speed := 0.0
 var driver := 0
 var in_sand=false
 var dash
 var steer
+var refinery=preload("res://scripts/Refinery.gd").new()
+var mirrors
+var cluster
+var glass=ShaderMaterial.new()
+var cover=ShaderMaterial.new()
 var km
 var shell
 var cabin
@@ -15,10 +20,14 @@ var springs=[]
 
 
 func _ready():
+	glass.shader=preload("res://shaders/auto_glass.gdshader")
+	cover.shader=glass.shader
+	cover.set_shader_parameter("lens",true)
 	collision_layer = 2
 	collision_mask = 0
 	# Compound shell instead of one solid box. Cargo can pass through open doors.
 	for row in [
+		[0,.94,-3.665,2.91,.93,1.01],
 		[0,.55,1.25,3.08,.29,8.96],
 		[0,2.93,-1.25,3.08,.17,3.94],[0,2.93,3.81,3.08,.17,3.86],
 		[-1.03,2.93,1.3,1.02,.17,1.16],[1.03,2.93,1.3,1.02,.17,1.16],
@@ -40,13 +49,11 @@ func _ready():
 			var key = mat.resource_name if mat else ""
 			if key in PALETTE:
 				var m=G.paint(PALETTE[key])
-				if key in ["Porcelain","Belt","Rim","Trim","Rubber"]:
-					var mode={"Rim":"alloy","Rubber":"rubber","Trim":"alloy"}.get(key,"enamel")
+				if key in ["Porcelain","Belt","Nickel","Rim","Trim","Rubber"]:
+					var mode={"Nickel":"alloy","Rim":"alloy","Rubber":"rubber","Trim":"alloy"}.get(key,"enamel")
 					m=G.finish(PALETTE[key],mode)
-				if key=="Glass":
-					m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-					m.albedo_color.a=.09
-					m.roughness=.18
+				if key in ["Glass","Lens"]:
+					m=glass if key=="Glass" else cover
 					n.cast_shadow=0
 				if key=="Lamp":
 					m.emission_enabled=true
@@ -77,12 +84,38 @@ func _ready():
 	G.cyl(steer,Vector3(0,0,.05),.075,.015,"213944",1.,40).rotation.x=PI/2
 	for i in 5:
 		G.part(steer,Vector3(0,.013*i-.026,.061),Vector3(.094-.005*(i-2)**2,.008,.006),"f5b651","alloy",.002)
-	G.part(dash,Vector3(.22,1.511,-2.718),Vector3(.543,.22,.08),"152535","alloy",0.023)
-	km=G.sign_text(dash,Vector3(.22,1.51,-2.671),"00  KM/H","78f6cf",.09)
+	mirrors=preload("res://scripts/Mirrors.gd").new()
+	add_child(mirrors)
+	add_child(refinery)
+	km=G.group(dash,Vector3(.328,1.604,-2.681))
+	km.rotation=Vector3(-.23,-.222,0)
+	G.part(km,Vector3.ZERO,Vector3(.87,.302,.112),"192c36","hide",.043)
+	G.part(km,Vector3(0,0,.045),Vector3(.833,.273,.038),"ba9053","alloy",.018)
+	G.part(km,Vector3(0,0,.06),Vector3(.823,.264,.018),"101d23","rubber",.008)
+	var view=SubViewport.new()
+	view.size=Vector2i(832,256)
+	view.disable_3d=true
+	view.gui_disable_input=true
+	add_child(view)
+	cluster=preload("res://scripts/Instruments.gd").new()
+	view.add_child(cluster)
+	cluster.size=view.size
+	var display=MeshInstance3D.new()
+	km.add_child(display)
+	display.position.z=.07
+	display.mesh=QuadMesh.new()
+	display.mesh.size=Vector2(.79,.243)
+	display.layers=mirrors.SURFACE
+	display.cast_shadow=0
+	var screen=StandardMaterial3D.new()
+	screen.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	screen.albedo_texture=view.get_texture()
+	display.material_override=screen
 	G.part(dash,Vector3(0,.694,1.25),Vector3(2.86,.022,8.72),"a47256","oak",0.004)
 	for i in range(11):
 		G.box(dash,Vector3((i-5)*.24,.708,1.25),Vector3(.009,.003,8.72),"64473e")
 	build_driver_console()
+	build_front_trim()
 	G.box(dash,Vector3(.01,2.83,-1.66),Vector3(.21,.033,1.38),"fff5da")
 
 	for wheel in wheels:
@@ -125,6 +158,7 @@ const SEAT=Vector3(-.42,.72,-1.66)
 
 func reset_car():
 	if cabin:cabin.reset()
+	refinery.opened=false
 	transform=Transform3D.IDENTITY
 	speed=0.
 	driver=0
@@ -144,12 +178,35 @@ func reset_car():
 func control(key,p,radius,node=null):
 	controls.append({"key":key,"p":p,"r":radius,"node":node})
 
+func build_front_trim():
+	# Wrap the dash around the wheel arch with an inset slatted air outlet.
+	G.part(dash,Vector3(1.19,1.366,-2.88),Vector3(.43,.18,.481),"2b444b","hide",.044)
+	G.part(dash,Vector3(1.157,1.348,-2.638),Vector3(.322,.14,.069),"172c34","rubber",.024)
+	for i in 4:
+		G.part(dash,Vector3(1.157,1.306+.027*i,-2.596),Vector3(.279,.011,.029),"819897","alloy",.004)
+	G.part(dash,Vector3(1.329,1.223,-2.037),Vector3(.318,.117,1.488),"bb7942","oak",.034)
+	G.part(dash,Vector3(1.326,1.294,-1.933),Vector3(.243,.039,1.065),"263942","rubber",.018)
+	for i in 19:
+		G.part(dash,Vector3(1.32,1.315,-1.491-.049*i),Vector3(.173,.007,.017),"385b5c","rubber",.003)
+	G.part(dash,Vector3(1.226,.941,-2.06),Vector3(.05,.402,1.206),"326266","hide",.024)
+	G.part(dash,Vector3(.017,1.103,-2.926),Vector3(2.1,.393,.421),"1e373d","hide",.043)
+	for x in [-.55,-.282]:
+		var pedal=G.group(dash,Vector3(x,.87,-2.491))
+		pedal.rotation.x=-.39
+		G.part(pedal,Vector3(0,.072,-.072),Vector3(.046,.286,.07),"344451","alloy")
+		G.part(pedal,Vector3.ZERO,Vector3(.129,.187,.047),"a19e8e","steel")
+		for i in 5:
+			G.part(pedal,Vector3(0,i*.031-.062,.026),Vector3(.095,.014,.01),"152f36","rubber",.004)
+	G.part(dash,Vector3(-.401,.718,-2.17),Vector3(.831,.019,1.201),"1b363d","rubber",.009)
+	for i in 12:
+		G.box(dash,Vector3(-.405,.729,-2.561+.057*i),Vector3(.681,.005,.018),"355054")
+
 func build_driver_console():
 	# Join the wheel housing to the dash without covering glass or curtain rails.
 	var n=G.group(dash)
 	n.name="DriverConsole"
-	G.part(n,Vector3(-1.106,.985,-1.938),Vector3(.613,.55,1.913),"285462","enamel",.042)
-	G.collider(self,Vector3(-1.106,1.017,-1.938),Vector3(.613,.612,1.913))
+	G.part(n,Vector3(-1.106,.985,-2.134),Vector3(.613,.55,1.521),"285462","enamel",.042)
+	G.collider(self,Vector3(-1.106,1.017,-2.134),Vector3(.613,.612,1.521))
 	G.part(n,Vector3(-1.106,1.268,-1.938),Vector3(.64,.069,1.94),"c7844b","oak",.026)
 	G.part(n,Vector3(-1.365,1.335,-1.957),Vector3(.072,.103,1.71),"74492e","oak",.019)
 	# Two soft leather panels with contrasting piping for the left elbow.
@@ -157,12 +214,6 @@ func build_driver_console():
 	G.part(n,Vector3(-.958,1.391,-1.645),Vector3(.29,.076,.766),"db8b45","hide",.034)
 	for side in [-1,1]:
 		G.part(n,Vector3(-.958+.106*side,1.429,-1.645),Vector3(.005,.003,.665),"fad994","hide",.001)
-	# Rear-facing locker and recessed pull.
-	G.part(n,Vector3(-1.105,.991,-.969),Vector3(.515,.425,.033),"417774","enamel")
-	G.part(n,Vector3(-1.105,1.107,-.944),Vector3(.196,.058,.021),"143442","rubber")
-	G.part(n,Vector3(-1.105,1.125,-.932),Vector3(.167,.014,.018),"e3b769","alloy",.006)
-	for i in 4:
-		G.part(n,Vector3(-1.105,.849+.035*i,-.949),Vector3(.314,.012,.012),"173c48","rubber",.005)
 	# Rubber cup wells, a lidded travel mug and a folded map in the side tray.
 	for z in [-2.177,-2.438]:
 		G.cyl(n,Vector3(-.985,1.309,z),.119,.022,"a8b8b5",1.,32)
@@ -210,9 +261,14 @@ func build_controls():
 	var keys=["lamp","side","rear","horn"]
 	for i in 4:
 		var pos=Vector3(-.08+i*.26,1.34,-2.456)
-		var button=G.part(dash,pos,Vector3(.215,.14,.09),"218577","enamel",0.023)
+		G.part(dash,pos-Vector3(0,0,.039),Vector3(.246,.208,.043),"ba985d","alloy",.019)
+		G.part(dash,pos-Vector3(0,0,.03),Vector3(.236,.197,.058),"0c1c27","rubber",.023)
+		var button=G.part(dash,pos,Vector3(.202,.157,.09),"218577","enamel",0.023)
 		control(keys[i],pos,.128,button)
-		G.sign_text(dash,pos+Vector3(0,.003,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.053)
+		G.part(button,Vector3(0,.049,.046),Vector3(.09,.008,.004),"f9ce78","alloy",.002)
+		for j in 3:
+			G.part(button,Vector3(0,-.035-.008*j,.046),Vector3(.114,.004,.005),"15353a","rubber",.002)
+		G.sign_text(button,Vector3(0,.004,.049),["LIGHT","SIDE","REAR","HORN"][i],"fff8d0",.046)
 	# Levers on each side of the door frames, usable from both sides.
 	for i in 2:
 		var pos=Vector3(1.495,1.64,-1.155) if i==0 else Vector3(.928,1.61,5.705)
@@ -225,7 +281,7 @@ func build_controls():
 	for s in [-1,1]:
 		var spot=SpotLight3D.new()
 		add_child(spot)
-		spot.position=Vector3(1.1*s,1.15,-3.4)
+		spot.position=Vector3(1.1*s,1.15,-4.31)
 		spot.rotation.x=-.105
 		spot.light_color=Color("ffe4af")
 		spot.light_energy=26.
@@ -276,6 +332,7 @@ func sound_horn():
 	honked.emit()
 
 func refresh_controls():
+	cover.set_shader_parameter("illuminated",headlights)
 	for i in 2:
 		var a=lerpf(CLOSED_ANGLES[i],OPEN_ANGLES[i],opening[i])
 		doors[i].rotation.y=a
@@ -303,7 +360,7 @@ func _process(dt):
 		n.rotate_x(-speed*dt/.52)
 		n.position.y=.52+wheel_travel[i]
 		springs[i].scale.y=clampf((.26-wheel_travel[i])/.27,.58,1.85)
-	km.text="%02d  KM/H"%roundi(abs(speed)*3.6)
+	cluster.refresh(self)
 
 func controls_tick(dt):
 	for i in 2:

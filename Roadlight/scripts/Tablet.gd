@@ -8,6 +8,11 @@ const Sub=Color("acc4c7")
 const GRID=Vector2(54,134)
 const TILE=64.
 var player
+const BINS=[Vector2(44,157),Vector2(468,157)]
+const CELL=48.
+var locker=-1
+var source=0
+var picked=[]
 var selected=-1
 var turn=0
 var hover=-1
@@ -23,6 +28,8 @@ func _ready():
 
 func toggle(value):
 	opened=value
+	locker=-1
+	picked=[]
 	selected=-1
 	dragging=false
 	message=""
@@ -36,6 +43,12 @@ func origin():
 func update(p,dt):
 	player=p
 	age+=dt
+	if locker>=0:
+		if !p.inside or !p.car.cabin.pieces[locker].placed or p.car.cabin.hit(p)!=locker:
+			toggle(false)
+		elif !picked.is_empty() and !inventory(source).items.has(picked):
+			picked=[]
+			message="物品已移动"
 	if selected>=p.life.items.size():selected=-1
 	if opened:hover=tile_at(get_local_mouse_position()-origin())
 	queue_redraw()
@@ -66,6 +79,9 @@ func place(cell):
 	message=""
 
 func handle(e):
+	if locker>=0:
+		handle_storage(e)
+		return
 	if e is InputEventKey and e.pressed and !e.echo:
 		match e.keycode:
 			KEY_ESCAPE,KEY_TAB,KEY_B:toggle(false)
@@ -166,6 +182,9 @@ func _draw():
 	box(Vector2.ZERO,Vector2(894,574),Color("111e26"),36)
 	box(Vector2(24,24),Vector2(846,526),Color("163341"),18)
 	draw_circle(Vector2(447,12),4,Color("587582"))
+	if locker>=0:
+		draw_storage()
+		return
 	txt(Vector2(54,75),"随身背包",29)
 	txt(Vector2(222,73),"ROADLIGHT    /    08 × 05",15,Mint)
 	txt(Vector2(783,70),"关闭 ×",17)
@@ -208,3 +227,111 @@ func _draw():
 		txt(Vector2(608,306),"体力    %d / 90"%ceili(life.food))
 		txt(Vector2(608,397),"点选物品查看详情",16,Sub)
 	txt(Vector2(54,506),"左键 选取或放置     R 旋转     E 使用     右键 取消     Tab 收起平板",17,Sub)
+
+func inventory(side):
+	return player.life if side==0 else player.car.cabin.lockers[locker]
+
+func slot_at(pos):
+	for side in 2:
+		var pt=Vector2i(((pos-BINS[side])/CELL).floor())
+		if Rect2i(Vector2i.ZERO,S.BAG).has_point(pt):return [side,pt.x+pt.y*8]
+	return []
+
+func can_put(side,cell):
+	var dest=inventory(side)
+	return dest.fits([picked[0],cell,turn],dest.items.find(picked) if side==source else -1)
+
+func put(side,cell):
+	if !can_put(side,cell):
+		message="这里放不下"
+		return
+	command.emit("store",S.command(locker,source,side,picked,cell,turn))
+	picked=[]
+	message=""
+	dragging=false
+
+func handle_storage(e):
+	if e is InputEventKey and e.pressed and !e.echo:
+		match e.keycode:
+			KEY_ESCAPE,KEY_TAB,KEY_B:toggle(false)
+			KEY_R:turn=1-turn
+			KEY_E:
+				if picked.is_empty():return
+				for i in 40:
+					if can_put(1-source,i):
+						put(1-source,i)
+						return
+				message="没有足够空间，试试旋转"
+	if !(e is InputEventMouseButton):return
+	var pos=e.position-origin()
+	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
+		picked=[]
+		dragging=false
+		message=""
+		return
+	if e.button_index!=MOUSE_BUTTON_LEFT:return
+	var slot=slot_at(pos)
+	if !e.pressed:
+		if dragging and !slot.is_empty() and !picked.is_empty() and start.distance_to(pos)>9:
+			put(slot[0],slot[1])
+		dragging=false
+		return
+	if Rect2(764,35,95,55).has_point(pos):
+		toggle(false)
+		return
+	if slot.is_empty():return
+	if !picked.is_empty():
+		put(slot[0],slot[1])
+		return
+	source=slot[0]
+	var inv=inventory(source)
+	for row in inv.items:
+		if inv.bounds(row).has_point(Vector2i(slot[1]%8,slot[1]/8)):
+			picked=row.duplicate()
+			turn=row[2]
+			start=pos
+			dragging=true
+			message=""
+			return
+
+func draw_storage():
+	var room=player.car.cabin
+	var title={0:"厨台底柜",1:"床下抽屉"}.get(locker,room.LABEL[locker])
+	txt(Vector2(46,74),"车内储物",28)
+	txt(Vector2(206,71),"ROADLIGHT    /    08 × 05",15,Mint)
+	txt(Vector2(780,70),"关闭 ×",17)
+	draw_line(Vector2(44,93),Vector2(850,93),Color("42606a"),1)
+	var cursor=slot_at(get_local_mouse_position()-origin())
+	for side in 2:
+		var inv=inventory(side)
+		var base=BINS[side]
+		txt(base-Vector2(0,19),"随身背包" if !side else title+"  ·  "+room.QUALITY[room.pieces[locker].grade],20)
+		txt(base+Vector2(316,-20),"%02d 件"%inv.items.size(),16,Mint)
+		for i in 40:
+			var pt=base+Vector2(i%8,i/8)*CELL
+			box(pt,Vector2.ONE*(CELL-3),Color("294857" if !side else "285252"))
+			draw_circle(pt+Vector2.ONE*22,2,Color("597678"))
+		for row in inv.items:
+			var rect=inv.bounds(row)
+			var pt=base+Vector2(rect.position)*CELL
+			var dim=Vector2(rect.size)*CELL-Vector2.ONE*3
+			var color=Color(S.COLORS[row[0]])
+			var active=source==side and picked==row
+			box(pt,dim,color.darkened(.47) if active else color)
+			icon(row[0],pt+dim*.5,Navy)
+			if active:draw_rect(Rect2(pt,dim),Cream,false,2)
+	if !picked.is_empty():
+		var dim=player.life.dimensions(picked[0],turn)
+		txt(Vector2(46,449),"%s    /    %d × %d"%[S.NAMES[picked[0]],dim.x,dim.y],20,Mint)
+		if !cursor.is_empty():
+			var side=cursor[0]
+			var cell=cursor[1]
+			var c=Mint if can_put(side,cell) else Color("ff7967")
+			var rect=Rect2(BINS[side]+Vector2(cell%8,cell/8)*CELL,Vector2(dim)*CELL-Vector2.ONE*3)
+			rect=rect.intersection(Rect2(BINS[side],Vector2(S.BAG)*CELL))
+			draw_rect(rect,Color(c,.4))
+			draw_rect(rect,c,false,3)
+	else:txt(Vector2(46,449),"选择物品后，放到任一侧的空格",17,Sub)
+	txt(Vector2(468,449),message,17,Color("ffb763"))
+	draw_line(Vector2(44,474),Vector2(850,474),Color("42606a"),1)
+	txt(Vector2(46,515),"左键 选取或拖放      R 旋转      E 快速存取      右键 取消      Tab 收起平板",17,Cream)

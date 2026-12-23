@@ -1,4 +1,4 @@
-# 余晖公路 · M3.2 房车生活
+# 余晖公路 · M4 房车生活
 
 将源码包完整解压，用 Godot 4.4.1 标准版导入本目录的 project.godot，等首次资源导入完成后按 F5。入口为 scenes/Main.tscn。场景由 GDScript 在运行时搭建，在编辑器里只看到根节点是正常现象。无需插件或 Blender 即可运行。操作见压缩包根目录的《快速上手》。
 
@@ -14,17 +14,21 @@
 | --- | --- |
 | autoload/NetworkManager.gd | ENet 连接和断开，默认 1 个房主和 1 个客机 |
 | autoload/GameState.gd | 路段、路线、经济和升级参数 |
-| autoload/SaveSystem.gd | 版本化 JSON 存档，保存车辆位置、开关、站点生成记录、货物状态，兼容读取 M1、M2、M2.1 和 M3 |
+| autoload/SaveSystem.gd | 版本化 JSON 存档，保存车辆位置、开关、站点生成记录、货物状态，兼容读取 M1、M2、M2.1 和 M3 系列 |
 | scripts/Main.gd | 场景生命周期、输入、服务器校验和同步、站点操作 |
 | scripts/PlayerController.gd | 车外角色物理、车内局部位置、驾驶位与车门 |
 | scripts/VehicleController.gd | CharacterBody3D、贴地射线、车速与转向、车体材质和驾驶舱 |
-| scripts/VehicleGrid.gd | 连续 8×8 货区，举货时用 cargo_area.gdshader 绘制点阵及圆角边框，支持瞄准压油 |
+| scripts/VehicleGrid.gd | 连续 8×8 货区，举货时用 cargo_area.gdshader 绘制点阵及圆角边框 |
 | scripts/GravityGun.gd、CargoSystem.gd、LoadBody.gd | 射线抓取、刚体牵引、投掷、拾取所有权、货物网络编码 |
 | data/*.tres | 货名、颜色、价格、压油量、物品温度、占格和高度，可在检查器修改 |
 | scripts/Desert.gd、Geo.gd | 公路、风机、站点、积沙与程序化几何 |
 | scripts/Meadow.gd、shaders/ | 湖面、远山、树木、草地、云层、日照和雾 |
 | scripts/Cabin.gd、Fixtures.gd | 装修、设备、窗帘、天窗和梯子，家具品质用 0 到 3 表示三级至特级 |
 | scripts/Thermal.gd | 每个模块实例各自维护温度。当前房车只有一个主舱，整个车尾均计入主舱 |
+| scripts/Instruments.gd | 根据车速、余油和车辆状态重绘双表，贴到驾驶台 |
+| scripts/Mirrors.gd | 两个外后视镜和一个车尾摄像头视口。车内可见时最高约 20 Hz，车外近处约 10 Hz，镜面及仪表使用独立渲染层以免递归 |
+| scripts/Refinery.gd | 右侧油箱盖、投入口检测、压油量与 100 L 上限 |
+| scripts/Inventory.gd | 背包和五处车内储物共用的格子、旋转、序列化与交换校验 |
 | scripts/Survival.gd | 三段生命、体力、热伤害与燃烧、背包占格，预留 cold_exposure 信号 |
 | scripts/Tablet.gd、Supplies.gd | 平板交互、物资拾取与领取位掩码 |
 | scripts/Inspection.gd | 将家具与货物包围盒投影到屏幕，绘制信息卡、交互标签、短时受损条 |
@@ -35,7 +39,7 @@
 
 ## 车舱交互
 
-- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M3.2。
+- Cabin.advance_ladder 在房主物理帧中更新伸缩长度。角色阻挡和货物碰撞使用同一个随梯子伸缩的包围盒。房主下发当前伸展比例，客机同步模型和碰撞。两端都应升级到 M4。
 - Inspection 统一管理准星信息卡，Cabin 只在小锤拆除模式标记可拆卸家具。
 - Thermal.FAN_DROP 按品质设置最大温差。先计算天气、通风和货物共同决定的自然平衡温度，再按风扇档次减去固定温差，最后平滑趋近目标。没有独立的风扇停冷温度。
 
@@ -56,7 +60,7 @@
 
 ## 模型
 
-assets/Camper.glb 是独立中性灰白车壳，根节点位于地面中心，车头在 Godot 中朝向 −Z。主壳约 9 × 3.1 × 3 米，打开的门扇、保险杠和轮毂会超出主壳。四轮和双门分别有变换节点。游戏运行时重新指派材质并驱动车轮及弹簧，并另行搭建仪表、方向盘和货格。
+assets/Camper.glb 是独立中性灰白车壳，根节点位于地面中心，车头在 Godot 中朝向 −Z。含车头约 10 × 3.1 × 3 米，打开的门扇、保险杠和轮毂会超出主壳。四轮和双门分别有变换节点。游戏运行时重新指派材质并驱动车轮及弹簧，并另行搭建仪表、方向盘和货格。
 
 压缩包的 Source/Camper.blend 可直接编辑。若要从脚本重新生成，请先备份模型文件，再从解压根目录运行以下命令。脚本会重写 .blend 和 .glb。
 
@@ -73,6 +77,7 @@ godot --headless --import
 godot --headless --fixed-fps 60 res://tests/CabinTest.tscn
 godot --headless --fixed-fps 60 res://tests/DeckTest.tscn
 godot --headless --fixed-fps 60 res://tests/DetailTest.tscn
+godot --headless --fixed-fps 60 res://tests/MotorTest.tscn
 godot --headless --fixed-fps 60 res://tests/Keyboard.tscn
 godot --headless --fixed-fps 60 res://tests/Playtest.tscn -- solo
 ```
@@ -89,6 +94,8 @@ godot --headless res://tests/Playtest.tscn -- client
 ```sh
 godot --fixed-fps 12 res://tests/Preview.tscn
 godot --fixed-fps 12 res://tests/Preview.tscn -- inspect
+godot --fixed-fps 10 res://tests/Preview.tscn -- showroom
+godot --fixed-fps 10 res://tests/Preview.tscn -- motor
 godot --fixed-fps 8 res://tests/Preview.tscn -- cabin
 godot --fixed-fps 8 res://tests/Preview.tscn -- layout
 godot --fixed-fps 10 res://tests/Preview.tscn -- details

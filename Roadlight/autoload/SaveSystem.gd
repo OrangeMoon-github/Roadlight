@@ -1,6 +1,6 @@
 extends Node
-const VERSION=5
-const DEFAULT_PATH="user://roadlight_31.json"
+const VERSION=6
+const DEFAULT_PATH="user://roadlight_4.json"
 var path=DEFAULT_PATH
 
 func save_station(grid,cargo):
@@ -13,7 +13,9 @@ func save_station(grid,cargo):
 	if 1 not in car.get_parent().players:return
 	var player_data=car.get_parent().players[1].life.pack()
 	player_data[3]=Array(player_data[3])
-	var data={"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
+	var storage=[]
+	for bytes in car.cabin.contents():storage.append(Array(bytes))
+	var data={"storage":storage,"cap":car.refinery.opened,"version":VERSION,"state":GameState.pack(),"grid":Array(grid.pack()),
 		"taken":car.get_parent().supplies.taken,"cabin":car.cabin.pack(),"survivor":player_data,"loose":loose,"stations":cargo.stations,
 		"car":[car.position.x,car.position.y,car.position.z,car.rotation.y],
 		"switches":[car.headlights,car.opened[0],car.opened[1]]}
@@ -28,24 +30,30 @@ func save_station(grid,cargo):
 func read_station():
 	var source=path
 	if path==DEFAULT_PATH and !FileAccess.file_exists(path):
-		for previous in ["user://roadlight_3.json","user://roadlight_2.json","user://roadlight_1.json"]:
+		for previous in ["user://roadlight_31.json","user://roadlight_3.json","user://roadlight_2.json","user://roadlight_1.json"]:
 			if FileAccess.file_exists(previous):
 				source=previous
 				break
 	if !FileAccess.file_exists(source):return {}
 	var d=JSON.parse_string(FileAccess.get_file_as_string(source))
-	if !(d is Dictionary) or int(d.get("version",0)) not in [2,3,4,VERSION]:return {}
+	if !(d is Dictionary) or int(d.get("version",0)) not in [2,3,4,5,VERSION]:return {}
 	for key in ["state","grid"]:
 		if !(d.get(key) is Array):return {}
 		for n in d[key]:
 			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:return {}
 	if d.state.size()!=7 or d.state[4]<1 or d.state[4]>4:return {}
 	if d.version>=4:
-		if !(d.get("cabin") is Array) or d.cabin.size()!=9 or !(d.get("survivor") is Array) or d.survivor.size()!=6:return {}
+		if !(d.get("cabin") is Array) or d.cabin.size()!=(12 if d.version==VERSION else 9) or !(d.get("survivor") is Array) or d.survivor.size()!=6:return {}
 		if !(d.survivor[3] is Array) or d.survivor[3].size()%2:return {}
 		d.survivor[3]=PackedByteArray(d.survivor[3])
-		for i in range(3,9):
+		for i in range(3,d.cabin.size()):
 			if !(d.cabin[i] is Array) or d.cabin[i].size()!=8:return {}
+	if d.version==VERSION:
+		if !(d.get("cap") is bool) or !(d.get("storage") is Array) or d.storage.size()!=5:return {}
+		for cells in d.storage:
+			if !(cells is Array) or cells.size()>80 or cells.size()%2:return {}
+			for n in cells:
+				if typeof(n) not in [TYPE_FLOAT,TYPE_INT]:return {}
 	if d.version==2:
 		if d.grid.size()!=8 or !(d.get("remaining") is Array):return {}
 		for k in d.grid:
@@ -62,7 +70,10 @@ func restore(data,grid,cargo):
 	GameState.unpack(data.state)
 	GameState.parked=true
 	if data.version==4:car.cabin.restore_legacy(data.cabin)
-	elif data.version==VERSION:car.cabin.sync(data.cabin)
+	elif data.version>=5:car.cabin.sync(data.cabin)
+	if data.version==VERSION:
+		car.cabin.restore_contents(data.storage)
+		car.refinery.opened=data.cap
 	if data.version==2:
 		GameState.leg=clampi(GameState.leg,1,GameState.STOPS)
 		car.position.z=-GameState.leg*GameState.DISTANCE
