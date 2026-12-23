@@ -221,6 +221,9 @@ func build_controls():
 		spot.rotation.x=-.105
 		spot.light_color=Color("ffe4af")
 		spot.light_energy=26.
+		spot.light_volumetric_fog_energy=.45
+		spot.shadow_enabled=true
+		spot.shadow_blur=1.4
 		spot.spot_range=44.
 		spot.spot_angle=26.
 		spot.spot_attenuation=.62

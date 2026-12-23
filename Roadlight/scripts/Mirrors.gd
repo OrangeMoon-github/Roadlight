@@ -4,6 +4,7 @@ const F=preload("res://scripts/Fixtures.gd")
 const SURFACE=1<<12
 var feeds=[]
 var timer=0.
+var reflected:Environment
 func _ready():
 	for s in [-1,1]:
 		var hinge=Vector3(s*1.93,2.04,-2.62)
@@ -58,5 +59,18 @@ func update_feeds(dt,observer,inside):
 		if (!inside and delta.length_squared()>81.) or delta.dot(panel.global_basis.z)<0 or observer.is_position_behind(panel.global_position):continue
 		var screen=observer.unproject_position(panel.global_position)
 		if !observer.get_viewport().get_visible_rect().grow(208).has_point(screen):continue
+		# Share the sky and palette, without rendering three additional 3D fog grids.
+		var source=observer.get_world_3d().environment
+		if source:
+			if !reflected:
+				reflected=source.duplicate()
+				reflected.volumetric_fog_enabled=false
+				reflected.ssao_enabled=false
+				reflected.glow_enabled=false
+			reflected.ambient_light_color=source.ambient_light_color
+			reflected.ambient_light_energy=source.ambient_light_energy
+			reflected.fog_light_color=source.fog_light_color
+			reflected.fog_density=source.fog_density+source.volumetric_fog_density*.38
+			data[1].environment=reflected
 		data[1].global_transform=global_transform*data[3]
 		data[0].render_target_update_mode=SubViewport.UPDATE_ONCE

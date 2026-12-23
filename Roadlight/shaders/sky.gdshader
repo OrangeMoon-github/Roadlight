@@ -4,6 +4,7 @@ uniform vec3 horizon : source_color = vec3(0.96,0.92,0.74);
 uniform vec3 cloud : source_color = vec3(1.);
 uniform vec3 shade : source_color = vec3(.65,.82,.91);
 uniform vec3 sun;
+uniform vec3 sun_tint : source_color = vec3(1.);
 uniform float drift;
 float hash(vec2 p) {
  vec3 a=fract(p.xyx*vec3(.1031,.103,.0973)); a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
@@ -20,12 +21,12 @@ void sky(){
  float t=max(0.,v.y);
  vec3 c=mix(horizon,zenith,smoothstep(-.07,.68,pow(t,.64)));
  float s=max(dot(v,sun),0.);
- c+=cloud*(.46*pow(s,14.)+.6*pow(s,180.)+3.*smoothstep(.9992,.9996,s));
+ c+=sun_tint*(.36*pow(s,10.)+.82*pow(s,155.)+4.3*smoothstep(.99965,.99988,s));
  vec2 p=v.xz/(t+.055)*.92+vec2(drift,2.);
  float b=clouds(p);
- float h=clouds(p+vec2(.08,.12));
+ float h=clouds(p+sun.xz*.13);
  vec3 puff=mix(shade,cloud*1.24,smoothstep(.43,.64,h));
- puff+=cloud*.31*(1.-smoothstep(.535,.585,b));
+ puff+=sun_tint*(.16+1.25*pow(s,8.))*(1.-smoothstep(.535,.596,b));
  c=mix(c,puff,smoothstep(.523,.551,b)*smoothstep(.012,.16,t));
  COLOR=c;
 }

@@ -11,6 +11,7 @@ var env=Environment.new()
 var bats={}
 var meshes={}
 var mats=[]
+var mist=ShaderMaterial.new()
 var weather_time=0.
 var journey_active=false
 var vehicle_z=0.
@@ -239,19 +240,45 @@ func _ready():
 	env.ambient_light_sky_contribution=0
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
 	env.fog_enabled=true
-	env.fog_density=.0047
-	env.fog_sky_affect=.04
-	env.fog_sun_scatter=.21
+	env.fog_sky_affect=.11
+	env.fog_sun_scatter=.31
+	env.fog_height=1.5
+	env.fog_height_density=.045
+	# Shadowed, anisotropic near-field scattering; cheap aerial perspective beyond.
+	env.volumetric_fog_enabled=true
+	env.volumetric_fog_length=58.
+	env.volumetric_fog_detail_spread=1.7
+	env.volumetric_fog_anisotropy=.68
+	env.volumetric_fog_albedo=Color("f3f7ff")
+	env.volumetric_fog_ambient_inject=.23
+	env.volumetric_fog_sky_affect=.13
+	env.volumetric_fog_temporal_reprojection_enabled=true
+	env.volumetric_fog_temporal_reprojection_amount=.84
+	var banks=FogVolume.new()
+	banks.size=Vector3(260.,16.,820.)
+	banks.position=Vector3(0,2.,-270.)
+	mist.shader=preload("res://shaders/mist.gdshader")
+	banks.material=mist
+	add_child(banks)
+	env.adjustment_enabled=true
+	env.adjustment_contrast=1.055
+	env.adjustment_saturation=1.10
 	env.tonemap_mode=Environment.TONE_MAPPER_ACES
 	env.tonemap_white=5.
 	env.glow_enabled=true
-	env.glow_intensity=.46
+	env.glow_intensity=.55
+	env.glow_hdr_threshold=1.16
 	env.ssao_enabled=true
 	env.ssao_radius=.68
 	env.ssao_intensity=1.6
 	add_child(sun)
 	sun.shadow_enabled=true
-	sun.directional_shadow_max_distance=66.
+	sun.directional_shadow_max_distance=84.
+	sun.directional_shadow_blend_splits=true
+	sun.directional_shadow_split_1=.085
+	sun.directional_shadow_split_2=.24
+	sun.directional_shadow_split_3=.52
+	sun.light_angular_distance=.65
 	sun.shadow_blur=1.25
 
 	light(8.7,0.)
@@ -269,18 +296,26 @@ func light(hour,dt):
 	var t=(hour-6.)*PI/12.
 	var h=sin(t)
 	var f=smoothstep(-.17,.33,h)
-	var dusk=1.-smoothstep(.0,.51,abs(h))
-	var dir=Vector3(cos(t),max(.11,abs(h)*.84),-.49).normalized()
+	var warm=1.-smoothstep(.12,.87,h)
+	var twilight=1.-smoothstep(.05,.52,absf(h))
+	var amber=warm*f
+	var haze=.55+.62*warm+.18*twilight
+	var dir=Vector3(cos(t),maxf(.11,absf(h)*.78),-.49).normalized()
 	sun.look_at(-dir)
-	sun.light_energy=(.18+1.76*f)
-	sun.light_color=Color("91b9ff").lerp(Color("fff1c8"),f).lerp(Color("ffac68"),dusk*.78)
-	env.ambient_light_color=Color("738cc7").lerp(Color("b8ddff"),f)
-	env.ambient_light_energy=(.29+f*.42)
-	env.fog_light_color=Color("243053").lerp(Color("a5d9f2"),f).lerp(Color("ffc297"),dusk*.64)
-	env.fog_density=.0047
-	sky.set_shader_parameter("zenith",Color("101c48").lerp(Color("248fd5"),f))
+	sun.light_energy=.16+2.15*f
+	sun.light_color=Color("92b6ff").lerp(Color("fff0cb").lerp(Color("ff9a54"),warm),f)
+	sun.light_volumetric_fog_energy=1.35+.70*amber
+	env.ambient_light_color=Color("788ccc").lerp(Color("a1caff"),f).lerp(Color("899cdd"),twilight*.45)
+	env.ambient_light_energy=.28+.34*f
+	env.fog_light_color=Color("29375c").lerp(Color("a3cbdc"),f).lerp(Color("f5a982"),twilight*.76)
+	env.fog_density=.0042+.0026*haze
+	env.volumetric_fog_density=.0062+.006*haze
+	mist.set_shader_parameter("strength",haze)
+	mist.set_shader_parameter("drift",weather_time*.43)
+	sky.set_shader_parameter("sun_tint",sun.light_color)
+	sky.set_shader_parameter("zenith",Color("111934").lerp(Color("237ec1"),f))
 	sky.set_shader_parameter("horizon",env.fog_light_color)
-	sky.set_shader_parameter("cloud",env.fog_light_color.lerp(Color("fff9e1"),f*.93))
-	sky.set_shader_parameter("shade",env.fog_light_color)
+	sky.set_shader_parameter("cloud",env.fog_light_color.lerp(sun.light_color,f*.94))
+	sky.set_shader_parameter("shade",env.fog_light_color.lerp(env.ambient_light_color,.56).darkened(.13))
 	sky.set_shader_parameter("sun",dir if h>0 else -dir)
 	sky.set_shader_parameter("drift",weather_time*.013)

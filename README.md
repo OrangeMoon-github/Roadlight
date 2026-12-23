@@ -10,7 +10,11 @@
 2. 选择「单人出发」。对准写有 DRIVE 的椅背按 E 入座，按 W 加速。开车时可用鼠标自由环顾，低头对准仪表台上的按钮按左键或 E。
 3. 也可以先从右侧门走出去，拿起起点的三件货物练习。用左键抓箱子，靠近打开的车门，瞄准货舱地板，滚轮转向，看到绿色预览后按 E 固定。
 
-[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M6.1 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m6.1-freebuild.zip)
+[快速上手](快速上手.md) · [工程说明与测试](Roadlight/README.md) · [下载 M6.2 源码](https://github.com/OrangeMoon-github/Roadlight/archive/refs/tags/m6.2-light.zip)
+
+## M6.2 湖畔光影
+
+Forward+ 体积雾让日光透过树木、车窗和天窗时产生光束。湖面和路肩有缓慢漂移的低雾，行驶路线沿用原有的昼夜变化。后视镜使用简化雾效。
 
 ## M6.1 自由改装
 
