@@ -6,6 +6,7 @@ const STATIONS={"LF":"左前轮","RF":"右前轮","LB":"左后轮","RB":"右后�
 const DROOP=.27
 const BUMP=.163
 const GRAVITY=15.
+const STOCK_PRELOAD=198./2640. # Factory interior mass relative to the bare chassis.
 const MASS=.135 # wheel mass relative to a quarter of the sprung mass
 const TOP=1.225
 const BOTTOM=1.038
@@ -157,7 +158,7 @@ func sample(space,car,motion,dt):
 func integrate(h,rest,body_v):
 	var compression=height-rest
 	var relative=vertical_speed-body_v
-	var spring=GRAVITY+122.*compression+10.6*relative
+	var spring=GRAVITY*(1.+STOCK_PRELOAD)+122.*compression+10.6*relative
 	spring+=maxf(0.,compression-.111)*730.
 	spring-=maxf(0.,-compression-.225)*610.
 	spring=clampf(spring,-32.,235.)

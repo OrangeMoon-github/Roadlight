@@ -170,6 +170,7 @@ func _ready():
 	act("next")
 	point(car.to_global(Vector3(-2.34,.72,2.70)))
 	act("use")
+	room.work.step(p,5.)
 	check(room.pieces[5].placed and room.pieces[5].pos.x< -2.2,"free placement inside annex")
 	check(!rig.grids[1].fits(12,0,0),"furniture excludes overlapping cases")
 	act("hammer")

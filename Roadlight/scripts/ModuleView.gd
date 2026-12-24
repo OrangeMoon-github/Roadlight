@@ -141,6 +141,13 @@ func update(w,p,dt):
 					hud.detail.text+="   /   %.1f °C"%d.zone.degrees
 					if !p.inside:hud.bottom.text="E "+("展开" if d.fold else "收起")+"侧舱    ·    G 组件"
 		return
+	if k==rig.WELD and hud.inspector.cabin_focus in range(rig.car.cabin.CURTAIN):
+		welder.visible=true
+		var part=rig.car.cabin.pieces[hud.inspector.cabin_focus]
+		hud.bottom.text="长按左键维修   ·   焊枪 %d%%   ·   零件 %d   ·   %s维修证书"%[p.life.condition(7),p.life.parts,rig.car.cabin.QUALITY[p.life.certificate]]
+		hud.detail.text="需要 %d 零件"%rig.car.cabin.Spec.PARTS[part.grade] if !part.paid else "已付材料"
+		if p.welding>0.:draw_beam(w,p,{"at":part.pos},dt)
+		return
 	board.show()
 	w.gun.visible=k!=rig.WELD
 	welder.visible=k==rig.WELD

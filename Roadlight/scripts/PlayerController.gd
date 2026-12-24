@@ -14,6 +14,7 @@ var cook=[]
 var gear=-1
 var spin=false
 var welding=0.
+var work=[]
 var hammer=false
 var strike=0.
 var plan=-1
@@ -225,7 +226,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate()]
 
 func sync(row,local):
 	inside=row[1]
@@ -255,4 +256,5 @@ func sync(row,local):
 	signal_mode=row[24]
 	pin_a=row[25]
 	cook=row[26]
+	work=row[27] if row.size()>27 else []
 	update_pose()

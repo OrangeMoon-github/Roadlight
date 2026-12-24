@@ -273,6 +273,7 @@ func draw_card(side,row):
 	if kind in [5,6,7,8]:
 		var slot=player.life.favorites.find(kind)
 		effect="已收藏 · 快捷键 %d"%(slot+1) if slot>=0 else "点击分配快捷键"
+	if kind in [6,7]:effect="耐久 %d%%   "%int(inventory(side).stats(row)[1])+effect
 	if kind==9:effect="阅读获得燕麦浓汤配方"
 	if kind==4:effect+="    /    可扑灭身上的火"
 	draw_line(pin,Vector2(pin.x,pos.y+96),Mint,1.75,true)

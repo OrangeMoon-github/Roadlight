@@ -81,12 +81,12 @@ func storage():
 	aim(room.pieces[6].pos)
 	act("hammer")
 	act("grab")
-	check(room.pieces[6].wear==1 and inv.items.size()==1,"hammer preserves stored contents")
+	check(p.work and p.work[1]==6 and inv.items.size()==1,"hammer preserves stored contents")
 	act("hammer")
 	w.car.refinery.opened=true
 	SaveSystem.save_station(w.grid,w.cargo)
 	var save=SaveSystem.read_station()
-	check(save.get("version")==6,"new save valid")
+	check(save.get("version")==7,"new save valid")
 	inv.items.clear()
 	w.car.refinery.opened=false
 	w.cargo.clear_all()
@@ -96,9 +96,9 @@ func storage():
 	w.act(p,"store",request)
 	check(inv.items.is_empty() and p.life.items.size()==10,"duplicate request transfers once")
 	act("hammer")
-	for i in 3:
-		act("grab")
-		await ticks(21)
+	act("grab")
+	room.work.step(p,5.)
+	await ticks(20)
 	check(!room.pieces[6].placed,"empty cabinet reclaimed")
 	var found=false
 	for b in w.cargo.goods.values():
@@ -110,6 +110,7 @@ func storage():
 	check(found,"recover furniture from physical box")
 	aim(Vector3(1.445,2.676,1.26))
 	act()
+	room.work.step(p,5.)
 	check(room.pieces[6].placed,"cabinet mounts on wall")
 	act("hammer")
 	save.version=5

@@ -24,28 +24,17 @@ func act(action="use"):
 
 func check_fan():
 	var climate=room.zone
-	var heat=[86.,86.]
-	climate.step(300.,22.,heat,false,false)
-	var baseline=climate.degrees
-	var drops=[3.,5.,8.,12.]
-	for grade in 4:
-		climate.degrees=baseline
-		climate.step(1.,22.,heat,false,true,grade)
-		check(climate.degrees<baseline and climate.degrees>baseline-drops[grade],"gradual cooling "+str(grade))
-		for i in 600:climate.step(1.,22.,heat,false,true,grade)
-		check(is_equal_approx(baseline-climate.degrees,drops[grade]),"fan reaches cap "+str(grade))
-	# The same grade gives the same maximum difference in a cold cabin.
-	for grade in 4:
-		climate.step(300.,-12.,[],true,false)
-		var cold=climate.degrees
-		climate.step(300.,-12.,[],true,true,grade)
-		check(is_equal_approx(cold-climate.degrees,drops[grade]),"no absolute temperature floor "+str(grade))
-		climate.step(300.,-12.,[],true,false,grade)
-		check(is_equal_approx(climate.degrees,cold),"fan off returns to natural temperature "+str(grade))
-	climate.degrees=10.
-	for i in 100:
-		climate.step(60.,22.-12./.56,[],true,true,0)
-	check(is_equal_approx(climate.degrees,7.),"10 C settles at 7 C, no cumulative cooling")
+	var air={"fan":false,"cool":0.,"heat":0.}
+	for k in [3,14]:
+		var limit=room.Spec.SPECS[k].cool
+		var fan={"fan":true,"cool":limit,"heat":0.}
+		for outside in [-12.,22.]:
+			climate.simulate(300.,outside,[],true,air)
+			var natural=climate.degrees
+			climate.simulate(1.,outside,[],true,fan)
+			check(climate.degrees<natural and climate.degrees>natural-limit,"gradual cooling")
+			climate.simulate(300.,outside,[],true,fan)
+			check(is_equal_approx(natural-climate.degrees,limit),"design cooling limit")
 	var fuel=GameState.fuel
 	GameState.fuel=0.
 	room.pieces[3].on=true
@@ -74,7 +63,7 @@ func check_cards():
 	check(room.corners.visible and room.highlighted==room.models[3] and ui.card.has("fixture"),"hammer outline with card")
 	act("grab")
 	await ticks(3)
-	check(w.ui.detail.text.contains("1 / 3"),"hammer progress")
+	check(p.work and p.work[2]>0.,"hammer progress")
 	act("hammer")
 	await ticks(3)
 	check(room.highlighted==null and !room.corners.visible and ui.card.has("fixture"),"unequip clears outline immediately")
@@ -82,7 +71,7 @@ func check_cards():
 	act()
 	await ticks(3)
 	var fan=ui.card.get("fixture",{})
-	check(fan.get("grade")=="一级" and fan.get("info","").contains("8°C") and fan.get("info","").contains("开启"),"live quality and fan status")
+	check(fan.get("grade")=="一级" and fan.info=="运行" and not "°C" in "".join(fan.rows) and room.effects(0).cool==3.,"live quality and fan status")
 	act()
 	aim(Vector3(0,.72,.62))
 	await ticks(3)

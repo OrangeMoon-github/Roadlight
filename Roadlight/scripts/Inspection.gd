@@ -125,7 +125,7 @@ func control_label(camera,car,control):
 			rect.position.x=clampf(meter_pos.x-gap-width if pt.x<meter_pos.x else meter_pos.x+gap,8.,size.x-width-8.)
 	return {"text":text,"lit":lit,"rect":rect,"tip":pt}
 
-func furniture_card(camera,cabin,k):
+func furniture_card(camera,cabin,k,p):
 	var d=cabin.pieces[k]
 	var box=cabin.bounds(k,d.pos,d.rot)
 	# Use the visible face for very close objects and ceiling fittings.
@@ -140,14 +140,19 @@ func furniture_card(camera,cabin,k):
 		var label_anchor=camera.unproject_position(world_top)
 		if label_anchor.y>154. and label_anchor.y<pin.y:
 			pin=label_anchor
-	pin=pin.clamp(Vector2(24,24),size-Vector2(24,140))
-	var pos=Vector2(clampf(pin.x-132.,14.,size.x-278.),maxf(66.,pin.y-126.))
-	if pos.x<336. and pos.y<275.:pos.x=336.
-	if pos.y+96.>pin.y-10.:
-		pos.x=pin.x+64. if pin.x<size.x*.5 else pin.x-328.
-		pos.x=clampf(pos.x,336.,size.x-278.)
-		pos.y=maxf(96.,pin.y-48.)
-	return {"fixture":cabin.inspect_piece(k),"rect":Rect2(pos,Vector2(264,96)),"tip":pin}
+	var info=cabin.inspect_piece(k)
+	if p.hammer:info.rows.append("长按左键 拆卸")
+	elif p.gear==cabin.car.rig.WELD:info.rows.append("长按左键 维修" if d.hp<cabin.Spec.SPECS[k].hp else "无需维修")
+	else:
+		var verb=cabin.interaction(p,k) if d.hp else ""
+		info.rows.append(("E "+verb+"    " if verb else "")+"H 拆装    V 维修")
+	var dim=Vector2(328.,59.+info.rows.size()*23.)
+	var pos=pin-Vector2(dim.x*.5,dim.y+18.)
+	if pos.y<68.:
+		pos=Vector2(pin.x+58. if pin.x<size.x*.5 else pin.x-dim.x-58.,pin.y-dim.y*.5)
+	pos=pos.clamp(Vector2(12,65),size-dim-Vector2(12,85))
+	if pos.x<320. and pos.y<235. and size.x>700.:pos.x=326.
+	return {"fixture":info,"rect":Rect2(pos,dim),"tip":pin}
 
 func tire_card(camera,unit):
 	var top=unit.hub.global_position+Vector3.UP*.52+unit.hub.global_basis.x*signf(unit.mount.x)*.162
@@ -176,7 +181,7 @@ func update_view(camera,p,cargo,grid,control,dt):
 		card=tire_card(camera,unit)
 		occupied.append(card.rect.grow(10))
 	elif cabin_focus>=0 and cabin_focus<p.car.cabin.pieces.size():
-		card=furniture_card(camera,p.car.cabin,cabin_focus)
+		card=furniture_card(camera,p.car.cabin,cabin_focus,p)
 		occupied.append(card.rect.grow(10))
 	elif cabin_focus<0 and !p.hammer and !p.sleeping and p.climb==0.:
 		focus=target(camera,p,cargo,grid,control.get("key",""))
@@ -190,7 +195,10 @@ func update_view(camera,p,cargo,grid,control,dt):
 			var turn=grid.loads[-1-focus].turn if focus<0 else p.turn if p.held==focus else 0
 			var footprint=grid.size_of(k,turn)
 			var extra=Array(d.traits)
-			extra.push_front("物品温度  %d °C"%d.temperature)
+			if Cargo.Packing.is_package(k):
+				var part=p.car.cabin.pieces[k-3]
+				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.Spec.SPECS[k-3].hp])
+			else:extra.push_front(preload("res://scripts/Furnishing.gd").temperature_label(d.temperature))
 			var h=110+extra.size()*21
 			var center=clampf(pt.x,142.,size.x-142.)
 			var rect=Rect2(center-128.,maxf(68.,pt.y-h-23.),256.,h)
@@ -273,6 +281,7 @@ func _draw():
 	if card.is_empty():return
 	var pos=card.rect.position.round()
 	var c=Color("82efd3") if card.has("fixture") or card.has("tire") else Cargo.TYPES[card.kind].color.lightened(.17)
+	if card.has("fixture"):c=card.fixture.tint
 	var pin=card.tip.round()-Vector2(0,4)
 	if pin.y>card.rect.end.y or card.has("fixture") or card.has("tire"):
 		var edge=pin.clamp(pos,card.rect.end)
@@ -293,9 +302,10 @@ func _draw():
 	if card.has("fixture"):
 		var f=card.fixture
 		words(pos+Vector2(16,31),f.title,21,CREAM)
-		words(pos+Vector2(168,30),"品质  "+f.grade,15,c,80,HORIZONTAL_ALIGNMENT_RIGHT)
-		words(pos+Vector2(16,55),"家具   /   "+f.mount,14,SUB)
-		words(pos+Vector2(16,80),f.info,16,CREAM)
+		words(pos+Vector2(218,30),"品质  "+f.grade,15,c,92,HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_line(pos+Vector2(16,42),pos+Vector2(310,42),Color(c,.45))
+		for i in f.rows.size():
+			words(pos+Vector2(16,64+i*23),f.rows[i],15,c if i==f.rows.size()-1 else SUB if !i else CREAM,300)
 		return
 	var d=Cargo.TYPES[card.kind]
 	var hit=hits.get(focus)
@@ -309,7 +319,7 @@ func _draw():
 	for line in card.extra:
 		y+=21
 		words(pos+Vector2(16,y),line,14,c,225)
-	words(pos+Vector2(16,y+25),"耐久",15,CREAM)
+	words(pos+Vector2(16,y+25),"包装保护" if Cargo.Packing.is_package(card.kind) else "耐久",15,CREAM)
 	if hit and hit.age<1.1:words(pos+Vector2(60,y+25),"-%d"%hit.loss,15,LOSS)
 	words(pos+Vector2(150,y+25),"%d / 100"%card.hp,15,CREAM,90,HORIZONTAL_ALIGNMENT_RIGHT)
 	meter(pos+Vector2(16,y+34),224,card.hp,hit)

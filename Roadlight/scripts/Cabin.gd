@@ -3,6 +3,8 @@ const G=preload("res://scripts/Geo.gd")
 const F=preload("res://scripts/Fixtures.gd")
 const Packing=preload("res://scripts/Packing.gd")
 const Mount=preload("res://scripts/Mount.gd")
+const Spec=preload("res://scripts/Furnishing.gd")
+var work=preload("res://scripts/FurnitureWork.gd").new()
 const LABEL=Packing.NAMES
 const QUALITY=["三级","二级","一级","特级"]
 const MOUNT=["地面","墙壁","天花板","嵌入侧面","嵌入台面","车外壁"]
@@ -91,12 +93,13 @@ func _ready():
 func reset():
 	zone.degrees=22.
 	pieces.clear()
+	work.jobs.clear()
 	for k in STORAGE:lockers[k]=Inventory.new()
 	lockers[0]=lockers[9]
 	var positions=[Vector3(1.093,1.31,1.383),Vector3(-.994,1.11,.694),Vector3(.48,2.775,2.336),Vector3(1.305,2.19,1.788),Vector3(1.39,2.13,.48),Vector3.ZERO,
 		Vector3(1.217,2.682,1.29),Vector3(-1.217,2.682,1.78),Vector3(-1.106,.97,-1.16),Vector3(.94,1.19,1.383),Vector3(1.093,1.614,1.70),Vector3(-1.107,1.15,2.31),Vector3(.91,3.16,-.08),Vector3(1.653,2.685,1.18),Vector3.ZERO,Vector3.ZERO]
 	for k in SIZE.size():
-		pieces.append({"pos":positions[k],"rot":2 if k in [3,4,6] else 0,"on":k in [2,11],"wear":0,"placed":k not in [5,14,15],"grade":2 if k==14 else 0})
+		pieces.append({"pos":positions[k],"rot":2 if k in [3,4,6] else 0,"on":k in [2,11],"wear":0,"placed":k not in [5,14,15],"grade":Spec.SPECS[k].get("grade",0),"hp":Spec.SPECS[k].hp,"paid":false,"sold":false,"exterior":k==13 or k==12})
 		refresh(k)
 	open=false
 	shades=0
@@ -148,7 +151,7 @@ func _process(dt):
 		leaf.rotation.y=move_toward(leaf.rotation.y,signum*1.32 if opened else 0.,dt*4.)
 	if pieces[14].on:models[14].get_node("Rotor").rotation.x+=dt*18.
 	if pieces[3].on:models[3].get_node("Rotor").rotation.x+=dt*14.
-	models[4].get_node("Degrees").text="%.1f°C"%meter_temperature()
+	models[4].get_node("Degrees").text="%.1f°C"%meter_temperature() if pieces[4].hp else "—"
 	for i in curtains.size():
 		var n=curtains[i]
 		n.scale.z=move_toward(n.scale.z,1. if shades&(1<<i) else .105,dt*1.9)
@@ -194,7 +197,7 @@ func bounds(k,pos,rot):
 
 func outdoors(i):
 	var d=pieces[i]
-	if i==13 or (d.pos.y>=3. and i!=2):return true
+	if d.exterior or i==13 or (d.pos.y>=3. and i!=2):return true
 	if !car.rig:return false
 	for base in car.rig.parts.values():
 		if base.k==2 and base.box.grow(.035).intersects(bounds(i,d.pos,d.rot)):return true
@@ -242,18 +245,22 @@ func blocked(q):
 	return false
 
 func meter_temperature():
-	return car.rig.temperature(pieces[4].pos) if car.rig else zone.degrees
+	return environment_at(4).temperature if car.rig else zone.degrees
 
 func reading():
-	return ("侧挂货舱" if car.rig and car.rig.pod_at(pieces[4].pos) else "主货区")+"    %.1f °C"%meter_temperature()
+	return ("车外" if outdoors(4) else "侧挂货舱" if car.rig and car.rig.pod_at(pieces[4].pos) else "主货区")+"    %.1f °C"%meter_temperature()
 
 func candidate(p,k):
 	var a=to_local(p.eye())
 	var ray=global_basis.inverse()*p.aim()
-	if k in [9,10]:return inset(k,a,ray)
+	if k in [9,10]:return inset(k,a,ray) if outdoors(0)==(p.roof or !p.inside) else {}
 	if k==13 or p.roof or !p.inside:return outside(p,k)
-	var axis=0 if MODE[k]==1 else 1
-	var plane=1.445*signf(ray.x) if axis==0 else .72 if MODE[k]==0 else 2.86
+	var mode=MODE[k]
+	if Spec.SPECS[k].has("modes") and ray.y<-.015:
+		var floor_hit=Mount.cast(a,ray,1,.72)
+		if floor_hit!=null and absf(floor_hit.x)<1.44 and floor_hit.z<5.64:mode=0
+	var axis=0 if mode==1 else 1
+	var plane=1.445*signf(ray.x) if axis==0 else .72 if mode==0 else 2.86
 	var t=(plane-a[axis])/ray[axis] if absf(ray[axis])>=.015 else INF
 	var pod=car.rig.pod_at(a)
 	if !pod and axis==0 and t>0 and t<4.5:
@@ -339,7 +346,7 @@ func clear_of_contents(box):
 func cycle(p,direction=1):
 	for j in pieces.size()+1:
 		p.plan=posmod(p.plan+1+direction,pieces.size()+1)-1
-		if p.plan<0 or (!pieces[p.plan].placed and !Packing.boxed(self,p.plan)):return
+		if p.plan<0 or (!pieces[p.plan].placed and !pieces[p.plan].sold and !Packing.boxed(self,p.plan)):return
 
 func action(p,act):
 	var k=hit(p)
@@ -353,37 +360,15 @@ func action(p,act):
 		if act=="throw":
 			p.plan=-1
 			return
-		if act=="use" and p.plan>=0:
-			var d=pieces[p.plan]
-			var spot=candidate(p,p.plan)
-			if !d.placed and !Packing.boxed(self,p.plan) and spot.get("ok",false):
-				d.placed=true
-				d.pos=spot.pos
-				d.rot=spot.rot
-				refresh(p.plan)
-				p.plan=-1
-			else:world.note(p,"位置被占用或安装面不符")
-		elif act=="grab" and k>=0 and k<CURTAIN and p.plan<0 and p.strike<=0.:
-			for other in world.players.values():
-				if k==1 and other.sleeping:return
-			p.strike=.32
-			var d=pieces[k]
-			d.wear+=1
-			if d.wear>=3:
-				d.wear=0
-				d.placed=false
-				refresh(k)
-				if !Packing.pack(self,k,p):
-					d.placed=true
-					refresh(k)
-					world.note(p,"没有落箱空间，请先清空附近")
-					return
-				d.on=false
-				if k>=2:world.utility.disconnect_device(k)
-				if k==0:car.rig.store_furniture([9,10].filter(func(i):return pieces[i].placed))
-				world.note(p,LABEL[k]+" 已打包 · 对准箱子用小锤按 E 拆包")
+		if act in ["use","grab"] and p.plan>=0:
+			work.begin(p,work.INSTALL,p.plan,act)
+		elif act=="grab" and k>=0 and k<CURTAIN:
+			work.begin(p,work.REMOVE,k,act)
 		return
 	if k<0 or act not in ["grab","use"]:return
+	if k<CURTAIN and !pieces[k].hp:
+		world.note(p,"家具损坏 · V 装备焊枪")
+		return
 	if k==SKY or k==STEPS:
 		if k==STEPS and !open:return
 		if open and (p.roof or (k==STEPS and !behind_ladder(p))):
@@ -410,18 +395,77 @@ func action(p,act):
 		world.note(p,"岛台 · 对准嵌入柜或厨具操作")
 		return
 
+func finish_work(p,k,spot):
+	var d=pieces[k]
+	if spot:
+		d.placed=true
+		d.exterior=spot.get("exterior",false)
+		d.pos=spot.pos
+		d.rot=spot.rot
+		car.rig.stored.erase(k)
+		refresh(k)
+		p.plan=-1
+		world.note(p,LABEL[k]+" 已安装")
+		return
+	d.placed=false
+	refresh(k)
+	if !Packing.pack(self,k,p):
+		d.placed=true
+		refresh(k)
+		world.note(p,"没有落箱空间，请先清空附近")
+		return
+	d.on=false
+	if k>=2:world.utility.disconnect_device(k)
+	if k==0:car.rig.store_furniture([9,10].filter(func(i):return pieces[i].placed))
+	world.note(p,LABEL[k]+" 已打包 · 对准箱子用小锤按 E 拆包")
+
+func damage(k,amount):
+	var d=pieces[k]
+	d.hp=maxi(0,d.hp-maxi(0,amount))
+	if !d.hp:
+		d.on=false
+		refresh(k)
+
+func region(k):
+	var d=pieces[k]
+	return -1 if outdoors(k) else car.rig.pod_at(d.pos).get("id",0)
+
+# Environmental input for future planting, aquaculture and humidity systems.
+func environment_at(k):
+	var id=region(k)
+	if id<0:return {"temperature":outdoor(),"humidity":0.}
+	var climate=zone if !id else car.rig.parts[id].zone
+	return {"temperature":climate.degrees,"humidity":climate.humidity}
+
+func wet(k):
+	return environment_at(k).humidity>=.7
+
+func effects(id):
+	var cool=0.
+	var heat=0.
+	var active=false
+	for k in [3,10,14]:
+		var d=pieces[k]
+		if !d.placed or !d.hp or region(k)!=id:continue
+		var spec=Spec.SPECS[k]
+		if k==10:
+			if !world.utility.jobs.is_empty():heat+=spec.heat
+		elif d.on:
+			active=true
+			cool=maxf(cool,spec.cool)
+	return {"heat":heat,"cool":cool,"fan":active}
+
 func tick(dt,grid):
 	var temps=[]
 	for d in grid.loads.values():temps.append(grid.Cargo.TYPES[d.kind].temperature)
-	var fan=pieces[14] if pieces[14].on and car.rig.pod_at(pieces[14].pos).is_empty() else pieces[3]
-	zone.step(dt,outdoor(),temps,true in car.opened or open,fan.on and car.rig.pod_at(fan.pos).is_empty(),fan.grade)
+	zone.simulate(dt,outdoor(),temps,true in car.opened or open,effects(0))
 
 func outdoor():
 	return 22.-36.*smoothstep(290.,540.,-car.position.z)
 
 func pack():
 	var rows=[open,shades,zone.degrees]
-	for d in pieces:rows.append([d.pos.x,d.pos.y,d.pos.z,d.rot,d.on,d.wear,d.placed,d.grade])
+	for d in pieces:rows.append([d.pos.x,d.pos.y,d.pos.z,d.rot,d.on,0,d.placed,d.grade,d.hp,d.paid,d.sold,d.exterior])
 	return rows
 
 func restore_legacy(data):
@@ -462,7 +506,11 @@ func sync(data):
 			d.on=r[4]
 			d.placed=r[6]
 			refresh(k)
-		d.wear=int(r[5])
+		d.wear=0
+		d.hp=clampi(int(r[8]),0,Spec.SPECS[k].hp) if r.size()>=12 else Spec.SPECS[k].hp
+		d.paid=r.size()>=12 and r[9]
+		d.sold=r.size()>=12 and r[10]
+		d.exterior=r[11] if r.size()>=12 else k==13 or (pos.y>=3. and k!=2)
 		d.grade=clampi(int(r[7]),0,QUALITY.size()-1)
 
 	if data.size()<=12:
@@ -498,15 +546,14 @@ func drawer(p,k):
 	return pt!=null and pt.y<pieces[k].pos.y+(.18 if k==0 else -.025)
 
 func inspect_piece(k):
-	var d=pieces[k]
-	var status="开启" if d.on else "关闭"
-	var info=["可嵌入厨具和壁柜","睡觉可缓慢恢复生命","照明   "+status,
-		"风扇%s    /    最多降温 %d°C"%[status,zone.fan_limit(d.grade)],
-		reading(),"折叠座具"][k] if k<6 else "储物  8 × 5    /    %d 件物品"%lockers[k].items.size() if k in lockers else ""
-	if k in [2,3,10,11,12,13,14,15]:
-		info={2:"顶灯",3:"风扇 · 最多降温 %d°C"%zone.fan_limit(d.grade),10:"烹饪",11:"冷藏",12:"光伏 · 125 W",13:"遮阳篷",14:"自动恒温",15:"风景画"}[k]
-		if k not in [13,15]:info+=" · "+("未接电" if !world.utility.powered(k) else "已接入" if k in [10,12] else status)
-	return {"title":LABEL[k],"grade":QUALITY[d.grade],"mount":Packing.CLASS[k]+" · "+MOUNT[MODE[k]]+" · "+Packing.SIZE_TEXT[Packing.SIZES[k]]+"型","info":info}
+	return Spec.card(self,k)
+
+func interaction(p,k):
+	var running=pieces[k].on
+	var verb=["查看岛台","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇","读取温度",""][k] if k<6 else "打开柜子"
+	if k in [10,12,13,14,15]:verb={10:"烹饪",12:"查看发电板",13:"收放遮阳篷",14:"温控",15:"查看挂画"}[k]
+	if drawer(p,k):verb="打开储物柜"
+	return verb
 
 func describe(p,ui):
 	ghost.hide()
@@ -521,12 +568,12 @@ func describe(p,ui):
 		return
 	var k=ui.inspector.cabin_focus
 	if p.hammer:
-		ui.bottom.text="左键 敲击   ← → / 滚轮 选家具   右键 拆除模式   R 旋转   E 安装   H 收锤"
+		ui.bottom.text="长按左键 拆装   ← → 选家具   右键 拆除模式   R 旋转   长按 E 安装   H 收锤"
 		ui.detail.text="小锤 · 拆除模式"
 		if p.plan>=0:
 			select(null)
 			var spot=candidate(p,p.plan)
-			ui.detail.text=LABEL[p.plan]+"  /  "+MOUNT[MODE[p.plan]]
+			ui.detail.text=LABEL[p.plan]+"  /  "+Spec.surface(Spec.SPECS[p.plan].get("modes",MODE[p.plan]))
 			if !spot.is_empty():
 				ghost.show()
 				ghost.position=spot.pos
@@ -538,14 +585,14 @@ func describe(p,ui):
 	if k<0:return
 	if k<CURTAIN:
 		if p.hammer:
-			ui.detail.text="拆除  %d / 3"%pieces[k].wear
+			ui.detail.text="长按左键拆卸   ·   小锤耐久 %d%%"%p.life.condition(6)
 			return
-		var running=pieces[k].on
-		var verb=["查看岛台","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇","读取温度",""][k] if k<6 else "打开柜子"
-		if k in [10,12,13,14,15]:verb={10:"烹饪",12:"查看发电板",13:"收放遮阳篷",14:"温控",15:"查看挂画"}[k]
-		if drawer(p,k):verb="打开储物柜"
+		if !pieces[k].hp:
+			ui.bottom.text="V 维修焊枪   ·   H 小锤拆卸"
+			return
+		var verb=interaction(p,k)
 		ui.detail.text=""
-		ui.bottom.text=("E "+verb+"     " if verb else "")+"H 装备小锤     Tab 打开背包"
+		ui.bottom.text=("E "+verb+"     " if verb else "")+"H 拆装   ·   V 维修   ·   F 工坊"
 	elif !p.hammer:
 		if k<SKY:
 			ui.detail.text="窗帘  ·  "+("拉开" if shades&(1<<(k-CURTAIN)) else "合上")
@@ -574,26 +621,84 @@ func inset(k,a,ray):
 	var pos=base*at
 	var rot=pieces[0].rot
 	var box=bounds(k,pos,rot)
-	return {"pos":pos,"rot":rot,"size":box.size,"ok":!car.rig.occupied(box)}
+	return {"pos":pos,"rot":rot,"size":box.size,"ok":!car.rig.occupied(box),"exterior":outdoors(0)}
 
 func outside(p,k):
 	var hit=car.rig.target(p)
 	if !hit or hit.leaf>=0:return {}
 	var at=hit.at
 	var rot=p.place_rot
-	if k==13:
-		if abs(hit.side)!=1 or hit.id!=car.rig.coach:return {}
-		rot=0 if hit.side==1 else 2
-		at.x=hit.side*1.653
-	elif MODE[k]==0 and hit.side==0 and (at.y>2.8 or car.rig.parts.has(hit.id)):
+	var wall=MODE[k] in [1,5] and hit.side!=0
+	if wall:
+		if hit.id!=car.rig.coach or hit.has("extra"):return {}
+		if abs(hit.side)==1:
+			rot=0 if hit.side==1 else 2
+			at.x=hit.side*(1.588+SIZE[k].x*.5)
+		elif hit.side==2 and at.z>5.6 and k!=13:
+			rot=3
+			at.z=5.766+SIZE[k].x*.5
+		else:return {}
+	elif 0 in Spec.SPECS[k].get("modes",[MODE[k]]) and hit.side==0 and (at.y>2.8 or car.rig.parts.has(hit.id)):
 		at.y+=SIZE[k].y*.5+.009
 	else:return {}
 	var box=bounds(k,at,rot)
 	if hit.id in car.rig.parts and k!=13:
 		at+=Mount.align(car.rig.parts[hit.id].box,box,1)
 		box=bounds(k,at,rot)
-	var ok=car.rig.free_surface(box,k,hit.id)
+	var ok=car.rig.free_surface(box,k,hit.id,hit.side if wall else 0)
 	if hit.id in car.rig.parts and k!=13:
 		var support=car.rig.parts[hit.id]
 		ok=ok and support.k in [1,2] and !support.fold and Mount.supported(support.box,box,1)
-	return {"pos":at,"rot":rot,"size":box.size,"ok":ok}
+	return {"pos":at,"rot":rot,"size":box.size,"ok":ok,"exterior":true}
+
+# Content sources hand off an existing serial. A packed or placed serial
+# cannot also be awarded to the warehouse.
+func acquire(k,source):
+	if source not in ["purchase","quest","loot","craft"] or k not in range(pieces.size()):return false
+	var d=pieces[k]
+	if !d.sold or d.placed or Packing.boxed(self,k):return false
+	d.sold=false
+	if k not in car.rig.stored:car.rig.stored.append(k)
+	return true
+
+func at_depot():
+	return GameState.parked and (absf(car.position.z)<13. or GameState.yard_distance(car.position.z)<13.)
+
+func service(p,code):
+	if !at_depot() or p.driving() or p.sleeping or p.held>=0 or p.position.distance_to(car.global_position)>12.:return "请停靠起点或回收站"
+	if code<0 or code>=80:return "无效选择"
+	var k=code%16
+	var op=int(code/16)
+	var d=pieces[k]
+	if op==0:
+		if d.sold:
+			if GameState.credits<30:return "购买需要 $30"
+			if !acquire(k,"purchase"):return "家具已在使用"
+			GameState.credits-=30
+		else:
+			if d.placed or Packing.boxed(self,k):return "先用锤子拆下并拆包"
+			if k in STORAGE and !lockers[k].items.is_empty():return "先清空柜子"
+			for other in world.players.values():
+				if other.plan==k or (other.work and other.work[1]==k):return "先退出安装模式"
+			GameState.credits+=20
+			d.sold=true
+			car.rig.stored.erase(k)
+	elif op==1:
+		if absf(car.position.z+GameState.LAST)>=13.:return "城市维修点在最后一站"
+		if d.sold or d.hp>=Spec.SPECS[k].hp:return "没有需要修理的家具"
+		if GameState.credits<15:return "维修需要 $15"
+		if world.players.values().any(func(o):return o.work and o.work[1]==k):return "家具正在施工"
+		GameState.credits-=15
+		d.hp=Spec.SPECS[k].hp
+		d.paid=false
+		refresh(k)
+	elif op==2:
+		if p.life.certificate>=3:return "已持有特级证书"
+		p.life.certificate+=1
+	elif op==3:
+		p.life.parts+=10
+	else:
+		for tool in [6,7]:
+			if !p.life.has_kind(tool) and !p.life.add(tool):return "背包空间不足"
+	SaveSystem.save_station(world.grid,world.cargo)
+	return ["已购入" if !d.sold else "已出售","家具已修复","已领取维修证书","已领取 10 零件","已检查工具"][op]

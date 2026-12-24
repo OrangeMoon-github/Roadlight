@@ -175,7 +175,7 @@ func preview(p,goods):
 	return i
 
 func put(i,k,angle=0,hp=100):
-	if k<0 or k>=Cargo.TYPES.size() or hp<=0 or !fits(i,k,angle):return false
+	if k<0 or k>=Cargo.TYPES.size() or hp<0 or (hp==0 and !Cargo.Packing.is_package(k)) or !fits(i,k,angle):return false
 	for cell in space(i,k,angle):cells[cell]=i
 	loads[i]={"kind":k,"turn":angle,"hp":hp}
 	var n=Cargo.model(self,k)
@@ -209,9 +209,9 @@ func shock(strength):
 	for i in loads.keys():
 		var d=loads[i]
 		var before=d.hp
-		d.hp=maxi(0,d.hp-ceili((strength-2.)*3.5))
-		damaged.emit(-1-i-module_id*64,d.kind,installed[i].global_position,before,d.hp)
-		if !d.hp:
+		d.hp=Cargo.Packing.strike(get_parent().cabin,d.kind,d.hp,ceili((strength-2.)*3.5))
+		if before!=d.hp:damaged.emit(-1-i-module_id*64,d.kind,installed[i].global_position,before,d.hp)
+		if !d.hp and !Cargo.Packing.is_package(d.kind):
 			broken.emit(d.kind,installed[i].global_position)
 			erase(i)
 

@@ -24,8 +24,8 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 		severity=maxf(severity,maxf(approach,impulse))
 	if cooldown<=0 and severity>2.85:
 		var before=hp
-		hp=maxi(0,hp-ceili((severity-2.85)*5.))
-		damaged.emit(get_meta("cid"),get_meta("kind"),state.transform.origin,before,hp)
+		hp=preload("res://scripts/Packing.gd").strike(get_parent().get_parent().car.cabin,get_meta("kind"),hp,ceili((severity-2.85)*5.))
+		if hp!=before:damaged.emit(get_meta("cid"),get_meta("kind"),state.transform.origin,before,hp)
 		cooldown=.32
 	prior_velocity=last_velocity
 	last_velocity=state.linear_velocity

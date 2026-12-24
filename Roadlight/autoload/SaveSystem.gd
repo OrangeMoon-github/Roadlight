@@ -1,5 +1,5 @@
 extends Node
-const VERSION=6
+const VERSION=7
 const DEFAULT_PATH="user://roadlight_4.json"
 var path=DEFAULT_PATH
 
@@ -38,19 +38,27 @@ func read_station():
 				break
 	if !FileAccess.file_exists(source):return {}
 	var d=JSON.parse_string(FileAccess.get_file_as_string(source))
-	if !(d is Dictionary) or int(d.get("version",0)) not in [2,3,4,5,VERSION]:return {}
+	if !(d is Dictionary) or int(d.get("version",0)) not in [2,3,4,5,6,VERSION]:return {}
 	for key in ["state","grid"]:
 		if !(d.get(key) is Array):return {}
 		for n in d[key]:
 			if typeof(n) not in [TYPE_FLOAT,TYPE_INT,TYPE_BOOL]:return {}
 	if d.state.size()!=7 or d.state[4]<1 or d.state[4]>4:return {}
 	if d.version>=4:
-		if !(d.get("cabin") is Array) or d.cabin.size() not in [9,12,19] or !(d.get("survivor") is Array) or d.survivor.size() not in [6,10]:return {}
+		if !(d.get("cabin") is Array) or d.cabin.size() not in [9,12,19] or !(d.get("survivor") is Array) or d.survivor.size() not in [6,10,12]:return {}
 		if !(d.survivor[3] is Array) or d.survivor[3].size()%2:return {}
 		d.survivor[3]=PackedByteArray(d.survivor[3])
 		for i in range(3,d.cabin.size()):
-			if !(d.cabin[i] is Array) or d.cabin[i].size()!=8:return {}
-	if d.version==VERSION:
+			if !(d.cabin[i] is Array) or d.cabin[i].size() not in [8,12]:return {}
+			var row=d.cabin[i]
+			if row.size()==12:
+				if typeof(row[8]) not in [TYPE_FLOAT,TYPE_INT] or !is_finite(row[8]):return {}
+				for j in [9,10,11]:
+					if !(row[j] is bool):return {}
+		if d.survivor.size()==12:
+			for j in [10,11]:
+				if typeof(d.survivor[j]) not in [TYPE_FLOAT,TYPE_INT] or !is_finite(d.survivor[j]):return {}
+	if d.version>=6:
 		if !(d.get("cap") is bool) or !(d.get("storage") is Array) or d.storage.size() not in [5,6]:return {}
 		for cells in d.storage:
 			if !(cells is Array) or cells.size()>162 or cells.size()%2:return {}
@@ -107,7 +115,7 @@ func restore(data,grid,cargo):
 	GameState.parked=true
 	if data.version==4:car.cabin.restore_legacy(data.cabin)
 	elif data.version>=5:car.cabin.sync(data.cabin)
-	if data.version==VERSION:
+	if data.version>=6:
 		car.cabin.restore_contents(data.storage)
 		car.refinery.opened=data.cap
 	if data.version==2:

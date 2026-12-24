@@ -9,6 +9,8 @@ var w
 var held=false
 var elapsed=0.
 var radial=false
+var service_open=false
+var choice=0
 var delta=Vector2.ZERO
 var chosen=0
 var pl
@@ -32,6 +34,20 @@ func _ready():
 func input_event(e):
 	var me=w.players.get(multiplayer.get_unique_id())
 	if !me or me.sleeping or me.driving() or me.climb:return false
+	if e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_F and !me.cook and me.held<0:
+		service_open=!service_open
+		held=false
+		radial=false
+		return true
+	if service_open:
+		if e is InputEventKey and e.pressed and !e.echo:
+			match e.keycode:
+				KEY_ESCAPE,KEY_Q:service_open=false
+				KEY_LEFT,KEY_RIGHT:choice=posmod(choice+(1 if e.keycode==KEY_RIGHT else -1),16)
+				KEY_E:w.issue("service",choice)
+				KEY_R:w.issue("service",16+choice)
+				KEY_1,KEY_2,KEY_3:w.issue("service",(e.keycode-KEY_1+2)*16)
+		return true
 	if e is InputEventKey and !e.echo:
 		if e.keycode==KEY_TAB and !me.cook:
 			if e.pressed:
@@ -69,7 +85,7 @@ func update(p,dt):
 		radial=elapsed>.21
 	var u=w.utility
 	var k=u.tool(p)
-	w.ui.prompt.visible=!radial and !p.cook and !w.tablet.opened
+	w.ui.prompt.visible=!service_open and !radial and !p.cook and !w.tablet.opened
 	if k!=last:
 		last=k
 		blend=1.
@@ -85,7 +101,7 @@ func update(p,dt):
 	queue_redraw()
 	if w.paused or w.tablet.opened:return
 	var hud=w.ui
-	if p.cook or radial:
+	if p.cook or radial or service_open:
 		hud.inspector.clear()
 		hud.bottom.text=""
 		hud.detail.text=""
@@ -136,6 +152,29 @@ func _draw():
 	if !pl or !is_instance_valid(pl) or !w.active or w.paused or w.tablet.opened:return
 	var u=w.utility
 	var c=size*.5
+	var room=w.car.cabin
+	if service_open:
+		var d=room.pieces[choice]
+		box(c-Vector2(283,191),Vector2(566,382),INK,18)
+		word(c+Vector2(0,-148),"房车工坊    /    $%d"%GameState.credits,22,GOLD)
+		word(c+Vector2(0,-111),"%s维修证书   ·   零件 %d   ·   小锤 %d%%   ·   焊枪 %d%%"%[room.QUALITY[pl.life.certificate],pl.life.parts,pl.life.condition(6),pl.life.condition(7)],16)
+		word(c+Vector2(0,-54),"‹     "+room.LABEL[choice]+"     ›",22,MINT)
+		var status="出售中" if d.sold else "已安装" if d.placed else "已打包" if room.Packing.boxed(room,choice) else "已收纳"
+		word(c+Vector2(0,-22),"%s    ·    %s    ·    耐久 %d / %d"%[status,room.QUALITY[d.grade],d.hp,room.Spec.SPECS[choice].hp])
+		word(c+Vector2(0,18),"← → 选家具    E "+("购入 $30" if d.sold else "出售已收纳家具 $20")+"    R 城市维修 $15")
+		word(c+Vector2(0,61),"测试补给     1 领取下级证书    2 补充零件    3 补领工具",15,GOLD)
+		word(c+Vector2(0,108),"城市维修仅在终点开放" if room.at_depot() else "停靠起点或回收站后可办理",15,MINT)
+		word(c+Vector2(0,153),"F 关闭工坊",15)
+		return
+	if pl.work:
+		var job=pl.work
+		var center=Vector2(c.x,size.y-157.)
+		box(center-Vector2(190,35),Vector2(380,71),INK)
+		var tool=7 if job[0]==2 else 6
+		word(center-Vector2(0,8),"%s  %s    %d%%    ·    工具 %d%%"%[room.work.LABEL[job[0]],room.LABEL[job[1]],int(job[2]*100),pl.life.condition(tool)],16)
+		box(center+Vector2(-163,9),Vector2(326,7),Color("385256"),3)
+		box(center+Vector2(-163,9),Vector2(maxf(1.,326*job[2]),7),GOLD if job[0]==2 else MINT,3)
+		return
 	if radial:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("05142480"))
 		draw_circle(c,166,INK)

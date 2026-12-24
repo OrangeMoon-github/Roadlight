@@ -40,10 +40,18 @@ static func crate(parent,k,size):
 		for s in [-1,1]:G.cyl(n,Vector3(s*size.x*.21,size.y*.5,.102),.024,.043,"ea654b" if s>0 else "142b39")
 	return n
 
+static func is_package(kind):
+	return kind>=3 and kind<19
+
+# Zero protection is still a portable package. Only overflow reaches the item.
+static func strike(room,kind,shield,amount):
+	if is_package(kind) and amount>shield:room.damage(kind-3,amount-shield)
+	return maxi(0,shield-amount)
+
 static func boxed(room,k):
 	var world=room.world
 	for b in world.cargo.goods.values():
-		if b.get_meta("kind")==3+k and b.hp>0:return true
+		if b.get_meta("kind")==3+k:return true
 	for grid in [world.grid]+room.car.rig.grids.values():
 		for d in grid.loads.values():
 			if d.kind==3+k:return true

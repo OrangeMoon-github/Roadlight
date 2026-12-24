@@ -4,7 +4,7 @@ extends RefCounted
 const G=preload("res://scripts/Geo.gd")
 const Packing=preload("res://scripts/Packing.gd")
 const KEYS=["side","rear","lamp","interior","fan","horn","aux1","aux2"]
-const WATTS={2:18.,3:52.,10:720.,11:86.,14:42.}
+const Spec=preload("res://scripts/Furnishing.gd")
 const BANK=Vector3(1.364,1.89,3.01)
 const MOTOR=Vector3(0,1.01,-3.61)
 const CAP=1200.
@@ -127,7 +127,7 @@ func installed(id):
 	if id>=200:return w.rig.skin.extra_live(id-200)
 	if id>=100:return id<106 or console
 	if id>=20:return w.rig.parts.has(id-20)
-	return id>=2 and id<room.pieces.size() and room.pieces[id].placed
+	return id>=2 and id<room.pieces.size() and room.pieces[id].placed and room.pieces[id].hp>0
 
 func disconnect_device(id):
 	cables.erase(id)
@@ -221,8 +221,6 @@ func operation(p,id):
 func capacity():
 	var total=w.rig.mass
 	for d in w.grid.loads.values():total+=w.cargo.weight(d.kind)
-	for i in room.pieces.size():
-		if room.pieces[i].placed:total+=[3.,8.,24.][Packing.SIZES[i]]
 	for b in w.cargo.goods.values():
 		var q=car.to_local(b.position)
 		if absf(q.x)<1.52 and q.z> -3. and q.z<5.75 and q.y>.65:total+=b.mass
@@ -235,7 +233,10 @@ func factor():
 	return clampf(1.-maxf(0.,ballast/rated-.7)*.85,0.,1.)*clampf((126.-engine_temp)/24.,0.,1.)
 
 func tick(dt):
-	for food in drop_meta.values():food[1]=maxf(0.,food[1]-dt*.055)
+	for row in w.supplies.dropped:
+		if !room.Inventory.edible(row[0]):continue
+		var food=drop_meta.get(str(row[5]))
+		if food!=null:food[1]=maxf(0.,food[1]-dt*.055)
 	var load_ratio=capacity()
 	var running=absf(car.speed)>.25 or alternator>0
 	var gen=alternator*260. if cables.has(1) and GameState.fuel>0 and wear[engine_type-1]>0 and engine_temp<123. else 0.
@@ -244,20 +245,22 @@ func tick(dt):
 	engine_temp=lerpf(engine_temp,thermal,1.-exp(-dt*.035))
 	if running:wear[engine_type-1]=maxf(0.,wear[engine_type-1]-dt*(.003+maxf(0.,engine_temp-98.)*.018))
 	production=gen
-	if installed(12) and cables.has(12) and room.pieces[12].pos.y>2.85:production+=125.
+	if installed(12) and cables.has(12) and room.pieces[12].pos.y>2.85:production+=Spec.SPECS[12].generate
 	for panel in w.rig.parts.values():
 		if panel.k==7 and cables.has(w.rig.port(panel.id)) and w.rig.hp[panel.id]>0:production+=345.
 	demand=0.
-	for id in WATTS:
+	for id in Spec.SPECS.size():
+		var spec=Spec.SPECS[id]
+		if !spec.has("watts"):continue
 		var d=room.pieces[id]
 		if !powered(id) and d.on:
 			d.on=false
 			room.refresh(id)
-		if id==14 and powered(id) and d.grade>=2:
-			var temp=w.rig.temperature(d.pos)
-			if temp>25.:d.on=true
-			if temp<22.:d.on=false
-		if d.on or (id==10 and !jobs.is_empty()):demand+=WATTS[id]*(1.-.12*d.grade)
+		if spec.has("start") and powered(id):
+			var temp=room.environment_at(id).temperature
+			if temp>spec.start:d.on=true
+			if temp<spec.stop:d.on=false
+		if d.on or (id==10 and !jobs.is_empty()):demand+=spec.watts
 	for d in w.rig.parts.values():
 		if d.k==3 and d.on:
 			if !powered(w.rig.port(d.id)):d.on=false
@@ -320,7 +323,7 @@ func cook(p,key):
 	var kind=10 if pair==[0,1] else 11 if pair==[1,2] else 13 if pair==[0,4] else 12
 	var bag=p.life
 	var backup=bag.pack_items()
-	var grade=clampi(roundi(room.pieces[10].grade*.30+minf(1.,bag.ability*.08)+c[5]*.64),0,3)
+	var grade=clampi(roundi(Spec.SPECS[10].skill+minf(1.,bag.ability*.08)+c[5]*.64),0,3)
 	for row in [a,b]:bag.erase_item(bag.items.find(row))
 	cancel_cook(p)
 	if !bag.add(kind,grade):

@@ -74,9 +74,9 @@ func _ready():
 	check(cabin.MODE[1]==0 and is_equal_approx(bed.pos.y-cabin.SIZE[1].y*.5,.72),"bed sits on floor")
 	aim(bed.pos)
 	w.act(p,"hammer",0)
-	for i in 3:
-		w.act(p,"grab",0)
-		await ticks(21)
+	w.act(p,"grab",0)
+	cabin.work.step(p,5.)
+	await ticks(20)
 	check(!bed.placed,"reclaim floor bed")
 	var found=false
 	for parcel in w.cargo.goods.values():
@@ -88,6 +88,7 @@ func _ready():
 	check(found,"recover furniture from physical box")
 	aim(Vector3(-.982,.72,.94))
 	w.act(p,"use",0)
+	cabin.work.step(p,5.)
 	check(bed.placed and absf(bed.pos.z-.94)<.001,"free bed installation")
 	w.act(p,"hammer",0)
 	var old=cabin.pack()
@@ -101,7 +102,7 @@ func _ready():
 		"car":[0,0,0,0],"switches":[false,true,true],"stations":1,"loose":[]}
 	SaveSystem.restore(legacy,grid,w.cargo)
 	check(grid.loads.size()==8 and grid.cells[63]==54 and grid.loads[54].hp==77 and grid.loads[54].turn==3,"M3 full dual racks retain all cases, turns and wear")
-	check(cabin.pieces[0].wear==1 and cabin.pieces[1].placed and cabin.pieces[1].pos.y==Vector3(0,1.11,0).y and cabin.pieces[3].on and cabin.pieces[4].placed,"M3 legacy furniture and switches")
+	check(cabin.pieces[0].hp==cabin.Spec.SPECS[0].hp and cabin.pieces[1].placed and cabin.pieces[1].pos.y==Vector3(0,1.11,0).y and cabin.pieces[3].on and cabin.pieces[4].placed,"M3 legacy furniture and switches")
 	grid.clear_all()
 	for i in 64:grid.put(i,0,0,99-i)
 	var state=grid.pack()

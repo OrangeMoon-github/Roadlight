@@ -196,6 +196,9 @@ func reweigh():
 	mass=0.
 	moment=Vector3.ZERO
 	overhang=Vector2.ZERO
+	for k in car.cabin.pieces.size():
+		var item=car.cabin.pieces[k]
+		if item.placed:add_mass(car.cabin.Spec.SPECS[k].kg,item.pos)
 	add_mass(MASS[coach],Vector3(0,2.66,3.93))
 	for row in skin.extra:
 		if row:add_mass(35. if !row[0] else 14.,skin.wall_point(row))
@@ -674,11 +677,9 @@ func tick(dt):
 	for pod in pods():
 		var inputs=[]
 		for load_data in grids[pod.id].loads.values():inputs.append(Grid.Cargo.TYPES[load_data.kind].temperature)
-		var grade=2 if cold.has(pod.id) else -1
-		for k in [3,14]:
-			var fan=room.pieces[k]
-			if fan.on and pod_at(fan.pos).get("id")==pod.id:grade=maxi(grade,fan.grade)
-		pod.zone.step(dt,room.outdoor(),inputs,false,grade>=0,maxi(grade,0))
+		var output=room.effects(pod.id)
+		if cold.has(pod.id):output.cool=maxf(output.cool,8.)
+		pod.zone.simulate(dt,room.outdoor(),inputs,false,output)
 	art.animate(dt,parts,thermal.degrees,hp)
 
 func damage(id,amount):
@@ -811,11 +812,14 @@ func sync(data,restore=false):
 		for i in grids:grids[i].sync(loads[i])
 		reweigh()
 
-func free_surface(box,k,base_id=0):
+func free_surface(box,k,base_id=0,wall=0):
 	if occupied(box) or !Mount.clear(box,furniture_boxes()):return false
 	if skin.conflicts(box.grow(.1)):return false
-	if k==13:
-		if !Mount.supported(Mount.FLANK,box,0) or box.intersects(Mount.FUEL):return false
+	if wall or k==13:
+		if wall==2:
+			if !Mount.supported(AABB(Vector3(-1.10,.67,5.6),Vector3(2.2,2.12,.2)),box,2):return false
+		elif !Mount.supported(Mount.FLANK,box,0) or box.intersects(Mount.FUEL):return false
+		elif box.position.y<1.38 and box.end.z>3.73 and box.position.z<5.3:return false
 		for i in 5:
 			if skin.lights[i][0] and skin.pane(i,skin.lights[i]).grow(.09).intersects(box):return false
 		for i in 2:

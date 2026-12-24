@@ -123,11 +123,11 @@ func tablet():
 func reinstall(k,target):
 	aim(room.pieces[k].pos if k else Vector3(.788,1.15,.62))
 	check(room.hit(p)==k,"aim "+room.LABEL[k])
-	for i in 3:
-		act("grab")
-		act("grab")
-		if i==0:check(room.pieces[k].wear==1,"hammer cooldown")
-		await ticks(21)
+	act("grab")
+	room.work.step(p,2.)
+	check(room.pieces[k].placed and p.work and p.work[2]>.39,"sustained hammer progress")
+	room.work.step(p,3.01)
+	await ticks(20)
 	check(!room.pieces[k].placed and room.colliders[k].disabled,"removed "+room.LABEL[k])
 	var found=false
 	for b in w.cargo.goods.values():
@@ -140,6 +140,7 @@ func reinstall(k,target):
 	aim(target)
 	check(room.candidate(p,k).get("ok",false),"valid "+room.MOUNT[room.MODE[k]])
 	act()
+	room.work.step(p,5.)
 	check(room.pieces[k].placed and p.plan==-1 and !room.colliders[k].disabled,"installed "+room.LABEL[k])
 	act("throw")
 
@@ -218,6 +219,7 @@ func _ready():
 	act("rotate")
 	aim(Vector3(-.51,.72,2.16))
 	act()
+	room.work.step(p,5.)
 	check(room.pieces[5].placed and room.pieces[5].rot==1,"rotate spare stool")
 	act("hammer")
 	GameState.credits=10

@@ -3,7 +3,27 @@ extends "res://scripts/Inventory.gd"
 const FULL=90.
 const STEP=30.
 var favorites=[5,6,7,8]
+var certificate=0
+var parts=30
 var known=false
+
+func spend_tool(kind,amount):
+	for i in items.size():
+		var row=items[i]
+		if row[0]!=kind:continue
+		var meta=stats(row)
+		var take=mini(amount,int(meta[1]))
+		meta[1]-=take
+		if meta[1]<=0:erase_item(i)
+		else:batch[row[1]]=meta
+		return take
+	return 0
+
+func condition(kind):
+	for row in items:
+		if row[0]==kind:return int(stats(row)[1])
+	return 0
+
 var ability=0
 var buff=0.
 var hp=FULL
@@ -70,7 +90,7 @@ func consume(index,inventory=self):
 	return true
 
 func pack():
-	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff]
+	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff,certificate,parts]
 
 func sync(data):
 	hp=data[0]
@@ -79,6 +99,9 @@ func sync(data):
 	heat_time=data[4]
 	burning=data[5]
 	sync_items(data[3])
+	if data.size()>=12:
+		certificate=clampi(int(data[10]),0,3)
+		parts=maxi(0,int(data[11]))
 	if data.size()>=10:
 		favorites=data[6].map(func(n):return int(n))
 		known=data[7]

@@ -144,6 +144,7 @@ func menu(mode):
 	start(mode.begins_with("load"))
 
 func start(load_save=false):
+	kit.service_open=false
 	GameState.reset()
 	car.reset_car()
 	utility.reset()
@@ -167,6 +168,7 @@ func start(load_save=false):
 	toast("G 装配   ·   H 小锤   ·   V 焊枪   ·   C 接线   ·   长按 Tab 收藏轮盘")
 
 func play():
+	kit.service_open=false
 	transition=true
 	pending=false
 	active=true
@@ -218,6 +220,7 @@ func create_player(id):
 func remove_player(id):
 	if id in players:
 		var p=players[id]
+		car.cabin.work.cancel(p)
 		utility.cancel_cook(p)
 		Gun.release(p,cargo.goods,false)
 		players.erase(id)
@@ -473,6 +476,21 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	var work=car.cabin.work
+	if action in ["end_grab","end_use","stop_work"]:
+		if work.jobs.has(p.peer) and (action=="stop_work" or action=="end_"+work.jobs[p.peer].key):work.cancel(p)
+		return
+	if work.jobs.has(p.peer):
+		if action in ["grab","use"]:return
+		work.cancel(p)
+	if action=="service":
+		note(p,car.cabin.service(p,cell))
+		return
+	if action=="grab" and p.gear==rig.WELD and !p.sleeping and !p.driving() and p.held<0:
+		var piece=car.cabin.hit(p)
+		if piece>=0 and piece<car.cabin.CURTAIN:
+			work.begin(p,work.REPAIR,piece,action)
+			return
 	if p.climb!=0.:return
 	if p.sleeping:
 		if action in ["use","jump"]:
@@ -593,6 +611,10 @@ func issue(action,cell):
 	else:request.rpc_id(1,action,cell,look)
 
 func _unhandled_input(e):
+	if active and !e.is_pressed():
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:issue("end_grab",0)
+		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
+	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
 	if active and !paused and !tablet.opened and kit.input_event(e):return
 	if active and tablet.opened:
 		tablet.handle(e)
@@ -640,7 +662,7 @@ func _physics_process(dt):
 		return
 	var me=players[id]
 	var axes=Vector2.ZERO
-	if !paused and !tablet.opened and !kit.radial and !me.cook:
+	if !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook:
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var sprint=Input.is_key_pressed(KEY_SHIFT)
 	if !auto_test:
@@ -673,6 +695,7 @@ func _physics_process(dt):
 	for p in players.values():
 		var was_inside=p.inside
 		p.step(dt)
+		car.cabin.work.step(p,dt)
 		if was_inside!=p.inside:adjust_view(p)
 		if p.held>=0:Gun.pull(p,cargo.goods,dt)
 	car.cabin.tick(dt,grid)
@@ -742,7 +765,7 @@ func _process(dt):
 		ui.detail.text=supplies.S.NAMES[supplies.KINDS[supply%3]]+"    /    E 放入背包"
 		ui.bottom.text="Tab 查看背包"
 	elif !p.inside and p.hammer and p.plan<0:
-		ui.bottom.text="H 收锤   ·   ← → 选择家具   ·   E 拆包或安装"
+		ui.bottom.text="H 收锤   ·   ← → 选择家具   ·   E 拆包   长按左键安装"
 	car.refinery.describe(p,ui,cargo.goods)
 	if p.gear<0:flux.update(self,p,dt)
 	else:flux.hide()
@@ -752,4 +775,5 @@ func _process(dt):
 	kit.update(p,dt)
 
 func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:issue("stop_work",0)
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:SaveSystem.save_station(grid,cargo)

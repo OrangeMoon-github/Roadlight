@@ -113,9 +113,9 @@ func _ready():
 	point(car.to_global(room.pieces[9].pos))
 	check(room.hit(p)==9,"independent inset cabinet")
 	room.lockers[9].add(1)
-	for j in 3:
-		act("grab")
-		await tick(22)
+	act("grab")
+	room.work.step(p,5.)
+	await tick(20)
 	var crate=null
 	for b in w.cargo.goods.values():
 		if b.get_meta("kind")==12:crate=b
@@ -127,6 +127,7 @@ func _ready():
 		check(p.plan==9 and room.lockers[9].items.size()==1 and !room.Packing.boxed(room,9),"recover packed full cabinet")
 		point(car.to_global(Vector3(.79,1.17,1.51)))
 		act("use")
+		room.work.step(p,5.)
 		check(room.pieces[9].placed and room.pieces[9].pos.z>1.45,"reinstall off center")
 	p.inside=false
 	p.position=Vector3(-4.41,0,2.22)

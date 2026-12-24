@@ -24,7 +24,7 @@ static func model(parent,k):
 static func weight(k):
 	if k<3:return [3.5,2.1,8.][k]
 	if k>=19:return [92.,138.,13.][k-19]
-	return [2.,6.,17.][Packing.SIZES[k-3]]
+	return preload("res://scripts/Furnishing.gd").SPECS[k-3].kg+[.5,1.,2.][Packing.SIZES[k-3]]
 
 func populate(station):
 	if stations & (1<<station):return
@@ -94,7 +94,7 @@ func clear_all():
 func tick():
 	for id in goods.keys():
 		var b=goods[id]
-		if b.hp<=0 or b.position.y< -4:
+		if (b.hp<=0 and !Packing.is_package(b.get_meta("kind"))) or b.position.y< -4:
 			destroyed.emit(id,b.get_meta("kind"),b.position)
 			remove(id)
 
