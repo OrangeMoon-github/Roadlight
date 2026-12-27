@@ -72,7 +72,15 @@ func consume(index,inventory=self):
 	if index<0 or index>=inventory.items.size():return false
 	var kind=inventory.items[index][0]
 	var meta=inventory.stats(inventory.items[index])
-	if kind in [5,6,7,8] or meta[1]<=0:return false
+	if kind in [5,6,7,8]:return false
+	if drink(kind):
+		if food>=FULL-.1 and hp>=cap() and buff>0.:return false
+		food=minf(FULL,food+EFFECT[kind])
+		hp=minf(cap(),hp+DRINK_HEAL[kind])
+		buff=maxf(buff,DRINK_BUFF[kind])
+		inventory.erase_item(index)
+		return true
+	if meta[1]<=0:return false
 	if kind==9:
 		if known:return false
 		known=true

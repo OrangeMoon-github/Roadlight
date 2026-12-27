@@ -23,8 +23,9 @@ static func model(parent,k):
 
 static func weight(k):
 	if k<3:return [3.5,2.1,8.][k]
-	if k>=19:return [92.,138.,13.][k-19]
-	return preload("res://scripts/Furnishing.gd").SPECS[k-3].kg+[.5,1.,2.][Packing.SIZES[k-3]]
+	if k>=Packing.ENGINE:return [92.,138.,13.][k-Packing.ENGINE]
+	var def=preload("res://scripts/Installables.gd").furniture_def(k-3)
+	return def.kg+[.5,1.,2.][int(def.crate)]
 
 func populate(station):
 	if stations & (1<<station):return
@@ -35,12 +36,15 @@ func populate(station):
 	var rand=RandomNumberGenerator.new()
 	rand.seed=GameState.seed_id+station*107
 	var list = [Vector2(6.6,-.5),Vector2(8,3.7),Vector2(9,-4),Vector2(13,2),Vector2(14,-3),Vector2(17,5),Vector2(17,-5),Vector2(18,0),Vector2(7.4,-8),Vector2(11,8)]
+	var base=GameState.station_position(station)
 	for i in (10 if GameState.scenic else 7):
 		var k=rand.randi_range(0,2)
 		if i<3:
 			k=i
-		var p=Vector3(list[i].x+rand.randf_range(-.49,.49),.33,list[i].y-station*GameState.DISTANCE+rand.randf_range(-.61,.61))
-		create(station*10+i,k,p)
+		var px=base.x+list[i].x+rand.randf_range(-.49,.49)
+		var pz=base.z+list[i].y+rand.randf_range(-.61,.61)
+		var py=GameState.height_at(px,pz)+.36
+		create(station*10+i,k,Vector3(px,py,pz))
 
 func create(id,k,p):
 	var rb=LoadBody.new()

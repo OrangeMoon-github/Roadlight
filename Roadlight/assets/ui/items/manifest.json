@@ -1,0 +1,156 @@
+{
+ "format": "roadlight.items.icons.v2",
+ "cell": 160,
+ "items": [
+  {
+   "kind": 0,
+   "file": "00.png",
+   "name": "燕麦棒"
+  },
+  {
+   "kind": 1,
+   "file": "01.png",
+   "name": "蔬菜罐头"
+  },
+  {
+   "kind": 2,
+   "file": "02.png",
+   "name": "旅行便当"
+  },
+  {
+   "kind": 3,
+   "file": "03.png",
+   "name": "急救包"
+  },
+  {
+   "kind": 4,
+   "file": "04.png",
+   "name": "饮用水"
+  },
+  {
+   "kind": 5,
+   "file": "05.png",
+   "name": "重力枪"
+  },
+  {
+   "kind": 6,
+   "file": "06.png",
+   "name": "小锤"
+  },
+  {
+   "kind": 7,
+   "file": "07.png",
+   "name": "维修焊枪"
+  },
+  {
+   "kind": 8,
+   "file": "08.png",
+   "name": "接线器"
+  },
+  {
+   "kind": 9,
+   "file": "09.png",
+   "name": "野营食谱"
+  },
+  {
+   "kind": 10,
+   "file": "10.png",
+   "name": "燕麦浓汤"
+  },
+  {
+   "kind": 11,
+   "file": "11.png",
+   "name": "蔬菜炖饭"
+  },
+  {
+   "kind": 12,
+   "file": "12.png",
+   "name": "杂烩"
+  },
+  {
+   "kind": 13,
+   "file": "13.png",
+   "name": "热麦饮"
+  },
+  {
+   "kind": 14,
+   "file": "14.png",
+   "name": "余晖琥珀艾尔"
+  },
+  {
+   "kind": 15,
+   "file": "15.png",
+   "name": "蜂蜜小麦啤酒"
+  },
+  {
+   "kind": 16,
+   "file": "16.png",
+   "name": "湖湾晨雾拉格"
+  },
+  {
+   "kind": 17,
+   "file": "17.png",
+   "name": "码头小麦啤"
+  },
+  {
+   "kind": 18,
+   "file": "18.png",
+   "name": "红岩赤霞珠"
+  },
+  {
+   "kind": 19,
+   "file": "19.png",
+   "name": "坡地设拉子"
+  },
+  {
+   "kind": 20,
+   "file": "20.png",
+   "name": "雾湖白诗南"
+  },
+  {
+   "kind": 21,
+   "file": "21.png",
+   "name": "晨雾起泡"
+  },
+  {
+   "kind": 22,
+   "file": "22.png",
+   "name": "冷杉金酒"
+  },
+  {
+   "kind": 23,
+   "file": "23.png",
+   "name": "松烟利口酒"
+  },
+  {
+   "kind": 24,
+   "file": "24.png",
+   "name": "桶陈朗姆"
+  },
+  {
+   "kind": 25,
+   "file": "25.png",
+   "name": "港湾威士忌"
+  },
+  {
+   "kind": 26,
+   "file": "26.png",
+   "name": "7号黑麦威士忌"
+  },
+  {
+   "kind": 27,
+   "file": "27.png",
+   "name": "公路波本"
+  },
+  {
+   "kind": 28,
+   "file": "28.png",
+   "name": "荆条花蜂蜜酒"
+  },
+  {
+   "kind": 29,
+   "file": "29.png",
+   "name": "灯塔山苹果酒"
+  }
+ ]
+}

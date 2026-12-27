@@ -573,7 +573,7 @@ func describe(p,ui):
 		if p.plan>=0:
 			select(null)
 			var spot=candidate(p,p.plan)
-			ui.detail.text=LABEL[p.plan]+"  /  "+Spec.surface(Spec.SPECS[p.plan].get("modes",MODE[p.plan]))
+			ui.detail.text=LABEL[p.plan]+"  /  "+Spec.mount_text(p.plan)
 			if !spot.is_empty():
 				ghost.show()
 				ghost.position=spot.pos
@@ -662,7 +662,7 @@ func acquire(k,source):
 	return true
 
 func at_depot():
-	return GameState.parked and (absf(car.position.z)<13. or GameState.yard_distance(car.position.z)<13.)
+	return GameState.parked and GameState.in_service_zone(car.position)
 
 func service(p,code):
 	if !at_depot() or p.driving() or p.sleeping or p.held>=0 or p.position.distance_to(car.global_position)>12.:return "请停靠起点或回收站"

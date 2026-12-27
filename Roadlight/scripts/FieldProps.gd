@@ -40,7 +40,12 @@ func make(title,at,kg,size,cylinder=false,requested_id=-1):
 
 func _ready():
 	for stop in GameState.STOPS+1:
-		var base=Vector3(0,0,-GameState.DISTANCE*stop)
+		var base=Vector3.ZERO
+		if stop==0:base=Vector3.ZERO
+		elif stop==1:base=GameState.station_position(1)
+		elif stop==2:base=GameState.station_position(2)
+		else:base=Vector3(120.0,0.0,-20.0)
+		base.y=GameState.height_at(base.x,base.z)
 		barrel(base+Vector3(6.92,.452,-2.78))
 		cone(base+Vector3(5.14,.343,-3.84))
 		cone(base+Vector3(5.14,.343,-5.08))
@@ -100,8 +105,12 @@ func crate(at):
 func reset(active):
 	authority=active and multiplayer.is_server()
 	changed.clear()
-	for id in bodies:
-		var b=bodies[id]
+	for id in bodies.keys():
+		var b=bodies.get(id)
+		if !is_instance_valid(b):
+			bodies.erase(id)
+			homes.erase(id)
+			continue
 		b.set_meta("holder",0)
 		b.freeze=true
 		rest(id)
@@ -117,16 +126,20 @@ func rest(id):
 	b.angular_damp=.72
 
 func tick():
-	for id in bodies:
-		var b=bodies[id]
-		if b.visible and (b.position.y< -6. or absf(b.position.x)>28. or absf(b.position.z)>610.):
+	for id in bodies.keys():
+		var b=bodies.get(id)
+		if !is_instance_valid(b):
+			bodies.erase(id);homes.erase(id);continue
+		if b.visible and (b.position.y<GameState.height_at(b.position.x,b.position.z)-16. or b.position.x<GameState.WORLD_MIN_X or b.position.x>GameState.WORLD_MAX_X or b.position.z<GameState.WORLD_MIN_Z or b.position.z>GameState.WORLD_MAX_Z):
 			rest(id)
 
 # A sparse full snapshot: no reliance on delivery of a previous UDP frame.
 func pack():
 	var bytes=PackedByteArray()
-	for id in bodies:
-		var b=bodies[id]
+	for id in bodies.keys():
+		var b=bodies.get(id)
+		if !is_instance_valid(b):
+			bodies.erase(id);homes.erase(id);continue
 		if !b.visible:continue
 		if b.position.distance_squared_to(homes[id].origin)<.0001 and absf(b.quaternion.w)>.99995:continue
 		var i=bytes.size()

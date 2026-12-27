@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dj8ox2vuidae6"
+path="res://.godot/imported/smoker_steel_albedo.png-b631be30dbb37198321d06ab21d476c5.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "434effc9ebc91e4f654cff955d72f778"
+}
+
+[deps]
+
+source_file="res://assets/models/lakeside/tavern/components/smoker_steel_albedo.png"
+dest_files=["res://.godot/imported/smoker_steel_albedo.png-b631be30dbb37198321d06ab21d476c5.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

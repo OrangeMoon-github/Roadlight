@@ -20,6 +20,9 @@ var wheel
 var screen
 var keys={}
 var previous=[]
+var dome_light:OmniLight3D
+var dome_lens:MeshInstance3D
+var dome_mat:StandardMaterial3D
 
 func build(vehicle):
 	car=vehicle
@@ -285,12 +288,24 @@ func build_canopy():
 		var lamp=G.part(panel,Vector3(-.166+i*.336,-.036,.122),Vector3(.067,.019,.01),SEA)
 		keys[["interior","fan"][i]].append(lamp)
 	lettering(panel,Vector3(0,-.038,.122),"ROADLIGHT",.026,"d6e5cc")
-	var lamp=OmniLight3D.new()
-	add_child(lamp)
-	lamp.position=Vector3(.074,1.944,-1.869)
-	lamp.light_color=Color("ffdfbc")
-	lamp.light_energy=.51
-	lamp.omni_range=1.742
+	# cab ceiling dome lamp: visible housing + emissive lens; the practical light lives inside the lens
+	var dome=G.group(self,Vector3(.074,1.944,-1.869))
+	G.cyl(dome,Vector3(0,.055,0),.090,.040,"eadcc2",1.,24)
+	G.cyl(dome,Vector3(0,.028,0),.072,.014,"b58f5e",1.,24)
+	dome_lens=G.cyl(dome,Vector3(0,.012,0),.062,.016,"ffdfbc",1.,24)
+	dome_mat=G.paint("ffdfbc").duplicate()
+	dome_mat.emission_enabled=true
+	dome_mat.emission=Color("ffd8a6")
+	dome_mat.emission_energy_multiplier=1.6
+	dome_lens.material_override=dome_mat
+	dome_light=OmniLight3D.new()
+	dome_light.name="DomeLampLight"
+	dome.add_child(dome_light)
+	dome_light.position=Vector3(0,-.03,0)
+	dome_light.light_color=Color("ffdfbc")
+	dome_light.light_energy=.55
+	dome_light.omni_range=1.75
+	dome_light.omni_attenuation=1.2
 
 func refresh():
 	var state=[car.opened[0],car.opened[1],car.headlights,car.cabin.pieces[2].on,car.cabin.pieces[3].on,car.horn_time>0.]
@@ -304,3 +319,6 @@ func refresh():
 		else:parts[0].position.z=-.009 if on else 0.
 		for j in range(1,parts.size()):
 			parts[j].material_override=G.paint("ffaf30" if on else "283b36" if knob else "93b6a9")
+	if dome_light:
+		dome_light.visible=state[3]
+		dome_mat.emission_energy_multiplier=1.6 if state[3] else 0.0

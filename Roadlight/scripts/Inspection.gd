@@ -127,7 +127,7 @@ func control_label(camera,car,control):
 
 func furniture_card(camera,cabin,k,p):
 	var d=cabin.pieces[k]
-	var box=cabin.bounds(k,d.pos,d.rot)
+	var box=cabin.bounds(k,d.pos)
 	# Use the visible face for very close objects and ceiling fittings.
 	var origin=cabin.to_local(camera.global_position)
 	var ray=cabin.global_basis.inverse()*(-camera.global_basis.z)
@@ -142,7 +142,7 @@ func furniture_card(camera,cabin,k,p):
 			pin=label_anchor
 	var info=cabin.inspect_piece(k)
 	if p.hammer:info.rows.append("长按左键 拆卸")
-	elif p.gear==cabin.car.rig.WELD:info.rows.append("长按左键 维修" if d.hp<cabin.Spec.SPECS[k].hp else "无需维修")
+	elif p.gear==cabin.car.rig.WELD:info.rows.append("长按左键 维修" if d.hp<cabin.def_of(k).hp else "无需维修")
 	else:
 		var verb=cabin.interaction(p,k) if d.hp else ""
 		info.rows.append(("E "+verb+"    " if verb else "")+"H 拆装    V 维修")
@@ -197,7 +197,7 @@ func update_view(camera,p,cargo,grid,control,dt):
 			var extra=Array(d.traits)
 			if Cargo.Packing.is_package(k):
 				var part=p.car.cabin.pieces[k-3]
-				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.Spec.SPECS[k-3].hp])
+				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.def_of(k-3).hp])
 			else:extra.push_front(preload("res://scripts/Furnishing.gd").temperature_label(d.temperature))
 			var h=110+extra.size()*21
 			var center=clampf(pt.x,142.,size.x-142.)

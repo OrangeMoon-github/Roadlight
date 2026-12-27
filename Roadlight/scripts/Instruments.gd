@@ -18,7 +18,8 @@ func refresh(car):
 	var room=car.cabin
 	var state=[roundi(car.speed*3.6),roundi(GameState.fuel),car.headlights,
 		car.opened[0],car.opened[1],roundi(room.zone.degrees*10.),
-		room.pieces[2].on,room.pieces[3].on,room.pieces[2].placed,room.pieces[3].placed]
+		room.pieces[2].on,room.pieces[3].on,room.pieces[2].placed,room.pieces[3].placed,
+		roundi(car.fuel_capacity())]
 	if state==last:return
 	last=state
 	queue_redraw()
@@ -74,7 +75,8 @@ func _draw():
 	var temp=last[5]*.1
 	dial(SPEED.get_center(),absf(speed)/100.,["0","20","40","60","80","100"],"%02d"%abs(speed),"km/h",MINT,NEEDLE)
 	dial(TEMP.get_center(),(temp+20.)/80.,["-20","0","20","40","60"],"%d°"%roundi(temp),"CABIN",Color("79baf4"),NEEDLE)
-	dial(FUEL.get_center(),fuel/100.,["E","¼","½","¾","F"],"%d L"%fuel,"FUEL",NEEDLE,MINT)
+	var cap=float(last[10]) if last.size()>10 else 100.
+	dial(FUEL.get_center(),fuel/maxf(cap,1.),["E","¼","½","¾","F"],"%d L"%fuel,"FUEL",NEEDLE,MINT)
 	var center=DRIVE.get_center()
 	label_at(center-Vector2(0,83),"REVERSE" if speed<0 else "DRIVE" if speed>0 else "PARK",68,WHITE)
 	van(center+Vector2(0,2))

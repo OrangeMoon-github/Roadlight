@@ -1,5 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=2 format=3 uid="uid://dt7br1b4ltl0b"]
 
-[ext_resource type="Script" path="res://scripts/Main.gd" id="1"]
+[ext_resource type="Script" uid="uid://b0e07p7474k56" path="res://scripts/Main.gd" id="1"]
+
 [node name="Roadlight" type="Node3D"]
 script = ExtResource("1")

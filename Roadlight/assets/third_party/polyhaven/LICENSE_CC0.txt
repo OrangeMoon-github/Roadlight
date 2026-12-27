@@ -1,0 +1,4 @@
+All Poly Haven assets in this directory are released under CC0 1.0 Universal (Public Domain Dedication).
+https://creativecommons.org/publicdomain/zero/1.0/
+https://polyhaven.com/license
+No attribution is required; commercial use, modification and redistribution are permitted.

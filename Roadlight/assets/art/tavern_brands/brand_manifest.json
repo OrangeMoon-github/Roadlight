@@ -1,0 +1,302 @@
+{
+ "format": "roadlight.tavern.brands.v1",
+ "note": "Fictional drinks brands for Lakeside Tavern bottles/labels. Icons in icons/<slug>_icon.png|svg.",
+ "brands": [
+  {
+   "slug": "afterglow",
+   "name_cn": "余晖酿造",
+   "name_en": "AFTERGLOW BREWING",
+   "category": "精酿啤酒厂",
+   "founded": "1998",
+   "location": "余晖公路 · 湖湾镇西口",
+   "products": [
+    "余晖琥珀艾尔 Afterglow Amber Ale",
+    "路标淡色艾尔 Mile Marker Pale Ale",
+    "蜂蜜小麦啤酒 Sundown Wheat"
+   ],
+   "story": "由一对跑长途货运的夫妻在旧公路修车铺里创办。每天傍晚，他们用湖湾的麦芽和路旁野花蜂蜜酿一锅“日落琥珀艾尔”；酒标上的横向色带是公路尽头的晚霞，箭头形的公路透视指向家的方向。余晖酿造是湖湾酒馆招牌生啤的长期供应商。",
+   "short": "公路边的旧修车铺起家，用湖湾麦芽与野花蜂蜜酿日落琥珀艾尔。",
+   "palette": {
+    "bg": "#223035",
+    "primary": "#F1E3C6",
+    "accent": "#E09A4A",
+    "secondary": "#C97C36",
+    "dark": "#162124"
+   },
+   "icon_desc": "炭黑底：奶油色公路透视梯形 + 三道收窄的琥珀色晚霞横带 + 地平线；无圆点装饰。",
+   "bottle_pairings": [
+    [
+     "beer",
+     "bottle_amber",
+     "label_cream",
+     "label_ochre"
+    ],
+    [
+     "wine",
+     "bottle_brown",
+     "label_cream",
+     "label_wine"
+    ]
+   ]
+  },
+  {
+   "slug": "lakeside",
+   "name_cn": "湖湾酿造",
+   "name_en": "LAKESIDE BREWING",
+   "category": "湖畔拉格 / 小麦啤",
+   "founded": "1996",
+   "location": "湖湾老码头 · 船工合作社",
+   "products": [
+    "湖湾晨雾拉格 Morning Mist Lager",
+    "码头小麦啤 Dockside Wheat",
+    "湖畔皮尔森 Shoreline Pilsner"
+   ],
+   "story": "始于 1996 年，由湖湾码头船工合作社创办。酒厂取湖湾软水与岸边啤酒花，酿出清冽的拉格；清晨湖面起雾时开锅，因此得名“晨雾”。图标用一面风帆和两道错位的湖浪构成，是镇上夏日集市与湖畔露台最常见的本地啤酒。",
+   "short": "老码头船工合作社创办，用湖湾软水酿清爽拉格，图标是风帆与湖浪。",
+   "palette": {
+    "bg": "#1D4F50",
+    "primary": "#EFE6D2",
+    "accent": "#9BC7BE",
+    "secondary": "#2E7772",
+    "dark": "#133334"
+   },
+   "icon_desc": "深湖青底：奶油色风帆与船壳 + 两道错位浅青/奶油色湖浪条带。",
+   "bottle_pairings": [
+    [
+     "beer",
+     "bottle_emerald",
+     "label_cream",
+     "label_teal"
+    ],
+    [
+     "round",
+     "bottle_teal",
+     "label_cream",
+     "label_teal"
+    ]
+   ]
+  },
+  {
+   "slug": "redrock",
+   "name_cn": "红岩酒庄",
+   "name_en": "RED ROCK WINERY",
+   "category": "葡萄酒庄",
+   "founded": "2004",
+   "location": "湖湾镇东侧 · 红岩坡观景台",
+   "products": [
+    "红岩赤霞珠 Red Rock Cabernet",
+    "坡地设拉子 Slope Shiraz",
+    "晚霞桃红 Rosé of Red Rock"
+   ],
+   "story": "位于湖湾东侧红岩坡，第三代酿酒师在旧公路观景台下方的砾石坡上种植赤霞珠与设拉子。名字来自坡地裸露的赭红岩层；酒标用层叠的几何岩脊记录每个年份的晚霞与干旱。酒庄坚持手工修剪，产量不大，但每一瓶都带着红岩坡的矿物质感。",
+   "short": "红岩坡观景台下的家族酒庄，砾石坡赤霞珠与设拉子，图标是层叠岩脊。",
+   "palette": {
+    "bg": "#5A2328",
+    "primary": "#EFE3CC",
+    "accent": "#C8724C",
+    "secondary": "#D9A45B",
+    "dark": "#2A1C1C"
+   },
+   "icon_desc": "酒红底：赭黄与赤陶两层几何台地 + 奶油色等高线细线。",
+   "bottle_pairings": [
+    [
+     "wine",
+     "bottle_emerald",
+     "label_cream",
+     "label_wine"
+    ],
+    [
+     "wine",
+     "bottle_burgundy",
+     "label_cream",
+     "label_ochre"
+    ]
+   ]
+  },
+  {
+   "slug": "mistlake",
+   "name_cn": "雾湖酒庄",
+   "name_en": "MISTLAKE VINEYARDS",
+   "category": "白葡萄酒 / 起泡",
+   "founded": "2011",
+   "location": "湖湾北岸 · 旧冰库酒窖",
+   "products": [
+    "雾湖白诗南 Mistlake Chenin Blanc",
+    "晨雾起泡 Morning Mist Sparkling",
+    "北岸灰皮诺 North Shore Pinot Gris"
+   ],
+   "story": "坐落在湖湾北岸晨雾最重的低洼地，只种耐寒白葡萄，酒窖由旧制冰厂冷库改造。酒液带青苹果、梨与湿石气息；图标以四道错位的雾带和两根细长的芦苇构成，记录每个春天湖面未散的清晨。产量稀少，多供湖湾本地餐馆。",
+   "short": "北岸低洼地白葡萄园，旧冰库酒窖，晨雾与芦苇的灵感，产白诗南与起泡。",
+   "palette": {
+    "bg": "#2B4741",
+    "primary": "#EDEAE0",
+    "accent": "#8FB0A0",
+    "secondary": "#C9B77A",
+    "dark": "#1B2E2A"
+   },
+   "icon_desc": "深松绿底：四道错位雾带（雾白/灰绿）+ 两根淡金色细芦苇。",
+   "bottle_pairings": [
+    [
+     "clear",
+     "bottle_smoke",
+     "label_cream",
+     "label_teal"
+    ],
+    [
+     "wine",
+     "bottle_smoke",
+     "label_teal",
+     "label_cream"
+    ]
+   ]
+  },
+  {
+   "slug": "pineiron",
+   "name_cn": "松针与铁",
+   "name_en": "PINE & IRON DISTILLERY",
+   "category": "金酒 / 冷杉烈酒",
+   "founded": "2016",
+   "location": "松针岭脚下 · 旧铁匠铺",
+   "products": [
+    "松针与铁冷杉金酒 Fir Gin",
+    "松烟利口酒 Pine Smoke Liqueur",
+    "山林苦味酒 Forest Amaro"
+   ],
+   "story": "一位退休护林员和一位铁匠在松针岭脚下合开的小蒸馏所。他们用冷杉针、杜松子和山泉冷浸蒸馏，铜制蒸馏器由铁匠亲手锤打。图标用三层折线松枝和一根铜色树干组成，意为“林子与铁”；瓶标上的铜色来自蒸馏器本身。",
+   "short": "护林员与铁匠合开的松针岭蒸馏所，冷杉金酒与松烟利口酒，图标是几何松树。",
+   "palette": {
+    "bg": "#1E3B30",
+    "primary": "#EFE5CF",
+    "accent": "#C17A45",
+    "secondary": "#8FA394",
+    "dark": "#12241D"
+   },
+   "icon_desc": "深松绿底：三层几何松枝（奶油/灰绿/奶油）+ 铜色树干。",
+   "bottle_pairings": [
+    [
+     "flask",
+     "bottle_emerald",
+     "label_cream",
+     "label_ochre"
+    ],
+    [
+     "round",
+     "bottle_teal",
+     "label_cream",
+     "label_ochre"
+    ]
+   ]
+  },
+  {
+   "slug": "olddock",
+   "name_cn": "老码头蒸馏所",
+   "name_en": "OLD DOCK DISTILLERY",
+   "category": "朗姆 / 威士忌",
+   "founded": "2008",
+   "location": "湖湾旧货运码头 · 3 号仓库",
+   "products": [
+    "老码头桶陈朗姆 Old Dock Aged Rum",
+    "港湾威士忌 Harbor Whisky",
+    "码头黑朗姆 Dockside Dark"
+   ],
+   "story": "湖湾旧货运码头停运后，几位港口工人把 3 号仓库改成蒸馏坊，用湖区橡木桶陈酿深色朗姆与“港湾威士忌”。图标是三根高低错落的系缆桩与一条黄铜吃水线；品牌色取自夜色湖水、旧仓库铁皮与码头黄铜灯。",
+   "short": "旧货运码头仓库改建，湖橡木桶陈朗姆与港湾威士忌，图标是三根系缆桩和水线。",
+   "palette": {
+    "bg": "#1B303C",
+    "primary": "#E6DAC3",
+    "accent": "#B68A4A",
+    "secondary": "#8C4A3C",
+    "dark": "#101E26"
+   },
+   "icon_desc": "墨蓝底：三根高低不同的奶油色系缆桩 + 黄铜吃水线 + 两道水波线。",
+   "bottle_pairings": [
+    [
+     "spirit",
+     "bottle_ink",
+     "label_cream",
+     "label_teal"
+    ],
+    [
+     "round",
+     "bottle_amber",
+     "label_cream",
+     "label_ochre"
+    ]
+   ]
+  },
+  {
+   "slug": "milepost",
+   "name_cn": "里程碑烈酒",
+   "name_en": "MILEPOST SPIRITS",
+   "category": "黑麦威士忌 / 波本",
+   "founded": "2014",
+   "location": "余晖公路 · 旧 7 号里程碑",
+   "products": [
+    "7号黑麦威士忌 Milepost No.7 Rye",
+    "公路波本 Highway Bourbon",
+    "里程碑小批量 Reserve"
+   ],
+   "story": "为纪念余晖公路旧 7 号里程碑旁的第一家路边酒馆而创立。酿酒师用本地黑麦与玉米做小批量壶式蒸馏，每年只装 700 桶，桶号手写。图标是一块切角路碑，里面用几何折线刻出巨大的“7”，像夜里车灯照到的第一块路牌。",
+   "short": "致敬旧 7 号里程碑旁的第一家路边酒馆，小批量黑麦威士忌，图标是切角路碑与数字 7。",
+   "palette": {
+    "bg": "#2A2622",
+    "primary": "#EEE3CE",
+    "accent": "#C79A52",
+    "secondary": "#8C6A3C",
+    "dark": "#181512"
+   },
+   "icon_desc": "烟炭底：金麦色切角里程碑轮廓 + 奶油色几何“7”字折线。",
+   "bottle_pairings": [
+    [
+     "slim",
+     "bottle_brown",
+     "label_ochre",
+     "label_dark"
+    ],
+    [
+     "spirit",
+     "bottle_smoke",
+     "label_cream",
+     "label_ochre"
+    ]
+   ]
+  },
+  {
+   "slug": "beacon",
+   "name_cn": "灯塔山蜂蜜酒",
+   "name_en": "BEACON HILL MEADERY",
+   "category": "蜂蜜酒 / 苹果酒",
+   "founded": "2019",
+   "location": "湖湾东侧 · 灯塔山养蜂场",
+   "products": [
+    "荆条花蜂蜜酒 Wildflower Mead",
+    "灯塔山苹果酒 Beacon Cider",
+    "晚蜜半甜蜂蜜酒 Amber Honey"
+   ],
+   "story": "湖湾东边灯塔山上的养蜂人世家，用针叶林野花蜜与湖边苹果酿蜂蜜酒。小酒厂只在春秋两季开锅，酒标上的三道斜切光束来自废弃灯塔的旧透镜。品牌图标是一座几何灯塔与向右下方切出的三段蜜金色光束，底部的绿色折面代表山脊。",
+   "short": "灯塔山养蜂人世家，用野花蜜与湖边苹果酿蜂蜜酒，图标是几何灯塔与三道蜜金光束。",
+   "palette": {
+    "bg": "#352A1F",
+    "primary": "#F0D9A8",
+    "accent": "#D9A441",
+    "secondary": "#2F4A3C",
+    "dark": "#1E1711"
+   },
+   "icon_desc": "深棕底：奶油色几何灯塔 + 三道蜜金色斜切光束 + 松绿色山脊折面。",
+   "bottle_pairings": [
+    [
+     "round",
+     "bottle_amber",
+     "label_cream",
+     "label_ochre"
+    ],
+    [
+     "flask",
+     "bottle_smoke",
+     "label_ochre",
+     "label_cream"
+    ]
+   ]
+  }
+ ]
+}

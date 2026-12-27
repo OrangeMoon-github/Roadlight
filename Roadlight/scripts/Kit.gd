@@ -1,5 +1,6 @@
 extends Control
 const G=preload("res://scripts/Geo.gd")
+const DB=preload("res://scripts/Installables.gd")
 const FONT=preload("res://assets/Roadlight.otf")
 const INK=Color("102631f5")
 const MINT=Color("81efd0")
@@ -43,10 +44,10 @@ func input_event(e):
 		if e is InputEventKey and e.pressed and !e.echo:
 			match e.keycode:
 				KEY_ESCAPE,KEY_Q:service_open=false
-				KEY_LEFT,KEY_RIGHT:choice=posmod(choice+(1 if e.keycode==KEY_RIGHT else -1),16)
+				KEY_LEFT,KEY_RIGHT:choice=posmod(choice+(1 if e.keycode==KEY_RIGHT else -1),DB.furniture_count())
 				KEY_E:w.issue("service",choice)
-				KEY_R:w.issue("service",16+choice)
-				KEY_1,KEY_2,KEY_3:w.issue("service",(e.keycode-KEY_1+2)*16)
+				KEY_R:w.issue("service",DB.furniture_count()+choice)
+				KEY_1,KEY_2,KEY_3:w.issue("service",(e.keycode-KEY_1+2)*DB.furniture_count())
 		return true
 	if e is InputEventKey and !e.echo:
 		if e.keycode==KEY_TAB and !me.cook:
@@ -94,9 +95,9 @@ func update(p,dt):
 	tracer.position.y=-.232-blend*.24
 	tracer.rotation.x=-blend*.63+(.08 if p.pin_a>=0 else 0.)
 	w.hammer.position.y=-.22-blend*.28
-	w.module_view.welder.rotation.z=blend*.35
+	w.welder.rotation.z=blend*.35
 	w.hammer.rotation.x-=blend*.78
-	w.module_view.welder.rotation.x=.13-blend*.64
+	w.welder.rotation.x=.13-blend*.64
 	w.gun.rotation.x=.117-blend*.58
 	queue_redraw()
 	if w.paused or w.tablet.opened:return
@@ -115,13 +116,8 @@ func update(p,dt):
 		hud.bottom.text="E 连接或断开    R 切换线路    Q 取消    C 收起"
 	elif p.hammer and p.plan<0:
 		var b=u.cargo_target(p)
-		if b and b.get_meta("kind") in range(3,19):hud.bottom.text="E 拆开家具箱并收纳"
+		if b and b.get_meta("kind") in range(3,3+DB.furniture_count()):hud.bottom.text="E 拆开家具箱并收纳"
 	elif p.gear<0 and !p.hammer:
-		var hit=w.rig.target(p)
-		if hit and hit.has("extra"):
-			var row=w.rig.skin.extra[hit.extra]
-			hud.detail.text=("卷帘门" if row[0]==0 else "附加窗")+"  ·  耐久 %d%%"%row[5]
-			hud.bottom.text="E 开关"
 		if u.hood_aim(p):
 			hud.detail.text="%s  ·  %d kg 载重  /  %.1f °C  /  耐久 %d%%"%["旅行引擎" if u.engine_type==1 else "重载引擎",u.rated,u.engine_temp,u.wear[u.engine_type-1]]
 			hud.bottom.text="E 开关检修盖   ·   打开后用重力枪携带引擎按 E 更换"
@@ -160,7 +156,7 @@ func _draw():
 		word(c+Vector2(0,-111),"%s维修证书   ·   零件 %d   ·   小锤 %d%%   ·   焊枪 %d%%"%[room.QUALITY[pl.life.certificate],pl.life.parts,pl.life.condition(6),pl.life.condition(7)],16)
 		word(c+Vector2(0,-54),"‹     "+room.LABEL[choice]+"     ›",22,MINT)
 		var status="出售中" if d.sold else "已安装" if d.placed else "已打包" if room.Packing.boxed(room,choice) else "已收纳"
-		word(c+Vector2(0,-22),"%s    ·    %s    ·    耐久 %d / %d"%[status,room.QUALITY[d.grade],d.hp,room.Spec.SPECS[choice].hp])
+		word(c+Vector2(0,-22),"%s    ·    %s    ·    耐久 %d / %d"%[status,room.QUALITY[d.grade],d.hp,DB.furniture_def(choice).hp])
 		word(c+Vector2(0,18),"← → 选家具    E "+("购入 $30" if d.sold else "出售已收纳家具 $20")+"    R 城市维修 $15")
 		word(c+Vector2(0,61),"测试补给     1 领取下级证书    2 补充零件    3 补领工具",15,GOLD)
 		word(c+Vector2(0,108),"城市维修仅在终点开放" if room.at_depot() else "停靠起点或回收站后可办理",15,MINT)
@@ -216,12 +212,11 @@ func _draw():
 	elif pl.wire_tool:
 		var points={}
 		var color=GOLD if pl.signal_mode else MINT
-		var devices=[0,1,2,3,10,11,12,13,14,40,41,42,43]
-		for d in w.rig.parts.values():
-			if d.k in [3,7]:devices.append(w.rig.port(d.id))
+		var devices=[0,1]
+		devices.append_array(range(2,DB.furniture_count()))
+		devices.append_array([40,41,42,43])
 		if pl.signal_mode:
 			devices.append_array(range(100,108))
-			for i in w.rig.skin.extra.size():devices.append(200+i)
 		for id in devices:
 			if !u.installed(id):continue
 			if !pl.signal_mode and (id==13 or (id>=40 and id<10000)):continue

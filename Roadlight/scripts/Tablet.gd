@@ -13,6 +13,19 @@ const CELL=48.
 var locker=-1
 const MENU_SIZE=Vector2(190,173)
 const TYPES=["食品","食品","食品","医疗","饮品"]
+const ICON_DIR="res://assets/ui/items/"
+var icon_cache={}
+func item_icon(kind):
+	if !icon_cache.has(kind):
+		var path="%s%02d.png" % [ICON_DIR,kind]
+		icon_cache[kind]=load(path) if ResourceLoader.exists(path) else null
+	return icon_cache[kind]
+func type_name(kind):
+	if kind<5:return TYPES[kind]
+	if kind<9:return "装备"
+	if kind==9:return "食谱"
+	if kind<14:return "料理"
+	return "酒饮"
 const THRESHOLD=6.
 var panel=preload("res://scripts/Inspection.gd").card_style()
 var source=0
@@ -245,13 +258,25 @@ func icon(kind,c,ink):
 
 
 func draw_item(row,rect,highlight=false,faded=false):
-	var col=Color(S.COLORS[row[0]])
-	if faded:col=col.darkened(.66)
+	var kind=row[0]
+	var tex=item_icon(kind)
 	if highlight:
 		rect=rect.grow(3.5)
 		box(rect.position-Vector2(3,3),rect.size+Vector2(6,8),Color("07182099"),9)
-	box(rect.position,rect.size,col.lightened(.11) if highlight else col)
-	icon(row[0],rect.get_center(),Navy)
+	if tex:
+		var mod=Color(1,1,1,1)
+		if faded:mod=Color(.36,.40,.44,.78)
+		if row[2]%2:
+			draw_set_transform(origin()+rect.get_center(),PI*.5,Vector2.ONE)
+			draw_texture_rect(tex,Rect2(-rect.size.y*.5,-rect.size.x*.5,rect.size.y,rect.size.x),false,mod)
+			draw_set_transform(origin())
+		else:
+			draw_texture_rect(tex,rect,false,mod)
+	else:
+		var col=Color(S.COLORS[kind])
+		if faded:col=col.darkened(.66)
+		box(rect.position,rect.size,col.lightened(.11) if highlight else col)
+		icon(kind,rect.get_center(),Navy)
 	if highlight:
 		var edge=StyleBoxFlat.new()
 		edge.draw_center=false
@@ -267,7 +292,14 @@ func draw_card(side,row):
 	var kind=row[0]
 	var dim=player.life.dimensions(kind,row[2])
 	var effect=("生命" if kind==3 else "体力")+"  +%d"%S.EFFECT[kind]
-	if S.edible(kind):
+	var effect_size=16
+	if S.drink(kind):
+		var heal=S.DRINK_HEAL[kind]
+		effect="体力 +%d"%S.EFFECT[kind]
+		if heal>0:effect+="  生命 +%d"%heal
+		effect+="  暖身 %d 秒"%int(S.DRINK_BUFF[kind])
+		effect_size=14
+	elif S.edible(kind):
 		var meta=inventory(side).stats(row)
 		effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  体力 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
 	if kind in [5,6,7,8]:
@@ -280,14 +312,14 @@ func draw_card(side,row):
 	draw_colored_polygon(PackedVector2Array([pin+Vector2(-5,0),pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5)]),Mint)
 	draw_style_box(panel,Rect2(pos,Vector2(264,96)))
 	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),Mint)
-	txt(pos+Vector2(16,31),S.NAMES[kind],21)
-	txt(pos+Vector2(210,29),TYPES[kind] if kind<5 else "装备" if kind<9 else "食谱" if kind==9 else "料理",15,Mint)
+	txt(pos+Vector2(16,31),S.NAMES[kind],21 if S.NAMES[kind].length()<=9 else 17)
+	txt(pos+Vector2(210,29),type_name(kind),15,Mint)
 	txt(pos+Vector2(16,55),("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y],14,Sub)
-	txt(pos+Vector2(16,80),effect,16)
+	txt(pos+Vector2(16,80),effect,effect_size)
 
 func draw_menu():
 	draw_style_box(panel,Rect2(menu_pos,MENU_SIZE))
-	txt(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17,Mint)
+	txt(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17 if S.NAMES[picked[0]].length()<=8 else 14,Mint)
 	draw_line(menu_pos+Vector2(14,38),menu_pos+Vector2(175,38),Color("466674"),1)
 	if assigning:
 		txt(menu_pos+Vector2(18,84),"按数字键 1 – 4",18,Mint)
@@ -298,9 +330,10 @@ func draw_menu():
 		var at=menu_pos+Vector2(8,43+i*40)
 		if focus==i:box(at,Vector2(174,39),Color("304e59"))
 		txt(at+Vector2(12,26),"收藏 · 分配快捷键" if !source and i==0 and picked[0] in [5,6,7,8] else ["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
-		if i==0 and picked[0]<5:
+		if i==0:
 			var kind=picked[0]
-			txt(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
+			if S.drink(kind):txt(at+Vector2(76,25),"体力 +%d"%S.EFFECT[kind],14,Sub)
+			elif kind<5:txt(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
 
 func draw_drag():
 	var pos=pointer-origin()
@@ -340,8 +373,7 @@ func _draw():
 			txt(base+Vector2(316,-20),"%02d 件"%inv.items.size(),16,Mint)
 		for i in 40:
 			var pt=base+Vector2(i%8,i/8)*tile_size()
-			box(pt,Vector2.ONE*(tile_size()-4),Color("294857" if !side else "285252"))
-			draw_circle(pt+Vector2.ONE*(tile_size()*.5-2),2,Color("52707a"))
+			box(pt,Vector2.ONE*(tile_size()-4),Color("243f4c" if !side else "224646"))
 		for row in inv.items:
 			var active=source==side and row==picked
 			var focused=(hover==[side,row] and picked.is_empty()) or (active and menu)

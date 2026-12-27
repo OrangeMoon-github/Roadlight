@@ -27,6 +27,7 @@ var detail
 var saved_button
 var host_continue
 var notes
+var haul_label
 
 func layer():
 	var c=Control.new()
@@ -136,6 +137,9 @@ func _ready():
 	title=label(left,"",17,40,260,35,21)
 	var right=panel(game,-385,23,359,59,"102833eb",1)
 	stats=label(right,"",0,0,359,59,18,Cream,1)
+	haul_label=label(game,"",-385,86,359,28,15,Honey,2,1)
+	haul_label.add_theme_color_override("font_outline_color",Color(Ink))
+	haul_label.add_theme_constant_override("outline_size",5)
 	message=label(game,"",-374,97,748,41,21,Mint,1,.5)
 	message.add_theme_color_override("font_outline_color",Color(Ink))
 	message.add_theme_constant_override("outline_size",8)
@@ -189,13 +193,25 @@ func waiting():
 
 func update_game(p,car,grid,count,cargo,camera,dt):
 	var seats="单人" if !NetworkManager.online else ("房主" if multiplayer.is_server() else "搭档")+"  %d/2"%count
-	var station=GameState.nearest(car.position.z)
-	var zone=GameState.yard_distance(car.position.z)<14.
+	var station=GameState.nearest_station(car.position)
+	var sdist=GameState.station_distance(car.position)
+	var zone=sdist<GameState.SERVICE_RADIUS
 	var shop=GameState.parked and zone
-	mode.text="%s   /   %s"%[seats,"回收站" if zone else ("富矿线" if GameState.scenic else "湖岸公路")]
-	var next=clampi(ceili(-car.position.z/GameState.DISTANCE),1,GameState.STOPS)
-	title.text="第 %02d 站    ·    %s"%[station,"停稳" if shop else "减速停车"] if zone else "距 %02d 站   %03d m"%[next,roundi(absf(next*GameState.DISTANCE+car.position.z))]
+	var map_db=preload("res://scripts/MapDB.gd")
+	var town=GameState.town_def(station)
+	mode.text="%s   /   %s"%[seats,"回收站" if zone else ("富矿线" if GameState.scenic else map_db.short_title(GameState.current_map))]
+	if zone:
+		title.text="%s    ·    %s"%[town.name,"停稳" if shop else "减速停车"]
+	else:
+		title.text="最近 %s   %s"%[town.name,("%d m"%roundi(sdist)) if sdist<1000. else ("%.1f km"%(sdist/1000.))]
 	stats.text="燃油  %02d L     /     $ %03d     /     引擎  Lv.%d"%[roundi(GameState.fuel),GameState.credits,GameState.motor]
+	if car.rig:
+		var report=car.rig.weight_report()
+		haul_label.text="载重 %d%%  ·  已用 %d/%d kg  ·  货物余量 %d kg"%[
+			roundi(report.used_ratio*100.),roundi(report.total),roundi(report.rated),roundi(report.cargo_room)]
+		haul_label.add_theme_color_override("font_color",Color("ff8663") if report.used_ratio>1. else Honey)
+		haul_label.visible=true
+	else:haul_label.visible=false
 	dot.show()
 	speed.visible=p.driving()
 	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
@@ -227,16 +243,15 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		if key in ["side","rear"]:verb="关闭" if car.opened[0 if key=="side" else 1] else "打开"
 		detail.text="E  /  左键      "+verb
 	if p.driving():
-		bottom.text="W 加速    S 刹车或倒车    A D 转向    看向前方按 E 离座"
+		bottom.text="W 加速    S 刹车或倒车    A D 转向    E 离座    M 地图"
 		if key=="":
-			detail.text="低头操作仪表台按钮   ·   停稳后 M 换路线"
-			if car.in_sand:detail.text="积沙减速"
+			detail.text="M 打开世界地图   ·   停稳后 N 换路线"
+			if car.in_sand:detail.text="砂石路段 · 减速"
 			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
-			if car.position.z<GameState.END_Z+9:detail.text="测试路终点 · 按 S 倒车"
 	elif p.inside:
-		bottom.text="T 出售  $%d    车外油箱盖压油    U 升级中控"%grid.total() if shop else "E 互动    H 小锤    C 接线    Tab 背包 / 长按轮盘"
+		bottom.text="T 出售  $%d    车外油箱盖压油    U 升级中控    G 车辆改造    M 地图"%grid.total() if shop else "E 互动    H 小锤    C 接线    G 车辆改造    M 地图    Tab 背包 / 长按轮盘"
 	else:
-		bottom.text="左键 牵引    E 互动    G 车辆装配    V 焊枪    空格 跳跃"
+		bottom.text="左键 牵引    E 互动    G 车辆改造    V 焊枪    空格 跳跃    M 地图"
 		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
 	if inspector.card.has("tire"):
 		detail.text=""

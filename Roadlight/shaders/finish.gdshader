@@ -19,6 +19,12 @@ float sample_grain(vec3 p, vec3 weight) {
 	return dot(weight, vec3(texture(grain,p.yz).r, texture(grain,p.zx).r, texture(grain,p.xy).r));
 }
 
+float hash21(vec2 p) {
+	vec3 a = fract(p.xyx * vec3(0.1031, 0.103, 0.0973));
+	a += dot(a, a.yzx + 33.33);
+	return fract((a.x + a.y) * a.z);
+}
+
 void fragment() {
 	vec3 w = pow(abs(axis),vec3(5.));
 	w /= max(dot(w,vec3(1.)),.001);
@@ -26,6 +32,9 @@ void fragment() {
 	float grit = sample_grain(p * 2.8, w) - .5;
 	float fleck = sample_grain(p * .43, w) - .5;
 	float variation = grit * .13 + fleck * .09;
+	float bump = grit;
+	float rough = 0.;
+	float spec = .62;
 	if (surface_type == 1) { // brushed metal
 		grit = sample_grain(p * vec3(.84,8.,6.), w) - .5;
 		variation += grit * .29;
@@ -52,15 +61,58 @@ void fragment() {
 	} else if (surface_type == 4) {
 		CLEARCOAT = .48;
 		CLEARCOAT_ROUGHNESS = .27;
+	} else if (surface_type == 6) {
+		// Polished chrome: keep the grain out of the mirror so it stays crisp.
+		variation *= .1;
+		grit *= .1;
+	} else if (surface_type == 7) {
+		// Timber slab; its top face is a lacquered plank floor.
+		float fibre = sample_grain(p * vec3(1.8,1.,.11),w) - .5;
+		float ring = sin(p.x*225.+fibre*7.+sin(p.z*4.));
+		variation += fibre*.54 + ring*.069;
+		grit = fibre + ring*.14;
+		if (axis.y > .7) {
+			// Boards run along the vehicle. Each has its own tone, its own
+			// stretch of grain and a slightly eased edge, so the reflection
+			// breaks at the joints instead of reading as one sheet of glass.
+			float pw = .15;
+			float pl = 1.4;
+			float bx = p.x / pw;
+			float board = floor(bx);
+			float fx = bx - board;
+			float bz = (p.z + hash21(vec2(board,3.7)) * pl) / pl;
+			float seg = floor(bz);
+			float fz = bz - seg;
+			float rnd = hash21(vec2(board,seg));
+			float rnd2 = hash21(vec2(seg,board) + 11.3);
+			// Metres to the nearest long seam and end joint, with the pixel
+			// footprint per axis so both fade out instead of shimmering.
+			float ex = min(fx,1.-fx) * pw;
+			float ez = min(fz,1.-fz) * pl;
+			vec2 fp = max(abs(dFdx(p.xz)),abs(dFdy(p.xz)));
+			float jx = (1. - smoothstep(.0012,.0032,ex)) * clamp(.0032 / max(fp.x,.00001),0.,1.);
+			float jz = (1. - smoothstep(.0012,.0032,ez)) * clamp(.0032 / max(fp.y,.00001),0.,1.);
+			float joint = max(jx,jz);
+			float bevel = max((1. - smoothstep(0.,.011,ex)) * clamp(.011 / max(fp.x,.00001),0.,1.), (1. - smoothstep(0.,.011,ez)) * clamp(.011 / max(fp.y,.00001),0.,1.));
+			float streak = texture(grain,vec2(p.x*2.1 + rnd*9.7, p.z*.13 + rnd2*5.3)).r - .5;
+			float wear = texture(grain,p.xz*.31 + 4.2).r - .5;
+			variation = (rnd-.5)*.17 + streak*.36 + sin((p.x + rnd*3.)*190. + streak*6.)*.035 - joint*.36;
+			grit = 0.;
+			fleck = 0.;
+			bump = -bevel;
+			rough = (rnd-.5)*.05 + abs(streak)*.09 + wear*.07 + joint*.45;
+			spec = .9;
+		}
 	}
 	// Surface gradient bump mapping also works on imported meshes without UVs.
 	vec3 dx = dFdx(VERTEX);
 	vec3 dy = dFdy(VERTEX);
 	vec3 u = cross(dy,NORMAL), v = cross(NORMAL,dx);
 	float det = dot(dx,u);
-	vec3 gradient = (dFdx(grit)*u + dFdy(grit)*v) * sign(det);
+	vec3 gradient = (dFdx(bump)*u + dFdy(bump)*v) * sign(det);
 	NORMAL = normalize(NORMAL - relief*gradient/max(abs(det),.00000001));
 	ALBEDO = tint * (1. + variation);
 	METALLIC = metalness;
-	ROUGHNESS = clamp(matte + grit*.22 + fleck*.14,.13,.98);
+	ROUGHNESS = clamp(matte + rough + grit*.22 + fleck*.14,.13,.98);
+	SPECULAR = spec;
 }

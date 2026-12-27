@@ -7,3 +7,6 @@
 *.zip
 *.bundle
 export_credentials.cfg
+
+__pycache__/
+*.pyc

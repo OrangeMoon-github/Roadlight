@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="0" y="0" width="512" height="512" rx="84" fill="#2A2622" stroke="none" stroke-width="1"/>
+  <rect x="18" y="18" width="476" height="476" rx="68" fill="none" stroke="#615B52" stroke-width="2.5"/>
+  <polygon points="156.0,302.0 156.0,156.0 256.0,94.0 356.0,156.0 356.0,302.0" fill="#C79A52"/>
+  <polygon points="180.0,286.0 180.0,168.0 256.0,122.0 332.0,168.0 332.0,286.0" fill="#2A2622"/>
+  <polygon points="204.0,170.0 308.0,170.0 308.0,204.0 286.0,204.0 286.0,188.0 204.0,188.0" fill="#EEE3CE"/>
+  <polygon points="286.0,204.0 308.0,204.0 254.0,276.0 222.0,276.0" fill="#EEE3CE"/>
+  <polyline points="184.0,302.0 328.0,302.0" fill="none" stroke="#8C6A3C" stroke-width="6" stroke-linejoin="miter" stroke-linecap="square"/>
+  <polyline points="126.0,352.0 386.0,352.0" fill="none" stroke="#A07D46" stroke-width="3" stroke-linejoin="miter" stroke-linecap="square"/>
+  <text x="256" y="400" font-family="Hiragino Sans GB" font-size="48" font-weight="W6" fill="#EEE3CE" text-anchor="middle" dominant-baseline="central">里程碑烈酒</text>
+  <text x="256" y="448" font-family="Avenir Next Condensed" font-size="26" font-weight="Bold" fill="#C79A52" text-anchor="middle" dominant-baseline="central" letter-spacing="2.2">MILEPOST SPIRITS</text>
+  <polyline points="196.0,474.0 316.0,474.0" fill="none" stroke="#655F56" stroke-width="2" stroke-linejoin="miter" stroke-linecap="square"/>
+</svg>

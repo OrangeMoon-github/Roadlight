@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="0" y="0" width="512" height="512" rx="84" fill="#1D4F50" stroke="none" stroke-width="1"/>
+  <rect x="18" y="18" width="476" height="476" rx="68" fill="none" stroke="#587974" stroke-width="2.5"/>
+  <polyline points="254.0,94.0 254.0,212.0" fill="none" stroke="#EFE6D2" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square"/>
+  <polygon points="244.0,104.0 244.0,196.0 156.0,196.0" fill="#EFE6D2"/>
+  <polygon points="264.0,118.0 344.0,196.0 264.0,196.0" fill="#9BC7BE"/>
+  <polygon points="146.0,210.0 366.0,210.0 334.0,244.0 178.0,244.0" fill="#EFE6D2"/>
+  <polygon points="102.0,258.0 388.0,258.0 408.0,274.0 122.0,274.0" fill="#9BC7BE"/>
+  <polygon points="136.0,288.0 402.0,288.0 382.0,304.0 116.0,304.0" fill="#EFE6D2"/>
+  <polyline points="126.0,352.0 386.0,352.0" fill="none" stroke="#7CA9A2" stroke-width="3" stroke-linejoin="miter" stroke-linecap="square"/>
+  <text x="256" y="400" font-family="Hiragino Sans GB" font-size="48" font-weight="W6" fill="#EFE6D2" text-anchor="middle" dominant-baseline="central">湖湾酿造</text>
+  <text x="256" y="448" font-family="Avenir Next Condensed" font-size="26" font-weight="Bold" fill="#9BC7BE" text-anchor="middle" dominant-baseline="central" letter-spacing="2.2">LAKESIDE BREWING</text>
+  <polyline points="196.0,474.0 316.0,474.0" fill="none" stroke="#5C7C77" stroke-width="2" stroke-linejoin="miter" stroke-linecap="square"/>
+</svg>

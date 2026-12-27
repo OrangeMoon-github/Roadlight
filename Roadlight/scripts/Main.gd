@@ -8,7 +8,8 @@ var car
 var rig
 var utility
 var kit
-var module_view
+var editor
+var welder
 var grid
 var cargo
 var desert
@@ -40,18 +41,18 @@ var props=preload("res://scripts/FieldProps.gd").new()
 var supplies=preload("res://scripts/Supplies.gd").new()
 var tablet
 var hammer
+var world_map
 
 func _ready():
-	desert=preload("res://scripts/Desert.gd").new()
+	desert=preload("res://scripts/MapNZ.gd").new()
 	add_child(desert)
 	add_child(props)
 	add_child(supplies)
 	car=preload("res://scripts/VehicleController.gd").new()
 	add_child(car)
+	rig=car.rig
 	grid=preload("res://scripts/VehicleGrid.gd").new()
 	car.add_child(grid)
-	rig=preload("res://scripts/ModuleRig.gd").new()
-	car.add_child(rig)
 	cargo=Cargo.new()
 	add_child(cargo)
 	camera=Camera3D.new()
@@ -60,6 +61,7 @@ func _ready():
 	gun=Gun.view_model(camera)
 	add_child(flux)
 	hammer=preload("res://scripts/Fixtures.gd").hammer(camera)
+	welder=_make_welder(camera)
 	audio=preload("res://scripts/Sound.gd").new()
 	add_child(audio)
 	car.honked.connect(audio.horn)
@@ -74,8 +76,9 @@ func _ready():
 	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
-	module_view=preload("res://scripts/ModuleView.gd").new()
-	add_child(module_view)
+	editor=preload("res://scripts/BuildEditor.gd").new()
+	editor.world=self
+	add_child(editor)
 	tablet=preload("res://scripts/Tablet.gd").new()
 	ui.game.add_child(tablet)
 	tablet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -85,6 +88,10 @@ func _ready():
 	kit.w=self
 	ui.game.add_child(kit)
 	kit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_map=preload("res://scripts/WorldMap.gd").new()
+	world_map.world=self
+	ui.add_child(world_map)
+	world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.chosen.connect(menu)
 	cargo.damaged.connect(report_damage)
 	grid.damaged.connect(report_damage)
@@ -103,16 +110,33 @@ func _ready():
 	syncer.replication_interval=.05
 	syncer.synchronized.connect(received)
 	add_child(syncer)
+	if grid and rig:rig.reweigh()
 	show_title()
 
+func _make_welder(cam):
+	var n=preload("res://scripts/Geo.gd").group(cam,Vector3(.283,-.252,-.531))
+	n.rotation.y=.21
+	n.rotation.x=.13
+	var g=preload("res://scripts/Geo.gd")
+	g.part(n,Vector3(0,-.074,.05),Vector3(.092,.222,.129),"213443","rubber")
+	g.part(n,Vector3.ZERO,Vector3(.165,.152,.324),"b44e32","enamel",.028)
+	g.part(n,Vector3(0,.072,.064),Vector3(.133,.043,.15),"263540")
+	for i in 4:g.part(n,Vector3((i-1.5)*.023,.096,.084),Vector3(.014,.006,.047),"7ff4ce")
+	for j in 4:g.cyl(n,Vector3(0,0,-.182-j*.027),.077-j*.007,.02,"bb8540").rotation.x=PI*.5
+	g.cyl(n,Vector3(0,0,-.345),.029,.22,"475765").rotation.x=PI*.5
+	g.oval(n,Vector3(0,0,-.452),Vector3.ONE*.062,"b9fffd")
+	n.visible=false
+	return n
+
 func show_title():
+	if world_map:world_map.close()
 	ui.title_mode()
 	camera.fov=41
 	camera.position=Vector3(8.74,2.04,-10.14)
 	camera.look_at(Vector3(2.26,1.93,2.16))
 	gun.hide()
 	flux.hide()
-	if module_view:module_view.clear()
+	if editor:editor.close(true)
 	hammer.hide()
 	tablet.toggle(false)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -156,12 +180,12 @@ func start(load_save=false):
 		SaveSystem.restore(data,grid,cargo)
 		if !data.has("utility") and data.version>=4:
 			utility.engine_type=2 if GameState.motor>=3 else 1
-			cargo.create(cargo.free_id(),20 if utility.engine_type==1 else 19,car.to_global(Vector3(2.3,.31,-4.32)))
-			cargo.create(cargo.free_id(),21,car.to_global(Vector3(3.5,.34,3.54)))
+			cargo.create(cargo.free_id(),preload("res://scripts/Packing.gd").ENGINE if utility.engine_type==1 else preload("res://scripts/Packing.gd").ENGINE+1,car.to_global(Vector3(2.3,.31,-4.32)))
+			cargo.create(cargo.free_id(),preload("res://scripts/Packing.gd").CELL,car.to_global(Vector3(3.5,.34,3.54)))
 	else:
 		cargo.populate(0)
-		cargo.create(48,20,Vector3(2.3,.31,-4.32))
-		cargo.create(49,21,Vector3(3.5,.34,3.54))
+		cargo.create(48,preload("res://scripts/Packing.gd").ENGINE,Vector3(2.3,.31,-4.32))
+		cargo.create(49,preload("res://scripts/Packing.gd").CELL,Vector3(3.5,.34,3.54))
 	var host=create_player(1)
 	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
@@ -182,13 +206,16 @@ func play():
 	horn_seen=-1
 
 func pause_game(value):
+	if value and world_map:world_map.close()
 	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
 	ui.pause_layer.visible=value
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
+	if world_map:world_map.close()
 	if paused and !NetworkManager.online:PhysicsServer3D.set_active(true)
+	if editor and editor.active:editor.close(true)
 	if active:SaveSystem.save_station(grid,cargo)
 	active=false
 	paused=false
@@ -259,12 +286,10 @@ func welcome(data:PackedByteArray,build:PackedByteArray):
 @rpc("authority","call_remote","reliable")
 func apply_build(bytes:PackedByteArray):
 	if !active:return
-	var data=bytes_to_var(bytes.decompress_dynamic(16384,FileAccess.COMPRESSION_DEFLATE))
-	data[2][2]=car.cabin.zone.degrees
+	var data=bytes_to_var(bytes.decompress_dynamic(65536,FileAccess.COMPRESSION_DEFLATE))
+	rig.sync(data[0])
 	car.cabin.sync(data[2])
 	car.cabin.restore_contents(data[3])
-	data[0][4]=rig.thermal.degrees
-	rig.sync(data[0])
 	utility.restore(data[1])
 
 func make_frame():
@@ -273,20 +298,16 @@ func make_frame():
 	for p in players.values():
 		rows.append(p.pack())
 	var packet=[order,GameState.pack(),car.transform,car.speed,car.in_sand,car.steer.rotation.z,
-		car.driver,rows,cargo.pack(),grid.pack(),car.cabin.zone.degrees,car.opened,car.opening,
-		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,car.cabin.extension,
+		car.driver,rows,cargo.pack(),grid.pack(),rig.thermal.degrees,car.opened,car.opening,
+		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,0.,
 		car.refinery.opened,utility.production-utility.demand,supplies.dropped,props.pack(),
-		[car.hinges[0].blocked,car.hinges[1].blocked],rig.thermal.degrees]
+		[false,false],rig.thermal.degrees]
 	var assembly=rig.pack()
-	assembly[4]=0.
-	for row in assembly[5]:
-		if row[1]==rig.BAY:row[11]=snappedf(row[11],.1)
 	var build_state=utility.state()
 	for i in [2,4]:build_state[i]=roundf(build_state[i])
 	for food in build_state[9].values():food[1]=ceili(food[1])
 	build_state[5]=[roundf(build_state[5][0]),roundf(build_state[5][1])]
 	var furniture=car.cabin.pack()
-	furniture[2]=0.
 	var build=var_to_bytes([assembly,build_state,furniture,car.cabin.contents()]).compress(FileAccess.COMPRESSION_DEFLATE)
 	if build!=last_build:
 		last_build=build
@@ -297,7 +318,7 @@ func received():
 	if active and !multiplayer.is_server() and !frame.is_empty():apply_frame(frame)
 
 func apply_frame(bytes):
-	var data=bytes_to_var(bytes.decompress_dynamic(16384,FileAccess.COMPRESSION_DEFLATE))
+	var data=bytes_to_var(bytes.decompress_dynamic(131072,FileAccess.COMPRESSION_DEFLATE))
 	if data[0]<=snapshot_id:return
 	snapshot_id=data[0]
 	GameState.unpack(data[1])
@@ -308,7 +329,7 @@ func apply_frame(bytes):
 	car.driver=data[6]
 	cargo.sync(data[8])
 	grid.sync(data[9])
-	car.cabin.zone.degrees=data[10]
+	if rig:rig.thermal.degrees=data[10]
 	car.opened=data[11]
 	car.opening=data[12]
 	car.headlights=data[13]
@@ -316,17 +337,13 @@ func apply_frame(bytes):
 	horn_seen=data[14]
 	car.sync_wheels(data[15])
 	supplies.sync(data[16])
-	car.cabin.set_extension(data[17])
 	car.refinery.opened=data[18]
 	utility.production=maxf(0.,data[19])
 	utility.demand=maxf(0.,-data[19])
 	utility.capacity()
 	supplies.sync_drops(data[20])
 	props.sync(data[21])
-	rig.thermal.degrees=data[23]
-	for i in 2:
-		car.hinges[i].holder=0
-		car.hinges[i].blocked=data[22][i]
+	if rig:rig.thermal.degrees=data[23]
 	for body in props.bodies.values():body.set_meta("holder",0)
 	car.refresh_controls()
 	var live=[]
@@ -338,7 +355,6 @@ func apply_frame(bytes):
 		players[id].sync(row,multiplayer.get_unique_id()==id)
 		var held=players[id].held
 		if held in props.bodies:props.bodies[held].set_meta("holder",id)
-		if held in [256,257]:car.hinges[held-256].holder=id
 	for id in players.keys():
 		if id not in live:
 			remove_player(id)
@@ -405,17 +421,18 @@ func break_load(k,where):
 		tween.tween_callback(chip.queue_free)
 
 func check_station():
-	var index=GameState.nearest(car.position.z)
-	var dist=GameState.yard_distance(car.position.z)
-	if dist<40. and !(cargo.stations & (1<<index)):
+	var index=GameState.nearest_station(car.position)
+	var dist=GameState.station_distance(car.position)
+	if dist<GameState.STATION_RADIUS and !(cargo.stations & (1<<index)):
 		cargo.populate(index)
-		GameState.leg=maxi(index,GameState.leg)
+		GameState.leg=maxi(index+1,GameState.leg)
 		EventBus.world_changed.emit(index)
-	if dist>14.:last_station=0
-	if dist<13. and GameState.parked and last_station!=index:
-		last_station=index
+	if dist>GameState.SERVICE_RADIUS+25.:last_station=0
+	if dist<GameState.SERVICE_RADIUS and GameState.parked and last_station!=index+1:
+		last_station=index+1
 		SaveSystem.save_station(grid,cargo)
-		toast("回收站 %02d · 可下车装货或继续行驶"%index)
+		var town=GameState.town_def(index)
+		toast("%s · 回收站 0%d · 可下车交易或继续探索"%[town.name,index+1])
 
 func adjust_view(p):
 	var angle=Vector2(p.yaw,p.pitch)
@@ -472,7 +489,7 @@ func item_command(p,action,code):
 	if !p.life.has_kind(8):
 		p.wire_tool=false
 		p.pin_a=-1
-	if (p.gear==rig.WELD and !p.life.has_kind(7)) or (p.gear!=rig.WELD and !p.life.has_kind(5)):p.gear=-1
+	if p.gear==rig.WELD and !p.life.has_kind(7):p.gear=-1
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
@@ -488,7 +505,7 @@ func act(p,action,cell):
 		return
 	if action=="grab" and p.gear==rig.WELD and !p.sleeping and !p.driving() and p.held<0:
 		var piece=car.cabin.hit(p)
-		if piece>=0 and piece<car.cabin.CURTAIN:
+		if piece>=0 and piece<preload("res://scripts/Installables.gd").furniture_count():
 			work.begin(p,work.REPAIR,piece,action)
 			return
 	if p.climb!=0.:return
@@ -499,7 +516,14 @@ func act(p,action,cell):
 			p.update_pose()
 		return
 	if utility.action(p,action,cell):return
-	if rig.action(p,action):return
+	if action in ["use","grab"] and !p.hammer and p.held<0 and !p.driving():
+		var ext_uid=rig.aimed_extension(p)
+		if ext_uid!="":
+			var ext_msg=rig.toggle_extension(ext_uid,p)
+			if ext_msg!="":
+				note(p,ext_msg)
+				SaveSystem.save_station(grid,cargo)
+				return
 	if Gun.controls(p,action):return
 	var rack=rig.active_grid(p)
 	if p.held>=0 and action in ["drop","throw","grab"]:
@@ -523,6 +547,9 @@ func act(p,action,cell):
 		if supply>=0:
 			note(p,supplies.pickup(p,supply))
 			return
+	if action=="use" and supplies.drink_target(p):
+		note(p,supplies.drink_pickup(p))
+		return
 	if action=="hammer":
 		if p.held<0 and !p.driving():
 			p.hammer=!p.hammer
@@ -599,7 +626,7 @@ func act(p,action,cell):
 			else:note(p,"对准 8.5 米内的货物、门板或可移动物件")
 		return
 	if !p.inside or !GameState.parked:return
-	if GameState.yard_distance(car.position.z)>14.:return
+	if !GameState.in_service_zone(car.position):return
 	match action:
 		"sell":note(p,"出售货舱物资  + $%d"%rig.sell())
 		"upgrade":note(p,"使用重力枪把引擎送到打开的车头检修口")
@@ -611,6 +638,11 @@ func issue(action,cell):
 	else:request.rpc_id(1,action,cell,look)
 
 func _unhandled_input(e):
+	if world_map and world_map.opened:
+		return
+	if editor and editor.active:
+		editor.handle_input(e)
+		return
 	if active and !e.is_pressed():
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:issue("end_grab",0)
 		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
@@ -640,8 +672,11 @@ func _unhandled_input(e):
 				if me.held>=0 or me.gear>=0 or me.wire_tool:issue("drop",0)
 				tablet.toggle(true)
 			return
-		action={KEY_C:"wire",KEY_U:"console",KEY_G:"rig",KEY_V:"weld",KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer or me.gear>=0 or me.cook or me.wire_tool else "upgrade",KEY_M:"route"}.get(e.keycode,"")
-		if (me.cook or me.hammer or me.gear in range(rig.WELD)) and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+		if e.keycode==KEY_G:
+			try_open_editor()
+			return
+		action={KEY_C:"wire",KEY_U:"console",KEY_V:"weld",KEY_H:"hammer",KEY_SPACE:"jump",KEY_E:"use",KEY_Q:"drop",KEY_T:"sell",KEY_R:"rotate" if me.held>=0 or me.hammer or me.gear>=0 or me.cook or me.wire_tool else "upgrade",KEY_N:"route"}.get(e.keycode,"")
+		if (me.cook or me.hammer or me.gear==rig.WELD) and e.keycode in [KEY_LEFT,KEY_RIGHT]:
 			action="prev" if e.keycode==KEY_LEFT else "next"
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
@@ -654,6 +689,18 @@ func _unhandled_input(e):
 				elif me.held>=0:action="rotate"
 	if action!="":issue(action,0)
 
+func try_open_editor():
+	if !active or paused or !GameState.parked:return
+	if world_map and world_map.opened:return
+	var me=players.get(multiplayer.get_unique_id())
+	if !me or me.driving() or me.sleeping or me.climb!=0.:return
+	if editor:
+		if me.held>=0:Gun.release(me,cargo.goods,false)
+		me.hammer=false;me.plan=-1;me.wire_tool=false;me.gear=-1
+		var start_mode="furniture" if (me.inside or me.roof) else "vehicle"
+		editor.open(start_mode)
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
 func _physics_process(dt):
 	if !active:
 		return
@@ -661,15 +708,15 @@ func _physics_process(dt):
 	if id not in players:
 		return
 	var me=players[id]
+	if !auto_test:
+		me.jump_held=Input.is_key_pressed(KEY_SPACE)
 	var axes=Vector2.ZERO
-	if !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook:
+	if !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened):
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var sprint=Input.is_key_pressed(KEY_SHIFT)
 	if !auto_test:
 		input_state(me,axes,look,sprint)
 	if !multiplayer.is_server():
-		rig.skin.animate(dt)
-		rig.art.animate(dt,rig.parts,rig.thermal.degrees,rig.hp)
 		if !auto_test:
 			send_input.rpc_id(1,axes,look,sprint)
 		return
@@ -688,7 +735,7 @@ func _physics_process(dt):
 	utility.tick(dt)
 	car.drive(dt,axes_driver)
 	car.cabin.advance_ladder(dt)
-	check_station()
+	if !(editor and editor.active):check_station()
 	car.refinery.tick()
 	cargo.tick()
 	props.tick()
@@ -720,10 +767,11 @@ func _physics_process(dt):
 			p.life.food=maxf(30.,p.life.food)
 			p.update_pose()
 			note(p,"体力不支 · 已回到驾驶舱")
-	autosave+=dt
-	if autosave>8.:
-		autosave=0.
-		SaveSystem.save_station(grid,cargo)
+	if !(editor and editor.active):
+		autosave+=dt
+		if autosave>8.:
+			autosave=0.
+			SaveSystem.save_station(grid,cargo)
 	send_timer+=dt
 	if NetworkManager.online and send_timer>=.05:
 		send_timer=0
@@ -736,15 +784,30 @@ func _process(dt):
 	if !active or multiplayer.get_unique_id() not in players:
 		return
 	var p=players[multiplayer.get_unique_id()]
+	if editor and editor.active:
+		editor.update_camera(dt)
+		gun.visible=false
+		hammer.visible=false
+		welder.visible=false
+		ui.update_game(p,car,rig.active_grid(p),players.size(),cargo,camera,dt)
+		car.cabin.describe(p,ui)
+		tablet.update(p,dt)
+		utility.animate(dt)
+		kit.update(p,dt)
+		editor.update_editor(dt)
+		return
 	if transition or multiplayer.is_server() or camera.position.distance_to(p.eye())>1.8:
 		camera.position=p.eye()
 		transition=false
 	else:
 		camera.position=camera.position.lerp(p.eye(),1.0-exp(-dt*28.0))
 	camera.rotation=Vector3(look.y,look.x+(car.rotation.y if p.inside else 0),0)
+	if !editor or !editor.active:
+		_apply_land_shake(p)
 	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
 	hammer.visible=p.hammer and !tablet.opened
+	welder.visible=p.gear==rig.WELD and !tablet.opened
 	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
 	var rack=rig.active_grid(p)
 	grid.preview(p,cargo.goods)
@@ -764,16 +827,32 @@ func _process(dt):
 	elif supply>=0:
 		ui.detail.text=supplies.S.NAMES[supplies.KINDS[supply%3]]+"    /    E 放入背包"
 		ui.bottom.text="Tab 查看背包"
+	elif supplies.drink_target(p):
+		ui.inspector.clear()
+		ui.detail.text="酒馆品鉴托盘    /    E 取酒    下一款: "+supplies.S.NAMES[supplies.next_drink()]
+		ui.bottom.text="Tab 查看背包"
 	elif !p.inside and p.hammer and p.plan<0:
 		ui.bottom.text="H 收锤   ·   ← → 选择家具   ·   E 拆包   长按左键安装"
 	car.refinery.describe(p,ui,cargo.goods)
 	if p.gear<0:flux.update(self,p,dt)
 	else:flux.hide()
-	if module_view:module_view.update(self,p,dt)
 	tablet.update(p,dt)
 	utility.animate(dt)
 	kit.update(p,dt)
 
+func _apply_land_shake(p) -> void:
+	if p==null:return
+	var s:float=p.land_shake
+	if s<=0.001:return
+	var amp:float=minf(s,1.35)
+	var t:float=p.shake_clock
+	camera.position.y-=sin(t*56.0)*0.036*amp
+	camera.position+=camera.basis.x*(sin(t*43.0)*0.018*amp)
+	camera.rotation.z+=sin(t*49.0)*0.010*amp
+	camera.rotation.x+=sin(t*63.0)*0.0075*amp
+
 func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:issue("stop_work",0)
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:SaveSystem.save_station(grid,cargo)
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:
+		if editor and editor.active:editor.close(true)
+		SaveSystem.save_station(grid,cargo)

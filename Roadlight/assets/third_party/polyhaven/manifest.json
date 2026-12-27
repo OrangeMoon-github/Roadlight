@@ -1,0 +1,551 @@
+{
+  "source": "Poly Haven (https://polyhaven.com)",
+  "license": "CC0 1.0 Universal (Public Domain)",
+  "resolution": "1k",
+  "maps": [
+    "diff",
+    "nor_gl",
+    "rough",
+    "ao",
+    "disp"
+  ],
+  "format": "jpg",
+  "assets": [
+    {
+      "id": "patio_tiles",
+      "name": "Patio Tiles",
+      "authors": {
+        "Dario Barresi": "All"
+      },
+      "categories": [
+        "man made",
+        "floor",
+        "clean",
+        "indoor",
+        "outdoor"
+      ],
+      "tags": [
+        "tiles",
+        "ceramic",
+        "square",
+        "outdoor flooring",
+        "flat",
+        "continuous",
+        "consistent",
+        "patio",
+        "brown",
+        "terracotta"
+      ],
+      "planned_use": "广场 / 咖啡露台赤陶方砖",
+      "maps": {
+        "diff": {
+          "file": "patio_tiles_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patio_tiles/patio_tiles_diff_1k.jpg",
+          "size": 700816
+        },
+        "nor_gl": {
+          "file": "patio_tiles_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patio_tiles/patio_tiles_nor_gl_1k.jpg",
+          "size": 302459
+        },
+        "rough": {
+          "file": "patio_tiles_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patio_tiles/patio_tiles_rough_1k.jpg",
+          "size": 379224
+        },
+        "ao": {
+          "file": "patio_tiles_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patio_tiles/patio_tiles_ao_1k.jpg",
+          "size": 530430
+        },
+        "disp": {
+          "file": "patio_tiles_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patio_tiles/patio_tiles_disp_1k.jpg",
+          "size": 220682
+        }
+      }
+    },
+    {
+      "id": "precast_stone_paving",
+      "name": "Precast Stone Paving",
+      "authors": {
+        "Dimitrios Savva": "All"
+      },
+      "categories": [
+        "floor",
+        "man made",
+        "outdoor"
+      ],
+      "tags": [
+        "worn",
+        "concrete",
+        "patterned concrete",
+        "floor",
+        "outdoor",
+        "outdoor walkway",
+        "outdoor flooring",
+        "precast",
+        "pavers",
+        "paving",
+        "stone paving",
+        "walkway design",
+        "stamped concrete"
+      ],
+      "planned_use": "人行道 / 广场石板铺装",
+      "maps": {
+        "diff": {
+          "file": "precast_stone_paving_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/precast_stone_paving/precast_stone_paving_diff_1k.jpg",
+          "size": 706920
+        },
+        "nor_gl": {
+          "file": "precast_stone_paving_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/precast_stone_paving/precast_stone_paving_nor_gl_1k.jpg",
+          "size": 715203
+        },
+        "rough": {
+          "file": "precast_stone_paving_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/precast_stone_paving/precast_stone_paving_rough_1k.jpg",
+          "size": 431909
+        },
+        "ao": {
+          "file": "precast_stone_paving_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/precast_stone_paving/precast_stone_paving_ao_1k.jpg",
+          "size": 633382
+        },
+        "disp": {
+          "file": "precast_stone_paving_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/precast_stone_paving/precast_stone_paving_disp_1k.jpg",
+          "size": 251371
+        }
+      }
+    },
+    {
+      "id": "sandy_gravel",
+      "name": "Sandy Gravel",
+      "authors": {
+        "Charlotte Baglioni": "All"
+      },
+      "categories": [
+        "outdoor",
+        "sand",
+        "gravel"
+      ],
+      "tags": [
+        "rough",
+        "weathered",
+        "stones",
+        "sand",
+        "sandy",
+        "gravel",
+        "gravelly ground",
+        "gravelly texture",
+        "gravelly",
+        "gritty",
+        "coarse"
+      ],
+      "planned_use": "砂石路 / 路肩 / 房车营地",
+      "maps": {
+        "diff": {
+          "file": "sandy_gravel_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandy_gravel/sandy_gravel_diff_1k.jpg",
+          "size": 795227
+        },
+        "nor_gl": {
+          "file": "sandy_gravel_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandy_gravel/sandy_gravel_nor_gl_1k.jpg",
+          "size": 1159620
+        },
+        "rough": {
+          "file": "sandy_gravel_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandy_gravel/sandy_gravel_rough_1k.jpg",
+          "size": 396818
+        },
+        "ao": {
+          "file": "sandy_gravel_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandy_gravel/sandy_gravel_ao_1k.jpg",
+          "size": 845630
+        },
+        "disp": {
+          "file": "sandy_gravel_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandy_gravel/sandy_gravel_disp_1k.jpg",
+          "size": 680455
+        }
+      }
+    },
+    {
+      "id": "gravel_floor_02",
+      "name": "Gravel Floor 02",
+      "authors": {
+        "Jenelle van Heerden": "Processing",
+        "Dimitrios Savva": "Photography"
+      },
+      "categories": [
+        "floor",
+        "gravel"
+      ],
+      "tags": [
+        "rough",
+        "rocks",
+        "gravel",
+        "gravelly",
+        "gravelly ground",
+        "driveway gravel",
+        "driveway",
+        "stones",
+        "coarse",
+        "gray",
+        "driveway stones",
+        "stony",
+        "outdoors"
+      ],
+      "planned_use": "细砾石地面 / 营地停车场",
+      "maps": {
+        "diff": {
+          "file": "gravel_floor_02_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_floor_02/gravel_floor_02_diff_1k.jpg",
+          "size": 1240441
+        },
+        "nor_gl": {
+          "file": "gravel_floor_02_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_floor_02/gravel_floor_02_nor_gl_1k.jpg",
+          "size": 1545680
+        },
+        "rough": {
+          "file": "gravel_floor_02_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_floor_02/gravel_floor_02_rough_1k.jpg",
+          "size": 680926
+        },
+        "ao": {
+          "file": "gravel_floor_02_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_floor_02/gravel_floor_02_ao_1k.jpg",
+          "size": 1176081
+        },
+        "disp": {
+          "file": "gravel_floor_02_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_floor_02/gravel_floor_02_disp_1k.jpg",
+          "size": 682480
+        }
+      }
+    },
+    {
+      "id": "dirt",
+      "name": "Dirt",
+      "authors": {
+        "Charlotte Baglioni": "All"
+      },
+      "categories": [
+        "floor",
+        "dirty",
+        "sand"
+      ],
+      "tags": [
+        "dirt",
+        "dirty",
+        "ground",
+        "nature",
+        "earth",
+        "dusty",
+        "rocky",
+        "debris",
+        "footprints"
+      ],
+      "planned_use": "菜园 / 营地泥土小径",
+      "maps": {
+        "diff": {
+          "file": "dirt_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirt/dirt_diff_1k.jpg",
+          "size": 730425
+        },
+        "nor_gl": {
+          "file": "dirt_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirt/dirt_nor_gl_1k.jpg",
+          "size": 1202783
+        },
+        "rough": {
+          "file": "dirt_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirt/dirt_rough_1k.jpg",
+          "size": 253549
+        },
+        "ao": {
+          "file": "dirt_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirt/dirt_ao_1k.jpg",
+          "size": 713360
+        },
+        "disp": {
+          "file": "dirt_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirt/dirt_disp_1k.jpg",
+          "size": 418669
+        }
+      }
+    },
+    {
+      "id": "coast_sand_02",
+      "name": "Coast Sand 02",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "categories": [
+        "outdoor",
+        "terrain",
+        "sand",
+        "natural",
+        "collection: smugglers_cove",
+        "aerial"
+      ],
+      "tags": [
+        "beach",
+        "sand",
+        "seaside",
+        "rough",
+        "coastal",
+        "ocean",
+        "uneven",
+        "stones",
+        "brown",
+        "dirt"
+      ],
+      "planned_use": "湖岸沙地 / 沙滩",
+      "maps": {
+        "diff": {
+          "file": "coast_sand_02_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_02/coast_sand_02_diff_1k.jpg",
+          "size": 923953
+        },
+        "nor_gl": {
+          "file": "coast_sand_02_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_02/coast_sand_02_nor_gl_1k.jpg",
+          "size": 1113299
+        },
+        "rough": {
+          "file": "coast_sand_02_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_02/coast_sand_02_rough_1k.jpg",
+          "size": 479959
+        },
+        "ao": {
+          "file": "coast_sand_02_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_02/coast_sand_02_ao_1k.jpg",
+          "size": 676375
+        },
+        "disp": {
+          "file": "coast_sand_02_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_02/coast_sand_02_disp_1k.jpg",
+          "size": 369570
+        }
+      }
+    },
+    {
+      "id": "white_plaster_02",
+      "name": "White Plaster 02",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "categories": [
+        "plaster-concrete",
+        "wall",
+        "man made",
+        "outdoor",
+        "indoor",
+        "clean",
+        "floor"
+      ],
+      "tags": [
+        "smooth",
+        "flat",
+        "even"
+      ],
+      "planned_use": "镇屋灰泥墙面",
+      "maps": {
+        "diff": {
+          "file": "white_plaster_02_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_diff_1k.jpg",
+          "size": 527219
+        },
+        "nor_gl": {
+          "file": "white_plaster_02_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_nor_gl_1k.jpg",
+          "size": 652310
+        },
+        "rough": {
+          "file": "white_plaster_02_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_rough_1k.jpg",
+          "size": 295900
+        },
+        "ao": {
+          "file": "white_plaster_02_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_ao_1k.jpg",
+          "size": 528899
+        },
+        "disp": {
+          "file": "white_plaster_02_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_disp_1k.jpg",
+          "size": 282756
+        }
+      }
+    },
+    {
+      "id": "roof_tiles",
+      "name": "Roof Tiles",
+      "authors": {
+        "Stephan Seeliger": "All"
+      },
+      "categories": [
+        "roofing",
+        "man made"
+      ],
+      "tags": [
+        "roofing material",
+        "roof tiles",
+        "durable roofing",
+        "ceramic tiles",
+        "tiled roofing",
+        "traditional roof tiles",
+        "clay roof tiles",
+        "roofing",
+        "tile roofing",
+        "terracotta",
+        "interlocking tiles",
+        "overlapping tiles",
+        "weather-beaten",
+        "housing material",
+        "outdoor roof material"
+      ],
+      "planned_use": "村镇屋顶瓦片",
+      "maps": {
+        "diff": {
+          "file": "roof_tiles_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_diff_1k.jpg",
+          "size": 1105673
+        },
+        "nor_gl": {
+          "file": "roof_tiles_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_nor_gl_1k.jpg",
+          "size": 883229
+        },
+        "rough": {
+          "file": "roof_tiles_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_rough_1k.jpg",
+          "size": 919232
+        },
+        "ao": {
+          "file": "roof_tiles_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_ao_1k.jpg",
+          "size": 565196
+        },
+        "disp": {
+          "file": "roof_tiles_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_disp_1k.jpg",
+          "size": 358330
+        }
+      }
+    },
+    {
+      "id": "brown_planks_09",
+      "name": "Brown Planks 09",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "categories": [
+        "wood",
+        "outdoor",
+        "indoor",
+        "clean",
+        "wall",
+        "man made"
+      ],
+      "tags": [
+        "brown",
+        "planks",
+        "shed",
+        "deck",
+        "raw wood",
+        "nail holes",
+        "horizontal layout",
+        "weathered wood",
+        "knots",
+        "natural grain",
+        "grain",
+        "natural wood",
+        "natural wood grain",
+        "unsanded wood",
+        "rough wood"
+      ],
+      "planned_use": "木栈道 / 地板 / 家具木板",
+      "maps": {
+        "diff": {
+          "file": "brown_planks_09_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_planks_09/brown_planks_09_diff_1k.jpg",
+          "size": 763538
+        },
+        "nor_gl": {
+          "file": "brown_planks_09_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_planks_09/brown_planks_09_nor_gl_1k.jpg",
+          "size": 730600
+        },
+        "rough": {
+          "file": "brown_planks_09_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_planks_09/brown_planks_09_rough_1k.jpg",
+          "size": 286034
+        },
+        "ao": {
+          "file": "brown_planks_09_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_planks_09/brown_planks_09_ao_1k.jpg",
+          "size": 12710
+        },
+        "disp": {
+          "file": "brown_planks_09_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_planks_09/brown_planks_09_disp_1k.jpg",
+          "size": 278960
+        }
+      }
+    },
+    {
+      "id": "marble_01",
+      "name": "Marble 01",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "categories": [
+        "floor",
+        "man made",
+        "indoor",
+        "clean",
+        "wall"
+      ],
+      "tags": [
+        "marble",
+        "smooth",
+        "even",
+        "tiles"
+      ],
+      "planned_use": "大理石广场 / 台面 / 建筑基座",
+      "maps": {
+        "diff": {
+          "file": "marble_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/marble_01/marble_01_diff_1k.jpg",
+          "size": 305029
+        },
+        "nor_gl": {
+          "file": "marble_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/marble_01/marble_01_nor_gl_1k.jpg",
+          "size": 110230
+        },
+        "rough": {
+          "file": "marble_01_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/marble_01/marble_01_rough_1k.jpg",
+          "size": 91848
+        },
+        "ao": {
+          "file": "marble_01_ao_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/marble_01/marble_01_ao_1k.jpg",
+          "size": 196544
+        },
+        "disp": {
+          "file": "marble_01_disp_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/marble_01/marble_01_disp_1k.jpg",
+          "size": 78919
+        }
+      }
+    }
+  ]
+}

@@ -14,12 +14,7 @@ static func pick(p):
 	var hit=p.get_world_3d().direct_space_state.intersect_ray(ray)
 	if !hit:return {}
 	var b=hit.collider
-	if b==p.car:
-		var shape=b.shape_owner_get_owner(b.shape_find_owner(hit.shape))
-		if !shape.has_meta("leaf"):return {}
-		var i=shape.get_meta("leaf")
-		if b.hinges[i].holder:return {}
-		return {"body":b.doors[i],"id":DOOR+i,"point":hit.position}
+	if b==p.car:return {}
 	if b.get_meta("holder",0):return {}
 	if !b.has_meta("pid") and !b.has_meta("cid"):return {}
 	return {"body":b,"id":b.get_meta("pid",b.get_meta("cid",-1)),"point":hit.position}
@@ -38,8 +33,6 @@ static func grab(p):
 	p.manual_reach=p.held>=DOOR
 	p.occluded=0.
 	p.lock_rotation=false
-	if p.held in [DOOR,DOOR+1]:
-		return p.car.hinges[p.held-DOOR].take(p.peer)
 	if hit.body.has_meta("drop"):p.get_parent().supplies.detach(hit.body)
 	hit.body.set_meta("holder",p.peer)
 	p.add_collision_exception_with(hit.body)
@@ -82,30 +75,15 @@ static func pull(player,goods,dt):
 	var cargo=player.held<DOOR
 	var length=player.reach if player.manual_reach else (1.04 if player.inside else 2.16)
 	var desired=player.eye()+player.aim()*length
+	# Fuel staging and general carry: let the build system decide if the parcel
+	# is crossing an open door opening; all other cases follow the reticle.
 	var local=player.car.to_local(player.eye())
-	var parcel=cargo and body.get_meta("kind") in range(3,19)
-	var passage=player.car.rig.skin.passage(local)
+	var parcel=cargo and body.get_meta("kind") in range(3,3+preload("res://scripts/Installables.gd").furniture_count())
 	var fuel=cargo and player.car.refinery.opened and player.car.refinery.aimed(player)
 	if cargo and !player.manual_reach:desired.y-=.16
-	if parcel and !player.inside and !player.manual_reach and passage and absf(local.x)<4.1 and player.aim().dot(player.car.global_basis.x)*passage<-.81:
-		# Use the narrow side of a large crate. Pull through by force, without
-		# bypassing contacts or changing the shape at the threshold.
-		var frame=player.car.rig.skin
-		var z=frame.center
-		for i in frame.tracks:
-			if frame.extra[i][0]==0 and frame.extra[i][1]==passage and absf(frame.extra[i][3]-local.z)<.36:z=frame.extra[i][3]
-		var staging=player.car.to_local(desired)
-		staging.z=z
-		staging.x=passage*clampf(absf(local.x)-2.88,.68,1.8)
-		staging.y=clampf(staging.y,1.32,2.20)
-		desired=player.car.to_global(staging)
-		if body.get_meta("kind") in [3,4,9,10,14,16]:player.turn=0
-		player.lock_rotation=true
-	elif fuel:
+	if fuel:
 		desired=player.car.refinery.staged()
 	elif cargo and !player.manual_reach and player.inside and local.z>1.55 and local.x> -1.2 and player.car.to_local(desired).x> -1.44:
-		# Carry to the side of the reticle on the deck, keeping the case
-		# between the wheel wells as the player turns towards a wall.
 		var local_goal=player.car.to_local(desired)
 		if local_goal.z>2.45:
 			var lateral=player.aim().cross(Vector3.UP).normalized()
@@ -115,18 +93,13 @@ static func pull(player,goods,dt):
 			local_goal.x=clampf(local_goal.x,-.92,.92)
 			local_goal.z=clampf(local_goal.z,2.46,5.36)
 			desired=player.car.to_global(local_goal)
-	elif cargo and !player.manual_reach and !player.inside and local.z>5.5 and local.z<8.1 and absf(local.x)<1.6 and player.car.opening[1]>.8:
-		# Stage the box above the sill while the player picks a floor location.
-		var staging=player.car.to_local(desired)
-		var rear=player.car.rig.skin.rear
-		staging.x=rear+clampf(staging.x-rear,-.44,.44)
-		staging.y=clampf(staging.y,1.19,2.24)
-		desired=player.car.to_global(staging)
-	elif cargo and !player.manual_reach and !player.inside and local.x*player.car.rig.skin.side>1.4 and absf(local.x)<3.7 and absf(local.z-player.car.rig.skin.center)<1.1 and player.car.opening[0]>.85:
-		var staging=player.car.to_local(desired)
-		staging.z=player.car.rig.skin.center
-		staging.y=clampf(staging.y,1.18,2.24)
-		desired=player.car.to_global(staging)
+	elif cargo and !player.manual_reach and !player.inside:
+		var near_door=player.car.rig.nearest_open_door(player.eye(),player.aim())
+		if !near_door.is_empty():
+			var info=near_door.info
+			var s=player.car.rig.get_extension(near_door.uid)
+			var local_target=player.car.rig.face_point(info,s.u,s.v)+info.normal*.28
+			desired=desired.lerp(player.car.to_global(local_target),.55)
 	# Damped spring attached to the actual hit point. The translational and
 	# angular limits keep a blocked target from accumulating unlimited energy.
 	var arm=body.global_basis*player.pin
@@ -155,14 +128,11 @@ static func pull(player,goods,dt):
 
 static func release(player,goods,launch):
 	var body=resolve(player,goods)
-	if player.held in [DOOR,DOOR+1]:
-		var hinge=player.car.hinges[player.held-DOOR]
-		if hinge.holder==player.peer:hinge.let_go()
-	elif body and body.get_meta("holder",0)==player.peer:
+	if body and body.get_meta("holder",0)==player.peer:
 		player.remove_collision_exception_with(body)
 		body.set_meta("holder",0)
 		body.gravity_scale=1.
-		body.angular_damp=2. if player.held<DOOR else .72
+		body.angular_damp=2.
 		body.set_meta("released",Engine.get_physics_frames())
 		if launch:
 			var velocity=player.aim()*clampf(18.-body.mass*.67,6.,16.)+Vector3.UP*2.5

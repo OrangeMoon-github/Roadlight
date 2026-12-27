@@ -1,0 +1,783 @@
+{
+ "format": "roadlight.tavern.components.v2",
+ "note": "Components authored in tavern-model local space (Blender X width / Y depth(front=-Y) / Z up, base z=0). pos is Godot local position (x, BlenderZ, -BlenderY) relative to tavern root; rot_y in degrees.",
+ "shell": "../lakeside_tavern_shell.glb",
+ "components_dir": ".",
+ "components": {
+  "bar_counter": {
+   "file": "components/bar_counter.glb",
+   "tris": 7952,
+   "materials": [
+    "black_iron",
+    "walnut",
+    "teal_paint",
+    "brushed_brass",
+    "brushed_steel",
+    "glass_pane"
+   ]
+  },
+  "beer_tap_row": {
+   "file": "components/beer_tap_row.glb",
+   "tris": 5040,
+   "materials": [
+    "walnut",
+    "brushed_steel",
+    "black_iron",
+    "brushed_brass",
+    "oak"
+   ]
+  },
+  "backbar": {
+   "file": "components/backbar.glb",
+   "tris": 28970,
+   "materials": [
+    "black_iron",
+    "walnut",
+    "brushed_brass",
+    "oak",
+    "cream_enamel",
+    "glow_warm",
+    "bottle_amber",
+    "liquid_gold",
+    "brand_label_afterglow_amber_ale",
+    "bottle_emerald",
+    "brand_label_lakeside_morning_mist",
+    "liquid_burgundy",
+    "brand_label_redrock_cabernet",
+    "bottle_smoke",
+    "liquid_pale",
+    "brand_label_mistlake_chenin",
+    "liquid_clear",
+    "brand_label_pineiron_fir_gin",
+    "bottle_ink",
+    "liquid_dark",
+    "brand_label_olddock_aged_rum",
+    "liquid_amber",
+    "brand_label_milepost_no7_rye",
+    "brand_label_beacon_wildflower",
+    "bottle_teal",
+    "brand_label_lakeside_dockside_wheat",
+    "brand_label_afterglow_sundown_wheat",
+    "bottle_burgundy",
+    "brand_label_redrock_shiraz",
+    "brand_label_mistlake_sparkling",
+    "brand_label_pineiron_pine_smoke",
+    "brand_label_olddock_harbor_whisky",
+    "brand_label_milepost_highway_bourbon",
+    "brand_label_beacon_cider",
+    "glass_pane"
+   ]
+  },
+  "bar_stool": {
+   "file": "components/bar_stool.glb",
+   "tris": 2560,
+   "materials": [
+    "walnut",
+    "brushed_brass",
+    "deep_green_leather"
+   ]
+  },
+  "dining_chair": {
+   "file": "components/dining_chair.glb",
+   "tris": 2376,
+   "materials": [
+    "walnut",
+    "brushed_brass",
+    "deep_green_leather"
+   ]
+  },
+  "dining_table": {
+   "file": "components/dining_table.glb",
+   "tris": 3144,
+   "materials": [
+    "walnut",
+    "brushed_brass"
+   ]
+  },
+  "dining_table_long": {
+   "file": "components/dining_table_long.glb",
+   "tris": 3144,
+   "materials": [
+    "walnut",
+    "brushed_brass"
+   ]
+  },
+  "keg": {
+   "file": "components/keg.glb",
+   "tris": 6336,
+   "materials": [
+    "walnut",
+    "oak",
+    "black_iron",
+    "brushed_brass",
+    "teal_paint"
+   ]
+  },
+  "planter_box": {
+   "file": "components/planter_box.glb",
+   "tris": 3984,
+   "materials": [
+    "black_iron",
+    "oak",
+    "soil",
+    "leaf_tex",
+    "leaf_dark",
+    "leaf_light"
+   ]
+  },
+  "pendant_lamp": {
+   "file": "components/pendant_lamp.glb",
+   "tris": 1080,
+   "materials": [
+    "black_iron",
+    "rubber_black",
+    "brushed_brass",
+    "glow_warm"
+   ]
+  },
+  "wall_lantern": {
+   "file": "components/wall_lantern.glb",
+   "tris": 1800,
+   "materials": [
+    "black_iron",
+    "brushed_brass",
+    "glass_pane",
+    "glow_warm"
+   ]
+  },
+  "back_counter": {
+   "file": "components/back_counter.glb",
+   "tris": 5292,
+   "materials": [
+    "walnut",
+    "brushed_brass",
+    "oak",
+    "black_iron",
+    "cream_enamel",
+    "teal_paint"
+   ]
+  },
+  "service_counter": {
+   "file": "components/service_counter.glb",
+   "tris": 16270,
+   "materials": [
+    "walnut",
+    "brushed_brass",
+    "oak",
+    "black_iron",
+    "bottle_amber",
+    "liquid_gold",
+    "brand_label_afterglow_amber_ale",
+    "bottle_emerald",
+    "brand_label_lakeside_morning_mist",
+    "liquid_burgundy",
+    "brand_label_redrock_cabernet",
+    "bottle_smoke",
+    "liquid_pale",
+    "brand_label_mistlake_chenin",
+    "bottle_ink",
+    "liquid_dark",
+    "brand_label_olddock_aged_rum",
+    "liquid_amber",
+    "brand_label_milepost_no7_rye",
+    "liquid_clear",
+    "brand_label_pineiron_fir_gin",
+    "brand_label_beacon_wildflower",
+    "bottle_burgundy",
+    "brand_label_redrock_shiraz",
+    "bottle_teal",
+    "brand_label_lakeside_dockside_wheat",
+    "brand_label_beacon_cider",
+    "glass_pane",
+    "cream_enamel",
+    "teal_paint"
+   ]
+  },
+  "downspout": {
+   "file": "components/downspout.glb",
+   "tris": 1420,
+   "materials": [
+    "brushed_steel",
+    "black_iron"
+   ]
+  },
+  "smoker": {
+   "file": "components/smoker.glb",
+   "tris": 6396,
+   "materials": [
+    "rubber_black",
+    "brushed_steel",
+    "black_iron",
+    "walnut",
+    "oak",
+    "glow_fire",
+    "brushed_brass",
+    "bottle_burgundy",
+    "bottle_amber",
+    "bottle_emerald"
+   ]
+  },
+  "copper_still": {
+   "file": "components/copper_still.glb",
+   "tris": 6280,
+   "materials": [
+    "concrete",
+    "black_iron",
+    "glow_fire",
+    "smooth_copper",
+    "brushed_brass",
+    "walnut",
+    "oak"
+   ]
+  },
+  "roof_beer_mug": {
+   "file": "components/roof_beer_mug.glb",
+   "tris": 6724,
+   "materials": [
+    "black_iron",
+    "brushed_brass",
+    "mug_glass",
+    "beer_liquid",
+    "glass_pane",
+    "mug_glass_rim",
+    "mug_glass_handle",
+    "beer_foam",
+    "teal_paint"
+   ]
+  },
+  "roof_cat": {
+   "file": "components/roof_cat.glb",
+   "tris": 3320,
+   "materials": [
+    "concrete",
+    "cat_fur",
+    "cream_enamel",
+    "fish_red",
+    "deep_green_leather",
+    "cat_eye",
+    "rubber_black",
+    "warm_white",
+    "brushed_brass"
+   ]
+  },
+  "roof_firepit_lounge": {
+   "file": "components/roof_firepit_lounge.glb",
+   "tris": 3590,
+   "materials": [
+    "concrete",
+    "black_iron",
+    "walnut",
+    "glow_fire",
+    "glow_fire_hot",
+    "brushed_brass",
+    "deep_green_leather"
+   ]
+  },
+  "roof_umbrella_set": {
+   "file": "components/roof_umbrella_set.glb",
+   "tris": 10088,
+   "materials": [
+    "concrete",
+    "walnut",
+    "brushed_brass",
+    "canvas_cream",
+    "black_iron",
+    "glass_pane",
+    "cream_enamel",
+    "glow_warm",
+    "deep_green_leather"
+   ]
+  },
+  "roof_planter_trough": {
+   "file": "components/roof_planter_trough.glb",
+   "tris": 4512,
+   "materials": [
+    "black_iron",
+    "oak",
+    "soil",
+    "leaf_tex",
+    "leaf_dark",
+    "leaf_light"
+   ]
+  }
+ },
+ "placements": [
+  {
+   "component": "bar_counter",
+   "pos": [
+    -4.72,
+    0.3,
+    2.872
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "beer_tap_row",
+   "pos": [
+    -4.82,
+    1.365,
+    2.808
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "backbar",
+   "pos": [
+    -6.22,
+    0.3,
+    -5.354
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -7.02,
+    0.293,
+    3.8
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -6.14,
+    0.293,
+    3.87
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -5.26,
+    0.293,
+    3.9
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -4.38,
+    0.293,
+    3.89
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -3.5,
+    0.293,
+    3.79
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "bar_stool",
+   "pos": [
+    -2.62,
+    0.293,
+    3.61
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "planter_box",
+   "pos": [
+    -4.258,
+    0.3,
+    5.464
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "planter_box",
+   "pos": [
+    8.932,
+    0.3,
+    5.474
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "planter_box",
+   "pos": [
+    -6.458,
+    0.3,
+    5.494
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "planter_box",
+   "pos": [
+    6.922,
+    0.3,
+    5.484
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "keg",
+   "pos": [
+    3.82,
+    0.3,
+    5.029
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "keg",
+   "pos": [
+    4.48,
+    0.3,
+    4.979
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "keg",
+   "pos": [
+    9.19,
+    0.3,
+    1.079
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "keg",
+   "pos": [
+    10.23,
+    0.3,
+    -3.67
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "keg",
+   "pos": [
+    10.23,
+    0.3,
+    -2.971
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "smoker",
+   "pos": [
+    8.38,
+    0.314,
+    3.845
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "copper_still",
+   "pos": [
+    -10.794,
+    0.0,
+    -0.372
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "roof_beer_mug",
+   "pos": [
+    -6.071,
+    8.66,
+    -0.595
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "roof_cat",
+   "pos": [
+    -6.116,
+    8.66,
+    -4.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_table",
+   "pos": [
+    0.49,
+    0.298,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    -0.07,
+    0.3,
+    -1.249
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    -0.07,
+    0.3,
+    -2.689
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    1.05,
+    0.3,
+    -1.249
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    1.05,
+    0.3,
+    -2.689
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_table",
+   "pos": [
+    4.28,
+    0.298,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    3.72,
+    0.3,
+    -1.249
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    3.72,
+    0.3,
+    -2.689
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    4.84,
+    0.3,
+    -1.249
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    4.84,
+    0.3,
+    -2.689
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_table_long",
+   "pos": [
+    1.59,
+    0.298,
+    2.79
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    0.57,
+    0.3,
+    3.551
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    0.57,
+    0.3,
+    2.111
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    1.59,
+    0.3,
+    3.551
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    1.59,
+    0.3,
+    2.111
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    2.61,
+    0.3,
+    3.551
+   ],
+   "rot_y": 180.0
+  },
+  {
+   "component": "dining_chair",
+   "pos": [
+    2.61,
+    0.3,
+    2.111
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "pendant_lamp",
+   "pos": [
+    -0.12,
+    3.6,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "pendant_lamp",
+   "pos": [
+    1.09,
+    3.6,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "pendant_lamp",
+   "pos": [
+    3.68,
+    3.6,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "pendant_lamp",
+   "pos": [
+    4.88,
+    3.6,
+    -2.01
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "wall_lantern",
+   "pos": [
+    -8.47,
+    2.41,
+    0.72
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "wall_lantern",
+   "pos": [
+    -3.04,
+    2.41,
+    0.72
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "back_counter",
+   "pos": [
+    -6.22,
+    0.3,
+    -3.84
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "service_counter",
+   "pos": [
+    8.18,
+    0.3,
+    -4.63
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "downspout",
+   "pos": [
+    -9.38,
+    0.429,
+    0.19
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "downspout",
+   "pos": [
+    -9.38,
+    0.429,
+    -5.64
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "downspout",
+   "pos": [
+    -3.05,
+    0.429,
+    -5.64
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "roof_firepit_lounge",
+   "pos": [
+    3.28,
+    3.902,
+    -2.41
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "roof_umbrella_set",
+   "pos": [
+    7.59,
+    3.9,
+    -2.41
+   ],
+   "rot_y": 0.0
+  },
+  {
+   "component": "roof_planter_trough",
+   "pos": [
+    -2.356,
+    3.9,
+    -2.41
+   ],
+   "rot_y": 0.0
+  }
+ ]
+}

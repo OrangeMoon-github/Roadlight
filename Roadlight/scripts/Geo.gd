@@ -2,6 +2,8 @@ extends RefCounted
 const SECURED_LAYER=16
 const RAIL_LAYER=8
 const INTERACT_MASK=1|2|4|RAIL_LAYER
+# Trees sit on their own render layer: the cabin reflection probe skips them.
+const TREE_LAYER=4
 static var paints := {}
 static var meshes := {}
 
@@ -99,7 +101,9 @@ const FINISHES={
 	"maple":[0.,.42,.00016,5],
 	"oak":[0.,.49,.00035,3],
 	"enamel":[.23,.34,.000095,4],
-	"alloy":[.58,.41,.00019,1]
+	"alloy":[.58,.41,.00019,1],
+	"chrome":[1.,.15,.00002,6],
+	"planks":[0.,.13,.0009,7]
 }
 static func finish(c,mode):
 	var key=mode+c

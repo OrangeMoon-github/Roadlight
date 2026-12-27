@@ -20,8 +20,7 @@ func _ready():
 	inside.rotation.x=.147
 	G.part(inside,Vector3(0,.195,0),Vector3(.056,.4,.062),"172b36","rubber")
 	G.part(inside,Vector3.ZERO,Vector3(.559,.171,.057),"152936","rubber",.026)
-	add_feed(inside,Vector2(.517,.141),.031,Vector3(0,3.048,5.94),Vector3(0,-.33,1.),Vector2i(480,132),42.)
-	G.part(self,Vector3(0,3.011,5.701),Vector3(.24,.116,.183),"193d42","alloy",.034)
+	add_feed(inside,Vector2(.517,.141),.031,Vector3(0,2.2,-.4),Vector3(0,-.33,1.),Vector2i(480,132),42.)
 
 func add_feed(parent,dim,z,eye,dir,resolution,fov):
 	var view=SubViewport.new()
@@ -30,7 +29,7 @@ func add_feed(parent,dim,z,eye,dir,resolution,fov):
 	view.gui_disable_input=true
 	add_child(view)
 	var cam=Camera3D.new()
-	cam.cull_mask=1
+	cam.cull_mask=1|G.TREE_LAYER
 	cam.near=.06
 	cam.far=172.
 	cam.fov=fov
@@ -53,6 +52,13 @@ func update_feeds(dt,observer,inside):
 	timer-=dt
 	if timer>0.:return
 	timer=.05 if inside else .1
+	if feeds.size()>2 and get_parent() and get_parent().get("rig"):
+		var rg=get_parent().rig
+		if rg and rg.has_method("has_main") and rg.has_main():
+			var b=rg.main_box()
+			feeds[2][3]=Transform3D(Basis.looking_at(Vector3(0,-.26,1.).normalized()),Vector3(0,b.end.y-.16,b.end.z+.55))
+		else:
+			feeds[2][3]=Transform3D(Basis.looking_at(Vector3(0,-.26,1.).normalized()),Vector3(0,2.2,-.4))
 	for data in feeds:
 		var panel=data[2]
 		var delta=observer.global_position-panel.global_position
@@ -66,6 +72,8 @@ func update_feeds(dt,observer,inside):
 				reflected=source.duplicate()
 				reflected.volumetric_fog_enabled=false
 				reflected.ssao_enabled=false
+				reflected.ssil_enabled=false
+				reflected.ssr_enabled=false
 				reflected.glow_enabled=false
 			reflected.ambient_light_color=source.ambient_light_color
 			reflected.ambient_light_energy=source.ambient_light_energy

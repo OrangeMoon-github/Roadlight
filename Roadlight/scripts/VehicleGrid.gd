@@ -88,29 +88,39 @@ func center(i,k,angle):
 	var s=size_of(k,angle)
 	return at(i)+Vector3((s.x-1)*TILE*.5,Cargo.TYPES[k].height*.5,(s.y-1)*TILE*.5)
 
+func _build():
+	var par=get_parent()
+	if par and par.has_method("affected"):return par
+	return par.rig if par else null
+
 func fits(i,k,angle):
 	var list=space(i,k,angle)
 	if list.is_empty():return false
-	if get_parent().rig:
+	var bld=_build()
+	if bld:
 		var size=Cargo.dimensions(k)
 		if angle%2:size=Vector3(size.z,size.y,size.x)
-		var box=AABB(position+center(i,k,angle)-size*.5,size)
-		if get_parent().rig.affected(box.grow(.009)):return false
+		var c_local=transform*center(i,k,angle)
+		var box=AABB(c_local-size*.5,size)
+		if bld.affected(box.grow(.009)):return false
 	for cell in list:
 		if cells[cell]!=-1 or cell in excluded:return false
 	return true
 
 func can_reach(p):
+	var bld=_build()
 	if module_id:
+		var uid=String(get_meta("owner_uid",""))
+		if uid!="" and bld and bld.has_method("can_reach_grid"):
+			return bld.can_reach_grid(p,uid)
 		if p.driving() or global_position.distance_to(p.eye())>5.6:return false
-		if get_parent().rig.parts[module_id].k==1:return p.inside and !p.roof
-		return !p.inside or p.roof
+		return p.inside and !p.roof
 	if p.inside:return !p.roof
-	var a=to_local(p.eye())
 	var car=get_parent()
-	var rear=(car.opening[1]>.8 or car.rig.skin.rear_pass(a.x)) and a.z>5.5 and a.z<8.4 and absf(a.x)<1.68
-	var side=car.rig.skin.passage(a)!=0 or car.opening[0]>.85 and a.x*car.rig.skin.side>1.4 and absf(a.x)<3.8 and absf(a.z-car.rig.skin.center)<1.08
-	return rear or side
+	if car and car.rig and car.rig.has_method("near_open_door_local"):
+		var local_eye=car.to_local(p.eye())
+		return car.rig.near_open_door_local(local_eye)
+	return false
 
 # A raised lid can obscure the floor several tiles behind the actual load.
 func pointed_load(p):

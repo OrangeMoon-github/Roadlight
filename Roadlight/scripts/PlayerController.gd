@@ -18,7 +18,7 @@ var work=[]
 var hammer=false
 var strike=0.
 var plan=-1
-var place_rot=0
+var place_rot=0.0
 var peer:int
 var inside=true
 var offset=Vector3(.22,.72,-.18)
@@ -41,14 +41,22 @@ func setup(id,rv,local):
 	peer=id
 	car=rv
 	collision_layer=0
-	collision_mask=7
+	# collide with terrain/road (1), the RV (2) and solid structures/props (32);
+	# loose rigid cargo / small yard props (layer 4) no longer snag or launch the capsule.
+	collision_mask=35
+	floor_max_angle=deg_to_rad(46.0)
+	floor_snap_length=0.26
+	floor_stop_on_slope=true
+	floor_block_on_wall=false
+	wall_min_slide_angle=deg_to_rad(10.0)
+	max_slides=6
 	var capsule=CapsuleShape3D.new()
-	capsule.height=1.73
-	capsule.radius=.29
+	capsule.height=1.72
+	capsule.radius=.28
 	var hit=CollisionShape3D.new()
 	hit.shape=capsule
 	add_child(hit)
-	hit.position.y=.88
+	hit.position.y=.87
 	avatar=G.group(self)
 	avatar.visible=!local
 	var suit="eaa048" if id==1 else "24aaa8"
@@ -76,7 +84,9 @@ func update_pose():
 	rotation.y=yaw+(car.rotation.y if inside else 0)
 	if sleeping:
 		var bed=car.cabin.pieces[1]
-		avatar.global_transform=car.global_transform*Transform3D(Basis(Vector3.UP,bed.rot*PI*.5)*Basis(Vector3.RIGHT,-PI/2),bed.pos+Vector3(0,.50,.84).rotated(Vector3.UP,bed.rot*PI*.5))
+		if bed.placed:
+			avatar.global_transform=car.global_transform*Transform3D(bed.basis*Basis(Vector3.RIGHT,-PI/2),bed.pos+bed.basis*Vector3(0,.24,0))
+		else:avatar.transform=Transform3D.IDENTITY
 	else:avatar.transform=Transform3D.IDENTITY
 	head.rotation.x=pitch
 
@@ -90,16 +100,45 @@ var jump_speed=0.
 var grounded=true
 var turn=0
 var door_grace=0.
+const JUMP_SPEED:=5.65
+const GRAVITY_RISE:=17.5
+const GRAVITY_FALL:=22.0
+const COYOTE_TIME:=0.14
+const JUMP_BUFFER:=0.14
+var jump_buffer:=0.0
+var jump_held:=false
+var coyote:=0.0
+var air_time:=0.0
+var was_grounded:=true
+var land_shake:=0.0
+var shake_clock:=0.0
+var blocked_time:=0.0
+var stuck_cooldown:=0.0
 
 func aim():
 	return -Basis.from_euler(Vector3(pitch,rotation.y,0)).z
 
 func jump():
-	if driving() or sleeping or climb!=0. or !grounded or life.food<1.5:return
+	if driving() or sleeping or climb!=0.:return
+	if inside:
+		if !grounded or life.food<1.5:return
+		life.food-=1.5
+		grounded=false
+		jump_speed=2.94
+		return
+	# outside: buffered jump executed in step() (allows landing-buffer + coyote time)
+	if life.food<1.5:return
+	jump_held=true
+	jump_buffer=JUMP_BUFFER
+
+func _do_jump():
 	life.food-=1.5
+	jump_buffer=0.0
+	coyote=0.0
 	grounded=false
-	if inside:jump_speed=2.94
-	else:velocity.y=5.95
+	was_grounded=false
+	air_time=0.0
+	velocity.y=JUMP_SPEED
 
 func seat():
 	if held>=0 or !inside or sleeping or roof or hammer:return false
@@ -116,22 +155,96 @@ func seat():
 	lift=0.
 	jump_speed=0.
 	grounded=true
+	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
 	update_pose()
 	return true
 
 func exit_walk(q):
 	inside=false
-	door_grace=.25
+	door_grace=.28
 	grounded=false
-	position=car.to_global(q)
+	position=_find_safe_exit(car.to_global(q),q)
 	velocity=Vector3.FORWARD.rotated(Vector3.UP,car.rotation.y)*car.speed
+	velocity.y=0.0
 	yaw+=car.rotation.y
+	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
 	update_pose()
+
+func _find_safe_exit(wp:Vector3,local_q:Vector3)->Vector3:
+	# step out along the door's outward axis while staying inside the door's lateral span,
+	# so the capsule clears the RV collider yet can walk straight back in through the door.
+	var space=get_world_3d().direct_space_state
+	if space==null:return wp
+	var shape=CapsuleShape3D.new();shape.radius=.29;shape.height=1.74
+	var qshape=PhysicsShapeQueryParameters3D.new()
+	qshape.shape=shape;qshape.collision_mask=1|32;qshape.exclude=[get_rid()]
+	var out_local:=Vector3.ZERO
+	if absf(local_q.x)>=absf(local_q.z) and absf(local_q.x)>0.55:
+		out_local=Vector3(signf(local_q.x),0.0,0.0)
+	elif absf(local_q.z)>0.55:
+		out_local=Vector3(0.0,0.0,signf(local_q.z))
+	else:
+		out_local=Vector3(0.0,0.0,-1.0)
+	var lat_local:=Vector3(-out_local.z,0.0,out_local.x)
+	var basis:Basis=car.global_transform.basis
+	var cands:Array=[local_q]
+	for d in [0.08,0.22,0.36,0.50,0.66]:
+		cands.append(local_q+out_local*d)
+	for d in [0.22,0.38,0.54]:
+		for lat in [-0.14,0.14,0.26,-0.26]:
+			cands.append(local_q+out_local*d+lat_local*lat)
+	for lq in cands:
+		var cand:Vector3=car.to_global(lq)
+		var gh=GameState.height_at(cand.x,cand.z)
+		if cand.y<gh+0.015:cand.y=gh+0.015
+		qshape.transform=Transform3D(Basis.IDENTITY,cand+Vector3.UP*.9)
+		if space.intersect_shape(qshape,1).is_empty():return cand
+	return wp
+
+func _try_step_up(move_vec:Vector3,max_step:=0.30)->bool:
+	# capsule-friendly step assist for curbs / small trimesh seams (never launches upward)
+	if move_vec.length()<0.001:return false
+	var col=KinematicCollision3D.new()
+	var from=global_transform
+	var up=Vector3.UP*max_step
+	if test_move(from,up,col):
+		up=col.get_travel()
+		if up.y<0.055:return false
+	var t=from.translated(up)
+	var horiz=Vector3(move_vec.x,0.0,move_vec.z)
+	if test_move(t,horiz,col):return false
+	t=t.translated(horiz)
+	var rq=PhysicsRayQueryParameters3D.create(t.origin+Vector3.UP*(max_step+0.06),t.origin-Vector3.UP*(max_step+0.18),1|2|32,[get_rid()])
+	var hit=get_world_3d().direct_space_state.intersect_ray(rq)
+	if hit.is_empty():return false
+	var hp:Vector3=hit.position
+	if hp.y<global_position.y+0.035 or hp.y>global_position.y+max_step+0.04:return false
+	if Vector3(hit.normal).y<0.66:return false
+	global_position=Vector3(t.origin.x,hp.y,t.origin.z)
+	velocity.y=0.0
+	grounded=true;was_grounded=true
+	return true
+
+func _unstuck_nudge(dir:Vector3):
+	if stuck_cooldown>0.0:return
+	var lat=Vector3(-dir.z,0.0,dir.x)
+	if lat.length()<0.01:lat=Vector3.RIGHT
+	lat=lat.normalized()
+	for off in [0.14,-0.14,0.24,-0.24]:
+		var m=lat*off+Vector3.UP*0.035
+		if !test_move(global_transform,m):
+			global_position+=m
+			stuck_cooldown=1.2
+			return
+	stuck_cooldown=1.2
 
 func step(dt):
 	welding=maxf(0.,welding-dt)
 	strike=maxf(0.,strike-dt)
-	if plan>=0 and car.cabin.pieces[plan].placed:plan=-1
+	shake_clock+=dt
+	land_shake=maxf(0.0,land_shake-dt*4.6)
+	stuck_cooldown=maxf(0.0,stuck_cooldown-dt)
+	if plan>=0 and plan<car.cabin.pieces.size() and car.cabin.pieces[plan].placed:plan=-1
 	if climb!=0.:
 		progress=minf(1.,progress+dt*.77)
 		var h=smoothstep(0.,1.,progress) if climb>0 else 1.-smoothstep(0.,1.,progress)
@@ -151,66 +264,82 @@ func step(dt):
 		lift=clampf(lift+jump_speed*dt,0.,.32)
 		grounded=lift<=0.
 		if grounded:jump_speed=0.
-		var q=offset+direction*dt*2.85
 		if roof:
+			var q=offset+direction*dt*2.85
 			q.y=3.04+lift
-			if absf(q.x)<.68 and (absf(q.z-3.65)<.48 or absf(q.z+1.35)<.48):q.y+=.185
 			q=car.rig.roof_step(q,offset,lift)
-			if car.cabin.open and absf(q.x)<.62 and q.z>.64 and q.z<2.06:
-				q.x=offset.x
-				q.z=offset.z
+			if car.cabin and car.cabin.pieces[2].placed and car.cabin.pieces[2].on:pass
+			# roof hatch is no longer a fixed fixture; walking on the roof stops at edges.
+			if absf(q.x)>car.rig.main_box().size.x*.5-.2 or q.z<-.4 or q.z>car.rig.main_box().end.z-.2:
+				q=offset
 			offset=q
 			update_pose()
 			return
-		q.y=.72+lift
-		var entry=car.rig.skin.passage(q)
-		var side=entry!=0
-		var rear=car.rig.skin.rear_pass(q.x)
-		if side and q.x*entry>1.61:
-			q.x=1.99*entry
-			exit_walk(q)
+		var room=car.rig.room_key_at(offset)
+		if room=="":room="cabin"
+		var floor_y=car.rig.room_floor(room)
+		var q=offset+direction*dt*2.85
+		# Floors / upper levels: pick the highest supporting floor below the head.
+		var support=car.rig.floor_below(Vector3(q.x,offset.y,q.z),room,offset.y)
+		q.y=support
+		var mv=car.rig.inside_move(offset,q,room)
+		if mv.get("exit",false):
+			exit_walk(mv.point)
 			return
-		if rear and q.z>5.73:
-			q.z=6.27
-			exit_walk(q)
-			return
-		q.z=clampf(q.z,-2.26,5.8 if rear else 5.41)
-		q=car.rig.cabin_step(q,offset,side)
-		if absf(q.z-4.56)<.82:q.x=clampf(q.x,-1.02,1.02) # wheel housings only
-		q.z=maxf(q.z,-1.648)
-		if q.z< -1.08:q.x=clampf(q.x,.09,.81)
-		elif q.z<-.77:q.x=maxf(q.x,-.28)
-		if car.cabin.blocked(q):
-			if !car.cabin.blocked(Vector3(q.x,q.y,offset.z)):q.z=offset.z
-			elif !car.cabin.blocked(Vector3(offset.x,q.y,q.z)):q.x=offset.x
+		var nq:Vector3=mv.q
+		var new_room=String(mv.room)
+		var new_floor=car.rig.room_floor(new_room)
+		# Keep the player's vertical offset relative to the floor.
+		var rel_y=offset.y-(floor_y+0.) if new_room==room else 0.
+		nq.y=new_floor+maxf(0.,lift)
+		# Furniture + structural partition collision, with axis sliding.
+		var blocked_now=car.cabin.blocked(nq) or car.rig.inside_blocked(nq,new_room)
+		if blocked_now:
+			var try_x=Vector3(nq.x,offset.y,offset.z)
+			var try_z=Vector3(offset.x,offset.y,nq.z)
+			if !car.cabin.blocked(try_x) and !car.rig.inside_blocked(try_x,new_room):
+				nq=try_x;nq.y=new_floor+maxf(0.,lift)
+			elif !car.cabin.blocked(try_z) and !car.rig.inside_blocked(try_z,new_room):
+				nq=try_z;nq.y=new_floor+maxf(0.,lift)
 			else:
-				q.x=offset.x
-				q.z=offset.z
-		# Step onto real loads wherever the player packed them. Lower the head
-		# slightly for tall cases so walking under the roof remains possible.
-		var rise=car.rig.height_at(q)
-		q.y=.72+maxf(lift,rise)
-		offset=q
+				nq=offset
+				nq.y=floor_y+maxf(0.,lift)
+		offset=nq
 	else:
 		var local=car.to_local(position)
 		var move=car.global_basis.inverse()*direction
-		var entry=car.rig.skin.passage(local)
-		var side=entry!=0 and local.x*entry>1.45 and absf(local.x)<2.12 and move.x*entry<-.2
-		var rear=car.rig.skin.rear_pass(local.x) and local.z>5.6 and local.z<6.38 and move.z<-.2
-		if door_grace<=0 and local.y<1.02 and local.y>-.45 and (side or rear):
+		var enter={}
+		if door_grace<=0 and local.y<1.45 and local.y>-.45:
+			enter=car.rig.try_enter(local,move)
+		if enter.get("enter",false):
 			inside=true
-			offset=Vector3(1.23*entry,.72,local.z) if side else Vector3(local.x,.72,5.48)
+			var room=String(enter.room)
+			var pnt:Vector3=enter.q
+			offset=Vector3(pnt.x,car.rig.room_floor(room),pnt.z)
 			yaw-=car.rotation.y
 			velocity=Vector3.ZERO
 			lift=0.
 			jump_speed=0.
 			grounded=true
+			jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
 		else:
+			# coyote time + jump buffering: jump() only queues a request, executed here when grounded / just left a ledge
+			jump_buffer=maxf(0.0,jump_buffer-dt)
+			if grounded:coyote=COYOTE_TIME
+			else:coyote=maxf(0.0,coyote-dt)
+			if jump_buffer>0.0 and coyote>0.0 and life.food>=1.5:
+				_do_jump()
 			var goal=direction*(7.5 if running and held<0 and life.food>0 else 4.75)
-			var rate=dt*(38. if grounded else 14.)
+			var rate=dt*(42. if grounded else 15.)
 			velocity.x=move_toward(velocity.x,goal.x,rate)
 			velocity.z=move_toward(velocity.z,goal.z,rate)
-			velocity.y-=16.*dt
+			# physical jump arc: lighter gravity while rising & holding, heavier when falling or cut short
+			var grav:=GRAVITY_RISE if (velocity.y>0.0 and jump_held) else (GRAVITY_RISE*2.7 if velocity.y>0.0 else GRAVITY_FALL)
+			velocity.y=maxf(velocity.y-grav*dt,-24.0)
+			var prev_pos=position
+			var want_move=Vector2(velocity.x,velocity.z)*dt
+			var vy_before=velocity.y
+			var was_on_floor=grounded
 			move_and_slide()
 			for i in get_slide_collision_count():
 				var hit=get_slide_collision(i)
@@ -219,10 +348,43 @@ func step(dt):
 					var push=-hit.get_normal()
 					var pressure=clampf(goal.dot(push)-other.linear_velocity.dot(push),0.,5.)
 					other.apply_impulse(push*pressure*minf(other.mass*.26,1.4),hit.get_position()-other.global_position)
-			grounded=is_on_floor()
-			position.x=clampf(position.x,-8.65,25.)
-			position.z=clampf(position.z,GameState.END_Z-4,GameState.START_Z+5)
-			if position.y< -2.:position.y=GameState.elevation(position.z)+1.
+			var on_floor=is_on_floor()
+			if on_floor:
+				# landing impact -> subtle camera shake, scaled by fall speed
+				if !was_on_floor and air_time>0.055 and vy_before<-1.8:
+					var impact=clampf((-vy_before-1.0)/8.0,0.0,1.6)
+					land_shake=maxf(land_shake,0.30+impact*0.62)
+					shake_clock=0.0
+				air_time=0.0
+				if velocity.y<0.0:velocity.y=0.0
+				grounded=true
+			else:
+				grounded=false
+				air_time+=dt
+			# anti-snag: step over small lips; if still wedged, gently nudge sideways (never pops upward)
+			var dh=Vector2(position.x-prev_pos.x,position.z-prev_pos.z)
+			var want_len=want_move.length()
+			if grounded and want_len>0.004:
+				var along=dh.dot(want_move.normalized())
+				if along<want_len*0.30:
+					blocked_time+=dt
+					if blocked_time>0.055:
+						var move_dir=Vector3(want_move.x,0.0,want_move.y).normalized()
+						if _try_step_up(move_dir*clampf(maxf(want_len*2.0,0.32),0.0,0.46)):
+							blocked_time=0.0
+					if blocked_time>0.38:
+						_unstuck_nudge(Vector3(want_move.x,0.0,want_move.y).normalized())
+						blocked_time=0.0
+				else:
+					blocked_time=0.0
+			else:
+				blocked_time=maxf(0.0,blocked_time-dt*2.5)
+			position.z=clampf(position.z,GameState.WORLD_MIN_Z+1.,GameState.WORLD_MAX_Z-1.)
+			position.x=clampf(position.x,GameState.WORLD_MIN_X+1.,GameState.WORLD_MAX_X-1.)
+			var gh=GameState.height_at(position.x,position.z)
+			if position.y<gh-12.:
+				position.y=gh+1.
+				velocity.y=0.0
 	update_pose()
 
 func pack():

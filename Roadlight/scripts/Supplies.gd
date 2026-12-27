@@ -7,7 +7,8 @@ var taken=0
 
 func _ready():
 	for i in GameState.STOPS+1:
-		var stand=Vector3(6.55,0.,-i*GameState.DISTANCE+2.55)
+		var stand=GameState.supply_position(i)
+		stand.y=GameState.height_at(stand.x,stand.z)
 		G.part(self,stand+Vector3.UP*.39,Vector3(.61,.78,1.54),"1f545b","enamel")
 		G.part(self,stand+Vector3.UP*.79,Vector3(.68,.064,1.61),"c08252","oak")
 		G.wall(self,stand+Vector3.UP*.41,Vector3(.68,.82,1.61))
@@ -19,8 +20,50 @@ func _ready():
 			item.set_meta("supply",goods.size())
 			goods.append(item)
 			model(G.group(item,Vector3.DOWN*dim.y*.5),KINDS[j])
+	build_drink_tray()
+
+func build_drink_tray():
+	# small walnut tasting tray on the Lakeside Tavern bar top (all 16 fictional brands available in rotation)
+	var base=drink_spot-Vector3(0,.16,0)
+	drink_tray=G.group(self,base)
+	G.part(drink_tray,Vector3(0,.025,0),Vector3(.32,.05,.64),"7b4d2d","oak",.022)
+	G.part(drink_tray,Vector3(0,.054,0),Vector3(.26,.016,.56),"99623a","oak",.008)
+	for i in 4:
+		var b=G.group(drink_tray,Vector3(0,.065,-.21+i*.14))
+		G.cyl(b,Vector3.UP*.09,.030,.18,DRINK_GLASS[(i*3+2)%DRINK_COUNT],1.,16)
+		G.cyl(b,Vector3.UP*.21,.013,.06,DRINK_GLASS[(i*3+2)%DRINK_COUNT],1.,12)
+		G.cyl(b,Vector3.UP*.245,.017,.022,"b68a4a",1.,12)
+		G.cyl(b,Vector3.UP*.09,.032,.075,DRINK_LABEL[(i*3+2)%DRINK_COUNT],1.,16)
+		G.cyl(b,Vector3.UP*.115,.033,.016,DRINK_ACCENT[(i*3+2)%DRINK_COUNT],1.,16)
+
+func next_drink():
+	return DRINK_START+drink_cursor%DRINK_COUNT
+
+func drink_target(p):
+	if p.driving() or p.hammer or p.held>=0 or p.sleeping or p.climb!=0.:return false
+	var origin=p.eye()
+	var d=drink_spot-origin
+	var depth=d.dot(p.aim())
+	if depth<=0. or depth>2.7:return false
+	return (d-p.aim()*depth).length()<.30
+
+func drink_pickup(p):
+	var kind=next_drink()
+	if !p.life.add(kind):return "背包空间不足"
+	drink_cursor=(drink_cursor+1)%DRINK_COUNT
+	return S.NAMES[kind]+" 已放入背包"
 
 func model(item,kind):
+	if kind>=14:
+		var hi=kind-14
+		var h=SIZES[kind].y; var r=SIZES[kind].x*.30
+		var g=G.group(item,Vector3.DOWN*h*.5)
+		G.cyl(g,Vector3.UP*h*.34,r,h*.62,DRINK_GLASS[hi],1.,16)
+		G.cyl(g,Vector3.UP*h*.77,r*.45,h*.26,DRINK_GLASS[hi],1.,12)
+		G.cyl(g,Vector3.UP*h*.93,r*.52,h*.055,DRINK_ACCENT[hi],1.,12)
+		G.cyl(g,Vector3.UP*h*.36,r*1.02,h*.26,DRINK_LABEL[hi],1.,16)
+		G.cyl(g,Vector3.UP*h*.36,r*1.03,h*.045,DRINK_ACCENT[hi],1.,16)
+		return
 	if kind>=5:
 		var size=SIZES[kind]
 		G.part(item,Vector3.UP*size.y*.5,size,S.COLORS[kind])
@@ -90,8 +133,18 @@ func pickup(p,i):
 # Cabin and roof items ride in the car frame until explicitly lifted.
 const LIMIT=48
 const FIRST_DROP=360
-const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19),Vector3(.31,.2,.23),Vector3(.21,.16,.26),Vector3(.26,.16,.26),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22)]
-const WEIGHTS=[.31,.45,.53,.84,.65,1.2,.8,1.,.5,.2,.36,.38,.38,.25]
+const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19),Vector3(.31,.2,.23),Vector3(.21,.16,.26),Vector3(.26,.16,.26),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),
+Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16)]
+const WEIGHTS=[.31,.45,.53,.84,.65,1.2,.8,1.,.5,.2,.36,.38,.38,.25,
+.9,.95,.9,.95,1.15,1.2,1.1,1.05,1.0,1.0,1.25,1.1,1.05,1.2,1.05,1.0]
+const DRINK_GLASS=["8f4b20","8f4b20","2f5e3c","27585a","234d37","55242b","c3d0c9","bccbc4","2f5e3c","27585a","213740","8f4b20","8f4b20","bccbc4","8f4b20","bccbc4"]
+const DRINK_LABEL=["efe7d3","efe7d3","efe7d3","efe7d3","efe3cc","5a2328","efece0","2b4741","1e3b30","efe5cf","1b303c","e6dac3","2a2622","eee3ce","f2e7c9","352a1f"]
+const DRINK_ACCENT=["e09a4a","e09a4a","2e7772","2e7772","b4543c","d9a45b","5f897c","c9b77a","c17a45","c17a45","b68a4a","b68a4a","c79a52","c79a52","d9a441","d9a441"]
+const DRINK_START=14
+const DRINK_COUNT=16
+var drink_cursor=0
+var drink_spot=Vector3(12.05,1.53,-6.37)
+var drink_tray:Node3D
 var dropped=[]
 var loose=[]
 

@@ -1,10 +1,11 @@
 extends RefCounted
-# Endpoint 0 is the house battery. 1 is the alternator, 2..15 furniture,
-# 20+ are modules and 100+ are independent dashboard switches.
+## Electrical / engine / cooking / control wiring.
+## Endpoints: 0 house battery, 1 engine alternator, 2..N-1 furniture serials,
+## 40/41 side & rear door group, 42 lights, 43 horn, 100..107 dashboard controls.
 const G=preload("res://scripts/Geo.gd")
+const DB=preload("res://scripts/Installables.gd")
 const Packing=preload("res://scripts/Packing.gd")
 const KEYS=["side","rear","lamp","interior","fan","horn","aux1","aux2"]
-const Spec=preload("res://scripts/Furnishing.gd")
 const BANK=Vector3(1.364,1.89,3.01)
 const MOTOR=Vector3(0,1.01,-3.61)
 const CAP=1200.
@@ -31,7 +32,7 @@ var drop_meta={}
 var jobs={}
 var book
 var ballast=0.
-var rated=800.
+var rated=820.
 
 func _init(world):
 	w=world
@@ -96,38 +97,52 @@ func restore(data):
 	drop_meta=data[9].duplicate(true)
 	aux.visible=console
 
+func _furniture_endpoint(id:int) -> bool:
+	return id>=2 and id<DB.furniture_count()
+
 func name_of(id):
 	if id<0:return "未选择"
 	if id==0:return "生活电源"
 	if id==1:return "发电机"
-	if id<16:return room.LABEL[id]
-	if id>=10000:return w.rig.title(id-10000)
-	if id>=200:return ("附加窗 " if w.rig.skin.extra_live(id-200) and w.rig.skin.extra[id-200][0] else "卷帘门 ")+str(id-199)
-	if id>=100:return ["前门键","尾门键","车灯键","顶灯键","风扇键","喇叭键","A1","A2"][id-100]
+	if _furniture_endpoint(id):return room.LABEL[id]
 	if id>=40 and id<44:return ["侧门","尾门","车灯","喇叭"][id-40]
-	return w.rig.NAMES[id-20]
+	if id>=100 and id<108:return ["前门键","尾门键","车灯键","顶灯键","风扇键","喇叭键","A1","A2"][id-100]
+	return "端点"
 
 func at(id):
 	if id==0:return BANK
 	if id==1:return MOTOR
-	if id<16:return room.pieces[id].pos
-	if id>=10000:return w.rig.parts[id-10000].pos
-	if id>=200:return w.rig.skin.extra_center(id-200)
-	if id>=100:
+	if _furniture_endpoint(id):return room.pieces[id].pos
+	if id in [40,41]:
+		# nearest openable door surface (fallback to old lever area)
+		for e in w.rig.extensions:
+			var d=w.rig.ext_def(e)
+			if d.get("type","")=="opening" and d.get("opens",false):
+				var n=w.rig.face_normal(e.face)
+				if (id==41 and n.z>.9) or (id==40 and absf(n.x)>.9):
+					var info=w.rig.face_info(e.host,e.face)
+					return w.rig.face_point(info,e.u,e.v)
+		return Vector3(1.49,1.64,-1.15) if id==40 else Vector3(.2,1.6,5.7)
+	if id in [42,43]:return Vector3(.2,1.1,-3.535)
+	if id>=100 and id<108:
 		for c in car.controls:
 			if c.key==KEYS[id-100] and c.p.z< -2.:return c.p
-	if id in [40,41]:return car.leaf_hits[id-40].position
-	if id in [42,43]:return Vector3(.2,1.1,-3.535)
-	return w.rig.parts[id-20].pos if w.rig.parts.has(id-20) else Vector3.ZERO
+	return Vector3.ZERO
 
 func installed(id):
 	if id in [0,1,42,43]:return true
-	if id in [40,41]:return w.rig.doors[id-40]>=0
-	if id>=10000:return w.rig.parts.has(id-10000)
-	if id>=200:return w.rig.skin.extra_live(id-200)
+	if id in [40,41]:
+		for e in w.rig.extensions:
+			var d=w.rig.ext_def(e)
+			if d.get("type","")=="opening" and d.get("opens",false):
+				var n=w.rig.face_normal(e.face)
+				if (id==40 and absf(n.x)>.9) or (id==41 and n.z>.9):return true
+		return false
 	if id>=100:return id<106 or console
-	if id>=20:return w.rig.parts.has(id-20)
-	return id>=2 and id<room.pieces.size() and room.pieces[id].placed and room.pieces[id].hp>0
+	if _furniture_endpoint(id):
+		var p=room.pieces[id]
+		return p.placed and p.hp>0
+	return false
 
 func disconnect_device(id):
 	cables.erase(id)
@@ -147,13 +162,9 @@ func socket(p):
 	if p.inside and aim_box(p,BANK,Vector3(.21,.48,.42)):return 0
 	if !p.inside and car.to_local(p.position).z< -3.45 and aim_box(p,MOTOR,Vector3(1.24,.64,.4),4.6):return 1
 	var k=room.hit(p)
-	if k in [2,3,10,11,12,13,14]:return k
-	var hit=w.rig.target(p)
-	if hit:
-		if hit.has("extra"):return 200+hit.extra
-		if hit.leaf>=0:return 40+hit.leaf
-		if w.rig.parts.has(hit.id) and w.rig.parts[hit.id].k in [3,7]:return w.rig.port(hit.id)
-		if hit.at.z< -3.25:return 42 if absf(hit.at.x)>.68 else 1
+	if k>=2 and k<DB.furniture_count():
+		var d=DB.furniture_def(k)
+		if d.has("watts") or d.has("generate") or d.get("interact","") in ["lamp","fan","cook","cooler","awning"]:return k
 	return -1
 
 func wire(p,id):
@@ -164,40 +175,45 @@ func wire(p,id):
 	var first=p.pin_a
 	p.pin_a=-1
 	if first==id or !installed(first) or !installed(id):return "端点无效"
-	var line=cables
-	var endpoint=id if first==0 else first
 	if p.signal_mode:
 		var key=id if id>=100 and id<108 else first
 		if key<100 or key>107:return "控制线一端须为按钮"
-		endpoint=first if key==id else id
-		if (endpoint>=10000 and w.rig.parts[endpoint-10000].k==7) or endpoint in [0,1,10,12,37] or (endpoint>=100 and endpoint<200):return "请选择可控设备"
-		line=bindings[key-100]
-	elif (id!=0 and first!=0) or (endpoint>=40 and endpoint<10000) or endpoint==13:return "电力线一端须为生活电源"
-	if endpoint in line:
-		line.erase(endpoint)
+		var endpoint=first if key==id else id
+		if endpoint<2 or endpoint>=100 or !_furniture_endpoint(endpoint):return "请选择可控设备"
+		var line=bindings[key-100]
+		if endpoint in line:
+			line.erase(endpoint)
+			return "已断开 "+name_of(endpoint)
+		line.append(endpoint)
+		return "已连接 "+name_of(first)+"  ·  "+name_of(id)
+	# Power wiring
+	var endpoint=id if first==0 else first
+	if id!=0 and first!=0:return "电力线一端须为生活电源"
+	if endpoint==0:return "端点无效"
+	if endpoint==1:
+		pass # engine generator to house battery
+	elif !_furniture_endpoint(endpoint):return "请选择可接电的家具设备"
+	if endpoint in cables:
+		cables.erase(endpoint)
 		return "已断开 "+name_of(endpoint)
-	line.append(endpoint)
+	cables.append(endpoint)
 	return "已连接 "+name_of(first)+"  ·  "+name_of(id)
 
 func switch_device(id):
 	if !installed(id):return
-	if id>=10000:
-		w.rig.interact(id-10000)
-	elif id>=200:
-		w.rig.skin.toggle_extra(id-200)
-	elif id in [40,41,42,43]:
-		car.operate(["side","rear","lamp","horn"][id-40])
-	elif id>=20:
-		w.rig.interact(id-20)
-	elif id in [2,3,11,14,13]:
-		var d=room.pieces[id]
-		if id==13 and !d.on:
-			var b=AABB(d.pos+Vector3(.04 if d.rot==0 else -1.68,-.32,-1.08),Vector3(1.64,.39,2.16))
-			if w.rig.occupied(b):return
-			for part in w.rig.parts.values():
-				if b.intersects(part.box):return
-		elif id!=13 and !powered(id):return
-		d.on=!d.on
+	if id in [40,41]:w.rig.toggle_door_group("side" if id==40 else "rear")
+	elif id==42:car.operate("lamp")
+	elif id==43:car.operate("horn")
+	elif _furniture_endpoint(id):
+		var d=DB.furniture_def(id)
+		var p=room.pieces[id]
+		if d.get("interact","")=="awning":
+			p.on=!p.on
+			room.refresh(id)
+			return
+		if !powered(id):return
+		if d.get("interact","")=="sleep":return
+		p.on=!p.on
 		room.refresh(id)
 
 func button(key):
@@ -210,23 +226,25 @@ func targets(key):
 	return "、".join(names) if names else "未绑定"
 
 func operation(p,id):
+	var d=DB.furniture_def(id)
 	if id==10:
 		if !powered(10):return "厨具未通电"
 		p.cook=[0,0,-1,0.,0,0.]
 		return "烹饪台"
-	if id!=13 and !powered(id):return "请将设备接入有电的生活电源"
+	if d.get("interact","")=="awning":
+		var piece=room.pieces[id]
+		piece.on=!piece.on
+		room.refresh(id)
+		return name_of(id)+(" 已展开" if piece.on else " 已收起")
+	if !powered(id):return "请将设备接入有电的生活电源"
 	switch_device(id)
 	return name_of(id)+(" 已开启" if room.pieces[id].on else " 已关闭")
 
 func capacity():
-	var total=w.rig.mass
-	for d in w.grid.loads.values():total+=w.cargo.weight(d.kind)
-	for b in w.cargo.goods.values():
-		var q=car.to_local(b.position)
-		if absf(q.x)<1.52 and q.z> -3. and q.z<5.75 and q.y>.65:total+=b.mass
-	ballast=total
 	rated=820. if engine_type==1 else 1720.
-	return total/rated
+	var report=w.rig.weight_report()
+	ballast=report.total
+	return ballast/rated
 
 func factor():
 	if wear[engine_type-1]<=0 or engine_temp>=123. or GameState.fuel<=0:return 0.
@@ -245,28 +263,22 @@ func tick(dt):
 	engine_temp=lerpf(engine_temp,thermal,1.-exp(-dt*.035))
 	if running:wear[engine_type-1]=maxf(0.,wear[engine_type-1]-dt*(.003+maxf(0.,engine_temp-98.)*.018))
 	production=gen
-	if installed(12) and cables.has(12) and room.pieces[12].pos.y>2.85:production+=Spec.SPECS[12].generate
-	for panel in w.rig.parts.values():
-		if panel.k==7 and cables.has(w.rig.port(panel.id)) and w.rig.hp[panel.id]>0:production+=345.
+	# Solar furniture generates when wired and healthy.
+	for k in DB.furniture_count():
+		var d=DB.furniture_def(k)
+		if !d.has("generate"):continue
+		var piece=room.pieces[k]
+		if piece.placed and piece.hp>0 and powered(k):production+=d.generate
 	demand=0.
-	for id in Spec.SPECS.size():
-		var spec=Spec.SPECS[id]
-		if !spec.has("watts"):continue
-		var d=room.pieces[id]
-		if !powered(id) and d.on:
-			d.on=false
-			room.refresh(id)
-		if spec.has("start") and powered(id):
-			var temp=room.environment_at(id).temperature
-			if temp>spec.start:d.on=true
-			if temp<spec.stop:d.on=false
-		if d.on or (id==10 and !jobs.is_empty()):demand+=spec.watts
-	for d in w.rig.parts.values():
-		if d.k==3 and d.on:
-			if !powered(w.rig.port(d.id)):d.on=false
-			else:demand+=212.
+	for k in DB.furniture_count():
+		var d=DB.furniture_def(k)
+		if !d.has("watts"):continue
+		var piece=room.pieces[k]
+		if !powered(k) and piece.on:
+			piece.on=false
+			room.refresh(k)
+		if piece.placed and (piece.on or (k==10 and !jobs.is_empty())):demand+=d.watts
 	charge=clampf(charge+dt*(production*.9-demand/.92)/3600.,0.,CAP)
-	for k in room.STORAGE:room.lockers[k].perish(dt,k==11 and room.pieces[11].on)
 	for p in w.players.values():
 		if p.cook:
 			if !powered(10) or p.position.distance_to(car.to_global(at(10)))>4.:
@@ -323,7 +335,7 @@ func cook(p,key):
 	var kind=10 if pair==[0,1] else 11 if pair==[1,2] else 13 if pair==[0,4] else 12
 	var bag=p.life
 	var backup=bag.pack_items()
-	var grade=clampi(roundi(Spec.SPECS[10].skill+minf(1.,bag.ability*.08)+c[5]*.64),0,3)
+	var grade=clampi(roundi(DB.furniture_def(10).watts*0+DB.furniture_def(10).get("skill",.1)+minf(1.,bag.ability*.08)+c[5]*.64),0,3)
 	for row in [a,b]:bag.erase_item(bag.items.find(row))
 	cancel_cook(p)
 	if !bag.add(kind,grade):
@@ -364,15 +376,16 @@ func fit_motor(p,body,kind):
 	if !opened:return "先打开车头检修盖"
 	if body.position.distance_to(car.to_global(MOTOR))>1.48:return "将引擎靠近检修口"
 	if absf(car.speed)>.15:return "发动机运转中，先停车"
-	if kind-18==engine_type:return "已安装同款引擎"
+	var new_type=kind-Packing.ENGINE+1
+	if new_type==engine_type:return "已安装同款引擎"
 	var old=engine_type
-	engine_type=kind-18
+	engine_type=new_type
 	GameState.motor=1 if engine_type==1 else 3
 	wear[engine_type-1]=minf(wear[engine_type-1],body.hp)
 	var original=body.position
 	w.Gun.release(p,w.cargo.goods,false)
 	w.cargo.remove(body.get_meta("cid"))
-	var spare=w.cargo.create(w.cargo.free_id(),18+old,original)
+	var spare=w.cargo.create(w.cargo.free_id(),Packing.ENGINE+old-1,original)
 	spare.hp=maxi(1,roundi(wear[old-1]))
 	engine_temp=22.
 	return "更换完成，旧引擎已取出"
@@ -421,11 +434,10 @@ func action(p,key,value):
 	if p.gear>=0:return false
 	if p.hammer and key=="use" and p.plan<0:
 		var body=cargo_target(p)
-		if body and body.get_meta("kind") in range(3,19):
+		if body and body.get_meta("kind") in range(3,3+DB.furniture_count()):
 			var k=body.get_meta("kind")-3
 			w.cargo.remove(body.get_meta("cid"))
 			p.plan=k
-			if !w.rig.stored.has(k):w.rig.stored.append(k)
 			w.note(p,room.LABEL[k]+" · 已收纳，选择位置后按 E")
 			return true
 	if p.hammer:return false
@@ -440,10 +452,10 @@ func action(p,key,value):
 	if p.held in w.cargo.goods and key=="use":
 		var body=w.cargo.goods[p.held]
 		var kind=body.get_meta("kind")
-		if kind in [19,20] and hood_aim(p):
+		if kind in [Packing.ENGINE,Packing.ENGINE+1] and hood_aim(p):
 			w.note(p,fit_motor(p,body,kind))
 			return true
-		if kind==21 and aim_box(p,BANK,Vector3(.27,.59,.5)) and charge<CAP and body.position.distance_to(car.to_global(BANK))<1.8:
+		if kind==Packing.CELL and aim_box(p,BANK,Vector3(.27,.59,.5)) and charge<CAP and body.position.distance_to(car.to_global(BANK))<1.8:
 			charge=minf(CAP,charge+420.*body.hp/100.)
 			w.Gun.release(p,w.cargo.goods,false)
 			w.cargo.remove(body.get_meta("cid"))
