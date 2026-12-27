@@ -1,5 +1,5 @@
 extends Node
-## Verifies that the Lakeside inn & tavern (actual GLB meshes, no air-wall boxes)
+## Verifies that the Lakeside shops, motor hall, inn and tavern
 ## can be entered on foot and their external stairs climbed.
 var w
 class Probe extends CharacterBody3D:
@@ -43,17 +43,56 @@ func _ready():
 	# 4. Inn: external stairs -> veranda -> 2F open door -> 2F lounge
 	add_probe("inn external stairs -> 2F lounge",Vector3(15.22,0.2,-68.2),[Vector3(15.22,0.05,-69.0),Vector3(15.22,1.7,-72.8),Vector3(15.22,3.3,-75.9),Vector3(15.22,3.3,-78.7),Vector3(17.8,3.3,-78.7),Vector3(18.8,3.3,-76.5)],
 		func(p): return p.x>17.6 and p.y>3.0 and p.y<3.6)
+	var district=w.desert.get_node("SouthernQuay")
+	for key in ["coffee","clinic","cinema","record","market","book","post","boat","supply","motor"]:
+		var shop=district.get_node(key)
+		var x=4.5 if key=="motor" else 0.
+		var start=shop.to_global(Vector3(x,.14,2.5))
+		var goal=shop.to_global(Vector3(x,0,-5.0))
+		add_probe(key+" street -> interior",start,[goal],
+			func(p):return p.distance_to(goal)<.4 and p.y>.03)
+		if key in ["cinema","motor"]:continue
+		var back=shop.to_global(Vector3(0,0,-15.))
+		add_probe(key+" street -> back alley",start,[back],
+			func(p):return p.distance_to(back)<.4)
+		var stair_x={"coffee":6.32,"clinic":5.82,"record":5.82,"market":6.82,"book":6.12,"post":6.82,"boat":6.82,"supply":6.57}[key]
+		var route=[]
+		for local in [Vector3(0,0,-1.36),Vector3(stair_x,0,-1.36),Vector3(stair_x,4.15,-9.62),Vector3(stair_x-1.55,4.15,-9.62)]:
+			route.append(shop.to_global(local))
+		add_probe(key+" street -> upstairs",start,route,
+			func(p):return p.distance_to(route.back())<.4 and p.y>4.)
+	var garage=district.get_node("motor")
+	# Sweep the exact same clearance box and mask as VehicleController.
+	await get_tree().physics_frame
+	var q=PhysicsShapeQueryParameters3D.new()
+	q.collision_mask=32
+	q.shape=w.car.obstacle_box
+	var space=w.car.get_world_3d().direct_space_state
+	var blocked_lanes=0
+	for lane in [-4.5,4.5]:
+		for step in range(-44,12):
+			q.transform=garage.global_transform*Transform3D(Basis.IDENTITY,Vector3(lane,1.5,step*.5))
+			if !space.intersect_shape(q,1).is_empty():
+				print("FAIL RV clearance ",lane," at ",q.transform.origin)
+				blocked_lanes+=1
+				break
+	if blocked_lanes==0:print("PASS RV clearance in both motor hall lanes")
+
+	for lane in [-4.5,4.5]:
+		var exit_pos=garage.to_global(Vector3(lane,0,-21))
+		add_probe("garage through lane "+str(lane),garage.to_global(Vector3(lane,.14,3)),[exit_pos],
+			func(p):return p.distance_to(exit_pos)<.4)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true
 		for r in checks:
 			if not r.p.done:all_done=false
 		if all_done:break
-	var fails=0
+	var fails=blocked_lanes
 	for r in checks:
 		var p=r.p
 		var ok=bool(r.ok.call(p.position))
 		if not ok:fails+=1
 		print(("PASS " if ok else "FAIL ")+r["n"]+"  final="+str(p.position.snapped(Vector3(.01,.01,.01))))
-	print("SUMMARY pass=%d fail=%d" % [checks.size()-fails,fails])
+	print("SUMMARY pass=%d fail=%d" % [checks.size()+2-fails,fails])
 	get_tree().quit(1 if fails>0 else 0)

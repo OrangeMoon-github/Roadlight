@@ -4,7 +4,7 @@ const Glass=preload("res://scripts/Glass.gd")
 ## from the approved town-plan sheets: ground plate, streets, buildings,
 ## RV base bays, camps, fields, props and collision.
 const G=preload("res://scripts/Geo.gd")
-const LakesideStyle=preload("res://scripts/LakesideStyle.gd")
+const Quay=preload("res://scripts/Quay.gd")
 const TownArch=preload("res://scripts/TownArch.gd")
 const TownLife=preload("res://scripts/TownLife.gd")
 const PB=preload("res://scripts/PaintedBuilding.gd")
@@ -63,7 +63,7 @@ static func _plate(map:Node3D,t:Dictionary):
 	var cs=CollisionShape3D.new();var bs=BoxShape3D.new();bs.size=Vector3(360,.26,300);cs.shape=bs;body.add_child(cs)
 	cs.position=Vector3(0,float(t.y)-.13,0)
 	# town gateway sign at south entrance
-	var gw=G.group(g,Vector3(float(t.main_x)-float(t.x)+6.0,float(t.y),float(t.main_z)+124.0-float(t.z)))
+	var gw=G.group(g,Vector3((0.0 if t.id=="lakeside" else float(t.main_x))-float(t.x)+6.0,float(t.y),float(t.main_z)+124.0-float(t.z)))
 	var gm=PB.metal("3f5456",0.55,0.78);var gb=PB.metal("b58a52",0.55,0.8)
 	for sx in [0.0,5.4]:
 		TownArch._mcyl(gw,Vector3(sx,1.85,0),0.12,3.7,gm,Vector3.ZERO,12)
@@ -214,51 +214,32 @@ static func build(map:Node3D):
 
 # ---------------- LAKESIDE ----------------
 static func _build_lakeside(map:Node3D,t:Dictionary):
-	# streets
-	_street(map,t,[[150,-25],[150,0],[151,60],[150,120],[151,180],[150,255],[150,275]],9.0,"343c3d")
-	_street(map,t,[[150,188],[190,188],[232,192],[262,176]],6.0,"b08d5d")
-	_street(map,t,[[150,146],[160,146]],3.0,"a5916c")
-	_street(map,t,[[150,132],[178,132],[224,136],[244,132],[244,94]],2.2,"a5916c")
-	_street(map,t,[[188,146],[208,140],[226,136],[252,132],[264,130],[276,124]],2.2,"ab9a78")
-	_street(map,t,[[150,150],[126,150],[113,150]],5.0,"b08d5d")
-	# buildings
-	var blds=[
-		{x0=195,y0=196,x1=242,y1=232,h=5.2,kind="garage",roof_style="flat",wall="5f6d66",roof="b85f43",bays=3,label="主车库 & 回收站 01",sign="主车库 · 回收站 01",sign_px=.42,base="8a8577",trim="f2e8d4",accent="3f7b76",awning=false},
-		{x0=108,y0=170,x1=141,y1=197,h=4.4,kind="supply",roof_style="gable",wall="4e7a66",roof="3f5a52",label="补给站",sign="补给站 · 柴油/水",awning_col="3e6458",accent="3e6458",trim="f2e8d4"},
-		{x0=190,y0=102,x1=218,y1=124,h=3.8,kind="cafe",roof_style="gable",wall="d9c09a",roof="b76f4a",label="湖畔咖啡馆",sign="湖畔咖啡馆 · CAFE",awning_col="b86245",accent="b86245",trim="fff1dc"},
-		{x0=108,y0=88,x1=140,y1=110,h=3.8,kind="clinic",bespoke="clinic",roof_style="gable",wall="8ea79a",roof="566b62",label="诊所",sign="诊所 · 护林站 CLINIC",awning_col="59756a",accent="59756a",trim="f8f1df"},
-		{x0=82,y0=138,x1=108,y1=162,h=3.5,kind="boathouse",roof_style="gable",wall="8a6a4c",roof="5a4b3c",label="船屋",sign="湖湾码头 · 船屋",awning=false,accent="3f9a98",trim="efe4cf"},
-	]
-	for b in blds:_building(map,t,b)
+	Quay.build(map)
 	_build_lakeside_inn(map,t)
 	_build_lakeside_tavern(map,t)
-	_fuel_pump(map,t,162,181)
-	_yard_stuff(map,t,222,246,11)
+	_fuel_pump(map,t,159,206.5)
+	_yard_stuff(map,t,207,200,11)
 	_camp(map,t,Vector2(244,64),2,2,[Vector2(251,116),Vector2(267,120),Vector2(281,112)])
 	_ruin_church(map,t)
-	# RV parking sign is now a proper roadside board built by LakesideStyle (the old
-	# floating billboard label sat inside the paved lot and is removed)
-	var p=lp(t,172,63)
-	# street lamps & trees
-	for ly in [44,84,132,178,220,244]:
-		_street_lamp(map,t,143 if int(ly)%2==0 else 157,ly)
+	# Street trees frame the cross-streets, keeping the RV approaches clear.
+	for side in [-1,1]:
+		for z in [-89,-75,-59,-44,-33,-11,6,16,33,44]:
+			TownLife.tree(map,Vector3(side*6.45,.06,z),.86+.18*sin(z),absi(z)%2)
+		for z in [-51,-35,-8,11,40]:
+			TownLife.planter(map,Vector3(side*6.23,.06,z),PI*.5,1.84,"256462")
+		for z in [-41,-16,35]:
+			TownLife.bench(map,Vector3(side*6.25,.06,z),side*PI*.5)
+		for z in range(-87,47,9):
+			if abs(z+22)<6 or abs(z-22)<6 or abs(z+66)<6:continue
+			TownLife.tree(map,Vector3(side*(40.0+sin(z)*1.5),0,z),1.56+.46*cos(z),absi(z)%2)
 	for tp in [[42,220],[34,196],[120,232],[278,232],[300,176],[306,138],[270,236],[44,52],[84,40],[116,44],[128,232],[270,44],[300,108]]:
-		var pos=lp(t,tp[0],tp[1]);_tree3(map,pos,1.0+0.25*sin(tp[0]*1.3+tp[1]))
-	# boats on trailers next to boathouse
-	var bp=lp(t,96,124)
-	for i in 2:
-		var bg=G.group(map,bp+Vector3(i*5.5,0,0))
-		G.box(bg,Vector3(0,.8,0),Vector3(1.5,.5,4.2),"d9d6c8")
-		G.box(bg,Vector3(0,1.15,0),Vector3(1.2,.2,3.0),"447a84")
-		#G.box(bg,Vector3(0,1.05,0),Vector3(1.2,.2,3.0),"b4573e")
+		TownLife.tree(map,lp(t,tp[0],tp[1]),1.3+.25*sin(tp[0]*1.3+tp[1]))
 	# suspension test speed humps on the main street north of the town square
 	# (staggered left/right humps, matching the vehicle axle test)
 	_test_hump(map,Vector3(1.41,float(t.y),-11.0))
 	_test_hump(map,Vector3(-1.41,float(t.y),-15.0),-.153)
 	# lake jetty at actual Lake Waka shore (west of town)
 	_build_waka_jetty(map)
-	# Lakeside art-style pilot: sidewalks, facades, plaza, yards, props, trees
-	LakesideStyle.dress(map,t)
 
 static func _add_model_mesh_collision(model:Node3D,skip:Array=[])->void:
 	# Real physics from the visual meshes (no invisible box air walls).

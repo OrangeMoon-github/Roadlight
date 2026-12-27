@@ -115,7 +115,7 @@ func station_position(i:int) -> Vector3:
 
 func supply_position(i:int) -> Vector3:
 	match i:
-		0:return Vector3(18.0,0.0,22.0)
+		0:return Vector3(10.35,0.06,34.0)
 		1:return station_position(1)+Vector3(8.0,0.0,10.0)
 		2:return station_position(2)+Vector3(10.0,0.0,10.0)
 		_:return Vector3(120.0,0.0,-20.0)

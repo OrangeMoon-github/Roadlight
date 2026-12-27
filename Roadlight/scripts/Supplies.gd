@@ -8,7 +8,7 @@ var taken=0
 func _ready():
 	for i in GameState.STOPS+1:
 		var stand=GameState.supply_position(i)
-		stand.y=GameState.height_at(stand.x,stand.z)
+		stand.y=GameState.height_at(stand.x,stand.z)+(stand.y if i==0 else 0.)
 		G.part(self,stand+Vector3.UP*.39,Vector3(.61,.78,1.54),"1f545b","enamel")
 		G.part(self,stand+Vector3.UP*.79,Vector3(.68,.064,1.61),"c08252","oak")
 		G.wall(self,stand+Vector3.UP*.41,Vector3(.68,.82,1.61))

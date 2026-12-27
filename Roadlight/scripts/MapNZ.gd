@@ -186,7 +186,7 @@ func _load_data():
 	town_texs.clear()
 	for t in towns:
 		var gf=str(t.get("ground_file",""))
-		if gf!="":
+		if gf!="" and t.id!="lakeside": # Quay now has physical streets and paths.
 			town_texs.append(load(DATA+gf))
 		else:
 			town_texs.append(null)
@@ -1128,7 +1128,7 @@ func _build_lakeside_main_street():
 	var t=towns[0]
 	if str(t.id)!="lakeside":return
 	var pad_y=float(t.y)
-	var raw=[Vector2(0.0,87.5),Vector2(1.0,27.5),Vector2(0.0,-32.5),Vector2(1.0,-92.5),Vector2(0.0,-167.5)]
+	var raw=[Vector2(0.0,87.5),Vector2(0.0,27.5),Vector2(0.0,-32.5),Vector2(0.0,-92.5),Vector2(0.0,-167.5)]
 	# smooth Catmull-Rom samples through the existing street control points
 	var ctrl=[raw[0]*2.0-raw[1]]+raw+[raw[-1]*2.0-raw[-2]]
 	var dense=[]
