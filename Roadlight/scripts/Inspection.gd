@@ -145,7 +145,8 @@ func furniture_card(camera,cabin,k,p):
 	elif p.gear==cabin.car.rig.WELD:info.rows.append("长按左键 维修" if d.hp<cabin.def_of(k).hp else "无需维修")
 	else:
 		var verb=cabin.interaction(p,k) if d.hp else ""
-		info.rows.append(("E "+verb+"    " if verb else "")+"H 拆装    V 维修")
+		var extra="左键 床下储物    " if cabin.def_of(k).get("interact","")=="sleep" and cabin.def_of(k).has("locker") else ""
+		info.rows.append(("E "+verb+"    " if verb else "")+extra+"H 拆装    V 维修")
 	var dim=Vector2(328.,59.+info.rows.size()*23.)
 	var pos=pin-Vector2(dim.x*.5,dim.y+18.)
 	if pos.y<68.:

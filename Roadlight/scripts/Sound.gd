@@ -1,12 +1,65 @@
 extends Node
 var engine=AudioStreamPlayer.new()
 var tone=AudioStreamPlayer.new()
+var sfx_players:Array=[]
+var sfx_streams={}
 func _ready():
 	add_child(engine)
 	add_child(tone)
 	engine.stream=wave(true)
 	tone.stream=wave(false)
 	tone.volume_db=-16
+	for i in 4:
+		var pl=AudioStreamPlayer.new()
+		pl.volume_db=-9
+		add_child(pl)
+		sfx_players.append(pl)
+	sfx_streams["fire"]=sfx_wave("fire")
+	sfx_streams["hit"]=sfx_wave("hit")
+	sfx_streams["bounce"]=sfx_wave("bounce")
+
+func sfx_wave(kind:String)->AudioStreamWAV:
+	var w=AudioStreamWAV.new()
+	w.mix_rate=22050
+	w.format=AudioStreamWAV.FORMAT_16_BITS
+	var dur=.20 if kind=="fire" else .24 if kind=="hit" else .10
+	var count=int(22050*dur)
+	var buf=PackedByteArray()
+	buf.resize(count*2)
+	for i in count:
+		var t=float(i)/22050.0
+		var a=0.0
+		match kind:
+			"fire":
+				a=(sin(TAU*92*t)*.55+sin(TAU*184*t)*.25+sin(TAU*430*t)*.22+sin(TAU*760*t)*.12)*exp(-t*26.0)*minf(1.0,t*420.0)
+			"hit":
+				a=(sin(TAU*68*t)*.62+sin(TAU*136*t)*.28+sin(TAU*310*t)*.18)*exp(-t*17.0)*minf(1.0,t*300.0)
+			_:
+				a=(sin(TAU*340*t)*.36+sin(TAU*520*t)*.20)*exp(-t*48.0)*minf(1.0,t*600.0)
+		buf.encode_s16(i*2,clampi(int(24000.0*a),-32767,32767))
+	w.data=buf
+	return w
+
+func _play_sfx(kind:String,pitch:=1.0,vol:=0.0):
+	if DisplayServer.get_name()=="headless":return
+	var pl:AudioStreamPlayer=null
+	for q in sfx_players:
+		if !q.playing:pl=q;break
+	if pl==null:pl=sfx_players[0]
+	pl.stream=sfx_streams.get(kind)
+	if pl.stream==null:return
+	pl.pitch_scale=pitch
+	pl.volume_db=-9.0+vol
+	pl.play()
+
+func cannon_fire():
+	_play_sfx("fire",randf_range(.95,1.05),1.0)
+
+func cannon_hit(kill:=false,pitch:=1.0):
+	_play_sfx("hit",(.72 if kill else 1.0)*pitch,2.0)
+
+func cannon_bounce(v:=.5):
+	_play_sfx("bounce",.85+v*.55,-5.0)
 
 func wave(loop):
 	var w=AudioStreamWAV.new()

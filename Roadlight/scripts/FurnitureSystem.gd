@@ -481,6 +481,7 @@ func drawer(p,k:int) -> bool:
 
 func interaction(p,k:int) -> String:
 	var d=DB.furniture_def(k)
+	if d.get("interact","")=="sleep":return "睡觉"
 	if d.has("locker"):return "打开储物柜"
 	match d.get("interact",""):
 		"sleep":return "睡觉"
@@ -553,17 +554,24 @@ func action(p,act):
 		world.note(p,"家具损坏 · V 装备焊枪")
 		return
 	var d=DB.furniture_def(k)
+	if d.get("interact","")=="sleep":
+		if act=="grab":
+			# left click on the bed still opens its under-bed storage drawer
+			if d.has("locker"):world.open_storage(p,k)
+			return
+		for other in world.players.values():
+			if other.sleeping:return
+		p.sleeping=true
+		p.bed_return=p.offset
+		p.offset=q.pos+Vector3.UP*(SIZE[k].y*.5+.04)
+		p.update_pose()
+		return
 	if d.has("locker"):
 		world.open_storage(p,k)
 		return
 	match d.get("interact",""):
 		"sleep":
-			for other in world.players.values():
-				if other.sleeping:return
-			p.sleeping=true
-			p.bed_return=p.offset
-			p.offset=q.pos+Vector3.UP*(SIZE[k].y*.5+.04)
-			p.update_pose()
+			pass
 		"thermometer":
 			world.note(p,reading(k))
 		"awn":
@@ -952,8 +960,12 @@ func describe(p,ui):
 	highlighted=-1
 	if p.sleeping or p.climb!=0.:
 		if p.sleeping:
-			ui.detail.text="床上休息中 · 生命缓慢恢复"
-			ui.bottom.text="E 起身"
+			if world!=null and world.sleep_skip_active:
+				ui.detail.text="睡眠中… 正在快进时间"
+				ui.bottom.text="睡眠中"
+			else:
+				ui.detail.text="床上休息 · E 选择睡醒时间   Q 起身"
+				ui.bottom.text="E 睡觉（选择睡醒时间）   Q 起身"
 		else:
 			ui.detail.text="攀爬中";ui.bottom.text="正在穿过天窗"
 		ui.inspector.clear()
@@ -992,7 +1004,9 @@ func describe(p,ui):
 		return
 	var verb=interaction(p,k)
 	ui.detail.text=""
-	ui.bottom.text=("E "+verb+"     " if verb else "")+"H 拆装   ·   V 维修   ·   F 工坊"
+	var dd=DB.furniture_def(k)
+	var extra="左键 床下储物抽屉     " if dd.get("interact","")=="sleep" and dd.has("locker") else ""
+	ui.bottom.text=("E "+verb+"     " if verb else "")+extra+"H 拆装   ·   V 维修   ·   F 工坊"
 
 func _show_ghost(c:Vector3,b:Basis,size:Vector3,ok:bool):
 	if !ghost:_refresh_ghost()

@@ -77,6 +77,7 @@ var lakeside_paved_cell:float=0.5
 var lakeside_paved_w:int=0
 var lakeside_paved_h:int=0
 var road_half_cache=[]
+var ripples
 var water_mats:Array[ShaderMaterial]=[]
 var water_surface_nodes:Array=[]
 var water_disc_mesh:ArrayMesh
@@ -1086,7 +1087,8 @@ func _make_water(opts:Dictionary)->ShaderMaterial:
 	m.set_shader_parameter("wave_grad",load("res://assets/textures/water/water_wave_grad.png"))
 	m.set_shader_parameter("map_rect",Vector4(min_x,min_z,1.0/width_m,1.0/height_m))
 	for k in opts:
-		m.set_shader_parameter(k,opts[k])
+		if !str(k).begins_with("tide_"):m.set_shader_parameter(k,opts[k])
+	if opts.mode!=3:m.set_meta("surface_settings",opts)
 	cloud_receiver(m)
 	water_mats.append(m)
 	return m
@@ -1095,7 +1097,15 @@ func _make_water_disc_mesh()->ArrayMesh:
 	# Camera-following radial water grid: dense near the viewer for real geometric wave relief,
 	# coarse far rings out to the horizon. Displacement/normals are evaluated in world space.
 	if water_disc_mesh!=null:return water_disc_mesh
-	var radii=[0.0,0.8,1.6,2.4,3.2,4.2,5.4,6.8,8.4,10.2,12.4,15.0,18.0,21.5,25.5,30.0,35.0,41.0,48.0,56.0,65.0,76.0,88.0,102.0,118.0,136.0,157.0,181.0,208.0,239.0,275.0,316.0,363.0,417.0,479.0,550.0,632.0,726.0,834.0,958.0,1100.0,1264.0,1452.0,1668.0,1916.0,2200.0,2527.0,2902.0,3333.0,3828.0,4398.0,5050.0,5800.0,6700.0,7800.0,9200.0,11000.0,13500.0,17000.0,22000.0,30000.0]
+	# Dense inner rings (0.18-0.9m spacing) let contact ripple/wake crests displace real geometry near the camera.
+	var radii=[0.0]
+	var rr=0.0
+	while rr<20.0:
+		var step=0.18 if rr<3.0 else (0.28 if rr<6.5 else (0.45 if rr<11.0 else 0.90))
+		rr+=step
+		radii.append(rr)
+	for far_r in [21.5,25.5,30.0,35.0,41.0,48.0,56.0,65.0,76.0,88.0,102.0,118.0,136.0,157.0,181.0,208.0,239.0,275.0,316.0,363.0,417.0,479.0,550.0,632.0,726.0,834.0,958.0,1100.0,1264.0,1452.0,1668.0,1916.0,2200.0,2527.0,2902.0,3333.0,3828.0,4398.0,5050.0,5800.0,6700.0,7800.0,9200.0,11000.0,13500.0,17000.0,22000.0,30000.0]:
+		radii.append(far_r)
 	var seg=256
 	var verts=PackedVector3Array();var norms=PackedVector3Array();var idx=PackedInt32Array()
 	verts.append(Vector3.ZERO);norms.append(Vector3.UP)
@@ -1130,6 +1140,7 @@ func _add_water_plane(water_name:String,center_x:float,center_z:float,size_x:flo
 	mi.layers=8   # excluded from the reflection camera (avoid water reflecting itself)
 	add_child(mi)
 	water_surface_nodes.append(mi)
+	ripples.plane(mat,level,mat.get_meta("surface_settings"))
 	return mi
 
 func _nearest_water_level(pos:Vector3)->float:
@@ -1229,11 +1240,15 @@ func _build_river_mesh(r:Dictionary,mat:Material)->MeshInstance3D:
 	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=verts;arrays[Mesh.ARRAY_NORMAL]=norms;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=idx
 	var mesh=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	ripples.river(mat,verts,idx)
 	var mi=MeshInstance3D.new();mi.name="River_"+str(r.get("id",""));mi.mesh=mesh;mi.material_override=mat;mi.cast_shadow=0
 	add_child(mi)
 	return mi
 
 func _build_water():
+	ripples=preload("res://scripts/WaterRipples.gd").new()
+	add_child(ripples)
+	ripples.setup(self)
 	# sea: large flat plane clipped by terrain height in the shader
 	var sea_mat=_make_water({"mode":1,"sdf_channel":0,"shallow_color":Color("449fae"),"deep_color":Color("0c4a60"),"sand_color":Color("8a887c"),"depth_scale":0.6,"wave_scale":1.0,"tide_amp":0.10,"tide_speed":0.30,"tide_phase":0.7,"shore_softness":0.10})
 	_add_water_plane("Water_Sea",50.0,2087.5,42000.0,32000.0,float(water_levels["sea"]),sea_mat)

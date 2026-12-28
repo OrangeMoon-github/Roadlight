@@ -380,15 +380,18 @@ func action(p,act):
 				if other.roof or other.climb!=0.:return
 			open=!open
 	elif k>=CURTAIN:shades^=1<<(k-CURTAIN)
-	elif drawer(p,k):
-		world.open_storage(p,k)
 	elif k==1:
+		if act=="grab" and drawer(p,1):
+			world.open_storage(p,1)
+			return
 		for other in world.players.values():
 			if other.sleeping:return
 		p.sleeping=true
 		p.bed_return=p.offset
 		p.offset=pieces[1].pos+Vector3.UP*.30
 		p.update_pose()
+	elif drawer(p,k):
+		world.open_storage(p,k)
 	elif k in [2,3,10,13,14]:world.note(p,world.utility.operation(p,k))
 	elif k==4:world.note(p,reading())
 	elif k==0:
@@ -552,7 +555,8 @@ func interaction(p,k):
 	var running=pieces[k].on
 	var verb=["查看岛台","睡觉","关灯" if running else "开灯","关风扇" if running else "开风扇","读取温度",""][k] if k<6 else "打开柜子"
 	if k in [10,12,13,14,15]:verb={10:"烹饪",12:"查看发电板",13:"收放遮阳篷",14:"温控",15:"查看挂画"}[k]
-	if drawer(p,k):verb="打开储物柜"
+	if drawer(p,k) and k!=1:verb="打开储物柜"
+	if k==1:verb="睡觉"
 	return verb
 
 func describe(p,ui):

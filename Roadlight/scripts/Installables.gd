@@ -30,7 +30,7 @@ const FURNITURE = [
 	},
 	{
 		"id":"bed","model":"res://assets/models/furniture/bed.glb","name":"单人床","roles":["休息","储物"],"category":"休息",
-		"desc":"躺下可恢复生命，床下抽屉可以储物。","kg":29,"hp":110,"crate":2,
+		"desc":"睡一觉快速跳到清晨并恢复体力，床下抽屉可以储物。","kg":29,"hp":110,"crate":2,
 		"size":Vector3(.92,.54,2.06),"mount":["floor"],"locker":"bed","interact":"sleep",
 		"tags":["舒适"],"color":"f0c489"
 	},

@@ -29,7 +29,7 @@ func add_feed(parent,dim,z,eye,dir,resolution,fov):
 	view.gui_disable_input=true
 	add_child(view)
 	var cam=Camera3D.new()
-	cam.cull_mask=1|G.TREE_LAYER
+	cam.cull_mask=1|G.TREE_LAYER|16
 	cam.near=.06
 	cam.far=172.
 	cam.fov=fov

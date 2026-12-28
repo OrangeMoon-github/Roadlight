@@ -15,11 +15,13 @@ void vertex(){ world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
 // ---- Shared screen-space mirror reflection (buildings / street / lamps / trees) ----
 uniform float ssr_strength : hint_range(0.0, 3.0) = 1.0;
 uniform sampler2D ssr_depth : hint_depth_texture, filter_nearest, repeat_disable;
-vec3 glass_ssr(vec3 wpos, vec3 rdir, mat4 view_m, mat4 proj_m, mat4 inv_proj, out float hit_out) {
+vec3 glass_ssr(vec3 wpos, vec3 rdir, mat4 view_m, mat4 proj_m, mat4 inv_proj, int max_steps, float step_mul, out float hit_out) {
 	hit_out = 0.0;
+	if (max_steps <= 0) { return vec3(0.0); }
 	vec3 ro = wpos + rdir * 0.05;
 	float t = 0.32;
 	for (int i = 0; i < 18; i++) {
+		if (i >= max_steps) { break; }
 		vec3 p = ro + rdir * t;
 		vec4 pv = view_m * vec4(p, 1.0);
 		vec4 clip = proj_m * pv;
@@ -43,7 +45,7 @@ vec3 glass_ssr(vec3 wpos, vec3 rdir, mat4 view_m, mat4 proj_m, mat4 inv_proj, ou
 			hit_out = edge;
 			return textureLod(screen_texture, uv, 0.6).rgb * edge;
 		}
-		t += max(0.42, t * 0.20);
+		t += max(0.42, t * 0.20) * step_mul;
 	}
 	return vec3(0.0);
 }
@@ -60,8 +62,17 @@ void fragment(){
 	float sky=smoothstep(-.14,.24,r.y);
 	vec3 sky_col=mix(vec3(.034,.076,.12),vec3(.44,.71,.94),sky);
 	// moderate mirror reflection of street / opposite buildings / trees (original strength)
+	// distance-adaptive SSR: full 18 steps near, coarse 9 steps at 42-68m, sky/sun-only beyond 68m
+	float cam_dist=distance(world_pos,CAMERA_POSITION_WORLD);
+	int sr_steps=18;float sr_step_mul=1.0;float sr_fade=1.0;
+	if(cam_dist>42.0){sr_steps=9;sr_step_mul=1.55;sr_fade=0.80;}
+	if(cam_dist>68.0){sr_steps=0;sr_fade=0.0;}
 	float sr_hit=0.0;
-	vec3 sr_col=glass_ssr(world_pos,r,glass_view_m,glass_proj_m,INV_PROJECTION_MATRIX,sr_hit);
+	vec3 sr_col=vec3(0.0);
+	if(sr_steps>0){
+		sr_col=glass_ssr(world_pos,r,glass_view_m,glass_proj_m,INV_PROJECTION_MATRIX,sr_steps,sr_step_mul,sr_hit);
+		sr_col*=sr_fade;sr_hit*=sr_fade;
+	}
 	vec3 refl=mix(sky_col*1.35,sr_col*vec3(1.02,1.04,1.07),sr_hit);
 	// reflected sunlight glints + broad glossy sheen
 	vec3 to_cam=normalize(CAMERA_POSITION_WORLD-world_pos);

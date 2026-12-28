@@ -32,6 +32,29 @@ var host_continue
 var notes
 var haul_label
 var clock_label
+var hitmarker
+var hit_flash=0.0
+var hit_kill=false
+var damage_veil
+var damage_t=0.0
+var arena_button
+var hip_reticle
+var cannon_mode=false
+var aiming_mode=false
+var hip_radius=26.0
+var hip_kick=0.0
+var weapon_panel
+var weapon_button
+var weapon_labels={}
+var hit_damage
+var sleep_layer
+var sleep_bg
+var sleep_title
+var sleep_sub
+var sleep_pick_layer
+var sleep_pick_now
+var sleep_pick_target
+var sleep_pick_dur
 
 func layer():
 	var c=Control.new()
@@ -73,12 +96,12 @@ func label(parent,words,x,y,w,h,fs,col=Cream,align=0,ax=0,ay=0):
 	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	return place(l,x,y,w,h,ax,ay)
 
-func button(parent,words,x,y,w,action,main=false):
+func button(parent,words,x,y,w,action,main=false,fs=18):
 	var b=Button.new()
 	parent.add_child(b)
 	b.text=words
 	b.add_theme_font_override("font",Bold)
-	b.add_theme_font_size_override("font_size",18)
+	b.add_theme_font_size_override("font_size",fs)
 	b.add_theme_stylebox_override("normal",style(Honey if main else "254352ed"))
 	b.add_theme_stylebox_override("hover",style("ffda83" if main else "346572"))
 	b.add_theme_stylebox_override("pressed",style("db8840" if main else "187875"))
@@ -90,6 +113,14 @@ func button(parent,words,x,y,w,action,main=false):
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.pressed.connect(func(): chosen.emit(action))
 	return b
+
+class HipReticle extends Control:
+	var radius:=26.0
+	func _draw():
+		var c=size*0.5
+		# large circular hip-fire reticle: soft dark edge + warm cream ring
+		draw_arc(c,radius,0.0,TAU,72,Color(0.03,0.08,0.11,0.58),5.0,true)
+		draw_arc(c,radius,0.0,TAU,72,Color(0.98,0.93,0.80,0.95),2.0,true)
 
 func _ready():
 	front=layer()
@@ -152,27 +183,83 @@ func _ready():
 	dot=label(game,"+",-22,-24,44,48,28,Cream,1,.5,.5)
 	dot.add_theme_color_override("font_outline_color",Color(Ink))
 	dot.add_theme_constant_override("outline_size",5)
+	hitmarker=label(game,"+",-25,-25,50,50,36,Cream,1,.5,.5)
+	hitmarker.add_theme_color_override("font_outline_color",Color(Ink))
+	hitmarker.add_theme_constant_override("outline_size",6)
+	hitmarker.rotation=PI*.25
+	hitmarker.pivot_offset=Vector2(25,25)
+	hitmarker.hide()
+	hit_damage=label(game,"",26,-52,150,36,22,Cream,0,.5,.5)
+	hit_damage.add_theme_color_override("font_outline_color",Color(Ink))
+	hit_damage.add_theme_constant_override("outline_size",6)
+	hit_damage.hide()
+	hip_reticle=HipReticle.new()
+	game.add_child(hip_reticle)
+	hip_reticle.radius=hip_radius
+	place(hip_reticle,-50,-50,100,100,.5,.5)
+	hip_reticle.visible=false
 	prompt=panel(game,-345,-88,690,59,"102833ed",.5,1)
 	bottom=label(prompt,"",0,0,690,59,18,Cream,1)
 	detail=label(game,"",-428,-137,856,38,19,"fff7d6",1,.5,1)
 	detail.add_theme_color_override("font_outline_color",Color(Ink))
 	detail.add_theme_constant_override("outline_size",7)
+	damage_veil=ColorRect.new()
+	game.add_child(damage_veil)
+	damage_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	damage_veil.color=Color(0.85,0.12,0.08,0.0)
+	damage_veil.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	speed=panel(game,26,-135,212,108,"102833eb",0,1)
 	meter=label(speed,"",16,5,188,57,32,Honey)
 	notes=label(speed,"",16,61,186,36,15)
+	# Sleep time-skip overlay (below pause layer / world map so menus stay on top)
+	sleep_layer=layer()
+	sleep_bg=ColorRect.new()
+	sleep_layer.add_child(sleep_bg)
+	sleep_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sleep_bg.color=Color(0.018,0.040,0.068,0.0)
+	sleep_bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	sleep_title=label(sleep_layer,"睡眠中…",-300,-94,600,78,46,Cream,1,.5,.5)
+	sleep_sub=label(sleep_layer,"",-340,0,680,46,22,Honey,1,.5,.5)
+	sleep_layer.hide()
+	# Wake-up time picker (shown after lying on the bed; E confirms, Q wakes, A/D W/S adjust)
+	sleep_pick_layer=layer()
+	var sp_veil=ColorRect.new()
+	sleep_pick_layer.add_child(sp_veil)
+	sp_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sp_veil.color=Color(0.027,0.067,0.11,0.72)
+	sp_veil.mouse_filter=Control.MOUSE_FILTER_STOP
+	var sp=panel(sleep_pick_layer,-300,-196,600,392,Ink,.5,.5,14)
+	label(sp,"选择睡醒时间",0,10,600,44,28,Honey,1)
+	sleep_pick_now=label(sp,"",0,52,600,24,15,"d1c6ac",1)
+	sleep_pick_target=label(sp,"",0,74,600,60,40,Honey,1)
+	sleep_pick_dur=label(sp,"",0,132,600,26,16,Cream,1)
+	button(sp,"-1时",28,166,124,"sleep_hour_dec")
+	button(sp,"-15分",164,166,124,"sleep_time_dec")
+	button(sp,"+15分",300,166,124,"sleep_time_inc")
+	button(sp,"+1时",436,166,124,"sleep_hour_inc")
+	label(sp,"A/D 或 ← → 调整 15 分钟    W/S 或 ↑ ↓ 调整 1 小时    E 开始睡觉    Q 起身",0,216,600,24,13,"d1c6ac",1)
+	button(sp,"06:30 清晨",28,246,124,"sleep_at_630",false,16)
+	button(sp,"08:00 白昼",164,246,124,"sleep_at_800",false,16)
+	button(sp,"12:00 正午",300,246,124,"sleep_at_1200",false,16)
+	button(sp,"18:00 黄昏",436,246,124,"sleep_at_1800",false,16)
+	button(sp,"开始睡觉",60,320,220,"sleep_confirm",true,19)
+	button(sp,"起身",320,320,220,"sleep_cancel",false,19)
+	sleep_pick_layer.hide()
 	pause_layer=layer()
 	var veil=ColorRect.new()
 	pause_layer.add_child(veil)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.color=Color("07111cb7")
-	pause_dialog=panel(pause_layer,-201,-205,402,410,Ink,.5,.5,12)
+	pause_dialog=panel(pause_layer,-201,-241,402,482,Ink,.5,.5,12)
 	var dialog=pause_dialog
-	label(dialog,"余晖公路",0,17,402,65,33,Honey,1)
-	label(dialog,"联机时世界继续运行，旅途自动存档",0,85,402,33,16,Cream,1)
-	button(dialog,"返回公路",47,130,308,"resume",true)
-	button(dialog,"视角设置",47,188,308,"view_open")
-	button(dialog,"回到主菜单",47,246,308,"back")
-	button(dialog,"退出游戏",47,304,308,"quit")
+	label(dialog,"余晖公路",0,10,402,62,32,Honey,1)
+	label(dialog,"联机时世界继续运行，旅途自动存档",0,66,402,28,15,Cream,1)
+	button(dialog,"返回公路",47,100,308,"resume",true)
+	button(dialog,"视角设置",47,155,308,"view_open")
+	weapon_button=button(dialog,"武器组装",47,210,308,"weapon_open")
+	arena_button=button(dialog,"战斗测试场",47,265,308,"arena")
+	button(dialog,"回到主菜单",47,320,308,"back")
+	button(dialog,"退出游戏",47,375,308,"quit")
 	# First-person view settings overlay (opened from pause dialog)
 	view_panel=panel(pause_layer,-235,-252,470,504,Ink,.5,.5,12)
 	label(view_panel,"视角设置",0,16,470,58,30,Honey,1)
@@ -194,10 +281,140 @@ func _ready():
 	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,345,216,"view_invert")
 	button(view_panel,"恢复默认",28,410,190,"view_reset")
 	button(view_panel,"返回",236,410,206,"view_close",true)
+	# Modular weapon assembly panel (barrel / body / magazine)
+	weapon_panel=panel(pause_layer,-310,-231,620,462,Ink,.5,.5,12)
+	label(weapon_panel,"武器组装",0,8,620,54,30,Honey,1)
+	var wrows=[["barrel","枪管",54],["body","枪身",132],["mag","发射物仓",210]]
+	for r in wrows:
+		var slot=str(r[0]);var yy=int(r[2])
+		label(weapon_panel,str(r[1]),28,yy+4,90,38,18,Cream,0)
+		button(weapon_panel,"<",120,yy,44,"weapon_%s_prev"%slot)
+		weapon_labels[slot+"_name"]=label(weapon_panel,"",168,yy,260,40,19,Honey,1)
+		button(weapon_panel,">",430,yy,44,"weapon_%s_next"%slot)
+		weapon_labels[slot+"_desc"]=label(weapon_panel,"",28,yy+42,562,26,14,Cream,0)
+	weapon_labels["stat1"]=label(weapon_panel,"",28,282,584,28,15,Honey,1)
+	weapon_labels["stat2"]=label(weapon_panel,"",28,310,584,28,14,Cream,1)
+	button(weapon_panel,"恢复默认",70,380,220,"weapon_reset")
+	button(weapon_panel,"返回",330,380,220,"weapon_close",true)
+	weapon_panel.hide()
 
 func show_view_settings(on:bool):
 	view_panel.visible=on
 	pause_dialog.visible=!on
+	if on and weapon_panel!=null:weapon_panel.hide()
+
+func show_weapon_panel(on:bool):
+	if weapon_panel==null:return
+	weapon_panel.visible=on
+	if on:
+		view_panel.visible=false
+		pause_dialog.visible=false
+	else:
+		pause_dialog.visible=true
+
+func refresh_weapon_panel(data:Dictionary):
+	if weapon_labels.is_empty():return
+	for slot in ["barrel","body","mag"]:
+		if weapon_labels.has(slot+"_name"):weapon_labels[slot+"_name"].text=str(data.get(slot+"_name",""))
+		if weapon_labels.has(slot+"_desc"):weapon_labels[slot+"_desc"].text=str(data.get(slot+"_desc",""))
+	if weapon_labels.has("stat1"):weapon_labels["stat1"].text=str(data.get("stat1",""))
+	if weapon_labels.has("stat2"):weapon_labels["stat2"].text=str(data.get("stat2",""))
+
+func set_sleep_overlay(alpha:float,clock_text:String):
+	if sleep_layer==null:return
+	sleep_layer.visible=alpha>0.004
+	var hide_hud:bool=bool(sleep_layer.visible)
+	if dot!=null:dot.visible=!hide_hud
+	if hip_reticle!=null and hide_hud:hip_reticle.visible=false
+	if detail!=null:detail.visible=!hide_hud
+	if prompt!=null:prompt.visible=!hide_hud
+	if bottom!=null:bottom.visible=!hide_hud
+	if !sleep_layer.visible:return
+	sleep_bg.color=Color(0.018,0.040,0.068,clampf(alpha,0.0,0.86))
+	sleep_sub.text=clock_text
+
+func set_arena_mode(on:bool):
+	if arena_button!=null:arena_button.text="返回房车" if on else "战斗测试场"
+
+func set_cannon_mode(on:bool):
+	cannon_mode=on
+	if !on:aiming_mode=false
+	if dot!=null:dot.add_theme_color_override("font_color",Color(Honey) if on else Color(Cream))
+	if hip_reticle!=null and !on:hip_reticle.hide()
+
+func set_aim_mode(on:bool):
+	aiming_mode=on
+	if hip_reticle!=null and on:hip_reticle.hide()
+
+func set_hip_reticle_radius(r:float):
+	hip_radius=r
+	if hip_reticle!=null:
+		hip_reticle.radius=r
+		hip_reticle.queue_redraw()
+
+func cannon_fire_pulse():
+	hip_kick=1.0
+
+func player_hit():
+	damage_t=.34
+	if damage_veil!=null:damage_veil.color=Color(.88,.13,.08,.20)
+
+func combat_hit(kill:bool,headshot:bool,damage:float=0.0,zone:String="body"):
+	hit_flash=.30
+	hit_kill=kill
+	if hitmarker==null:return
+	var col:Color=Color("ff7a55") if kill else (Honey if headshot else Cream)
+	hitmarker.add_theme_color_override("font_color",col)
+	hitmarker.visible=true
+	hitmarker.scale=Vector2(1.25,1.25) if kill else Vector2.ONE
+	hitmarker.modulate.a=1.0
+	if hit_damage!=null:
+		hit_damage.text=("%d"%roundi(damage)) if damage>0.0 else ""
+		hit_damage.add_theme_color_override("font_color",col)
+		hit_damage.visible=true
+		hit_damage.modulate.a=1.0
+
+func hide_sleep_hud():
+	if hitmarker!=null:hitmarker.hide()
+	if hit_damage!=null:hit_damage.hide()
+	if hip_reticle!=null:hip_reticle.hide()
+	if dot!=null:dot.hide()
+	if detail!=null:detail.hide()
+	if prompt!=null:prompt.hide()
+	if bottom!=null:bottom.hide()
+
+func show_sleep_time(on:bool):
+	if sleep_pick_layer==null:return
+	sleep_pick_layer.visible=on
+	if on:
+		hide_sleep_hud()
+	elif (sleep_layer==null or !sleep_layer.visible) and (pause_layer==null or !pause_layer.visible):
+		if dot!=null:dot.show()
+		if detail!=null:detail.show()
+		if prompt!=null:prompt.show()
+		if bottom!=null:bottom.show()
+
+func refresh_sleep_time(now_hour:float,target_hour:float,delta_hours:float):
+	if sleep_pick_now==null:return
+	var next_day:bool=int(floor(now_hour+delta_hours))>=24
+	sleep_pick_now.text="现在  %s  %s"%[_hhmm(now_hour),_phase(now_hour)]
+	sleep_pick_target.text="%s%s  %s"%["次日 " if next_day else "",_hhmm(target_hour),_phase(target_hour)]
+	var h=int(floor(delta_hours))
+	var m=int(round((delta_hours-float(h))*60.0))
+	if m>=60:h+=1;m=0
+	var dur="%d 小时"%h
+	if m>0:dur+=" %d 分"%m
+	sleep_pick_dur.text="睡眠时长  %s   ·   醒来后自动起床"%dur
+
+func _hhmm(h:float)->String:
+	return "%02d:%02d"%[int(floor(fposmod(h,24.0)))%24,int(floor(fposmod(h,1.0)*60.0))]
+
+func _phase(h:float)->String:
+	h=fposmod(h,24.0)
+	if h>=5.0 and h<7.5:return "清晨"
+	if h>=7.5 and h<17.5:return "白昼"
+	if h>=17.5 and h<20.0:return "黄昏"
+	return "夜晚"
 
 func refresh_view_settings(fov:float,sens:float,invert:bool,bob:float,shake:float,sway:float):
 	view_labels["fov"].text="%d°"%roundi(fov)
@@ -211,7 +428,13 @@ func title_mode():
 	inspector.clear()
 	game.hide()
 	pause_layer.hide()
+	set_sleep_overlay(0.0,"")
+	if sleep_pick_layer!=null:sleep_pick_layer.hide()
+	if hitmarker!=null:hitmarker.hide()
+	if hit_damage!=null:hit_damage.hide()
 	show_view_settings(false)
+	if weapon_panel!=null:weapon_panel.hide()
+	if hip_reticle!=null:hip_reticle.hide()
 	front.show()
 	wait_cancel.hide()
 	for o in options:
@@ -223,7 +446,13 @@ func title_mode():
 func in_game():
 	front.hide()
 	pause_layer.hide()
+	set_sleep_overlay(0.0,"")
+	if sleep_pick_layer!=null:sleep_pick_layer.hide()
+	if hitmarker!=null:hitmarker.hide()
+	if hit_damage!=null:hit_damage.hide()
 	show_view_settings(false)
+	if weapon_panel!=null:weapon_panel.hide()
+	if hip_reticle!=null:hip_reticle.hide()
 	game.show()
 
 func waiting():
@@ -255,7 +484,47 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		haul_label.add_theme_color_override("font_color",Color("ff8663") if report.used_ratio>1. else Honey)
 		haul_label.visible=true
 	else:haul_label.visible=false
-	dot.show()
+	var hud_hidden:bool=(sleep_layer!=null and sleep_layer.visible) or (sleep_pick_layer!=null and sleep_pick_layer.visible)
+	var center_ok:bool=!hud_hidden
+	if hud_hidden:
+		dot.hide()
+		if hip_reticle!=null:hip_reticle.hide()
+	elif cannon_mode:
+		# hip-fire: only a large circular reticle; aiming down sights: hide HUD reticle, use iron sights
+		dot.hide()
+		if hip_reticle!=null:
+			hip_reticle.visible=!aiming_mode
+			if hip_reticle.visible:
+				hip_kick=maxf(0.0,hip_kick-dt*5.5)
+				hip_reticle.radius=hip_radius+hip_kick*4.5
+				hip_reticle.queue_redraw()
+	else:
+		dot.show()
+		if hip_reticle!=null:hip_reticle.hide()
+	if damage_veil!=null:
+		if damage_t>0.0:
+			damage_t=maxf(0.0,damage_t-dt)
+			var dk=clampf(damage_t/.34,0.0,1.0)
+			damage_veil.color=Color(.88,.13,.08,.20*dk*(dk*.4+.6))
+		elif damage_veil.color.a>0.0:damage_veil.color=Color(.88,.13,.08,0.0)
+	if hitmarker!=null:
+		if hit_flash>0.0:
+			hit_flash=maxf(0.0,hit_flash-dt)
+			hitmarker.visible=hit_flash>0.0 and center_ok
+			if hitmarker.visible:
+				var k=clampf(hit_flash/.30,0.0,1.0)
+				hitmarker.modulate.a=k
+				var scl=1.0+(1.0-k)*.45+(0.25 if hit_kill else 0.0)
+				hitmarker.scale=Vector2(scl,scl)
+				if hit_damage!=null:
+					hit_damage.visible=true
+					hit_damage.modulate.a=k
+					hit_damage.position.y=-52.0-(1.0-k)*18.0
+			else:
+				if hit_damage!=null:hit_damage.hide()
+		else:
+			hitmarker.hide()
+			if hit_damage!=null:hit_damage.hide()
 	var mp=GameState.map_node
 	if mp!=null and clock_label!=null:
 		if mp.has_method("get_clock_text"):clock_label.text=mp.get_clock_text()

@@ -1,0 +1,628 @@
+extends Node
+## Physics-driven potato launcher combat + modular weapon assembly (barrel / body / magazine).
+## Default build: China-Lake-inspired single-shot launcher, transparent plastic barrel, short lobbed arc.
+const G=preload("res://scripts/Geo.gd")
+const EnemyBody=preload("res://scripts/EnemyBody.gd")
+const PotatoProjectile=preload("res://scripts/PotatoProjectile.gd")
+const CombatArena=preload("res://scripts/CombatArena.gd")
+const Parts=preload("res://scripts/WeaponParts.gd")
+const WeaponModel=preload("res://scripts/WeaponModel.gd")
+const MAX_ENEMIES=4
+const PUMP_TIME=0.34
+const CONFIG_PATH="user://weapon_config.cfg"
+var w
+var cannon:Node3D
+var cannon_base_pos=Vector3(.285,-.245,-.50)
+var cannon_base_rot=Vector3(.035,.165,-.020)
+const CANNON_SCALE=0.86
+const ADS_SIGHT_Y=0.200
+var ads_pos=Vector3(0.0,-0.173,-0.39)
+var ads_rot=Vector3.ZERO
+var aiming=false
+var aim_test=false
+var ads_blend=0.0
+var cannon_active=false
+var cooldown=0.0
+var recoil=0.0
+var flash_t=0.0
+var bob_t=0.0
+var muzzle_light:OmniLight3D
+var muzzle_flash:MeshInstance3D
+var muzzle_z=-.64
+var pump_node:Node3D
+var pump_base_z=0.0
+var enemies:Array=[]
+var projectiles:Array=[]
+var rng=RandomNumberGenerator.new()
+var arena
+var arena_active=false
+var arena_return={}
+var arena_respawn_timer=0.0
+# modular build & ammo
+var parts={"barrel":"barrel_single","body":"body_single","mag":"mag_single"}
+var _stats={}
+var ammo_in_mag=1
+var reloading=false
+var reload_t=0.0
+var pump_t=0.0
+
+func setup(main_node):
+	w=main_node
+	rng.randomize()
+	_load_config()
+	_stats=Parts.stats(parts.barrel,parts.body,parts.mag)
+	ammo_in_mag=int(_stats.capacity)
+	_build_cannon()
+	_sync_reticle_radius()
+	arena=CombatArena.new()
+	w.add_child(arena)
+	arena.build(w)
+
+# ---------------------------------------------------------------------------
+# Modular parts config / data
+# ---------------------------------------------------------------------------
+func _load_config():
+	var cf=ConfigFile.new()
+	if cf.load(CONFIG_PATH)!=OK:return
+	for slot in Parts.SLOTS:
+		var id=str(cf.get_value("weapon",slot,Parts.DEFAULTS[slot]))
+		if id in Parts.ids(slot):parts[slot]=id
+
+func _save_config():
+	var cf=ConfigFile.new()
+	for slot in Parts.SLOTS:cf.set_value("weapon",slot,parts[slot])
+	cf.save(CONFIG_PATH)
+
+func stats()->Dictionary:
+	return _stats
+
+func cycle_part(slot:String,direction:int):
+	if !Parts.SLOTS.has(slot):return
+	var ids=Parts.ids(slot)
+	if ids.is_empty():return
+	var i=ids.find(parts[slot])
+	if i<0:i=0
+	parts[slot]=ids[posmod(i+direction,ids.size())]
+	_save_config()
+	_on_parts_changed()
+
+func reset_parts():
+	for slot in Parts.SLOTS:parts[slot]=Parts.DEFAULTS[slot]
+	_save_config()
+	_on_parts_changed()
+
+func _on_parts_changed():
+	_stats=Parts.stats(parts.barrel,parts.body,parts.mag)
+	ammo_in_mag=int(_stats.capacity)
+	reloading=false
+	reload_t=0.0
+	cooldown=0.0
+	pump_t=0.0
+	_build_cannon()
+	_sync_reticle_radius()
+	_sync_aim_ui(false)
+	if w!=null and w.ui!=null and w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(cannon_active)
+
+func ui_data()->Dictionary:
+	var st=_stats
+	var mode="连发" if st.full_auto else ("泵动" if st.pump else "单发")
+	if int(st.pellets)>1:mode="%d管齐射"%int(st.pellets)
+	return {
+		"barrel_name":st.barrel_name,"barrel_desc":st.barrel_desc,
+		"body_name":st.body_name,"body_desc":st.body_desc,
+		"mag_name":st.mag_name,"mag_desc":st.mag_desc,
+		"stat1":"初速 %.0f m/s  ·  单发动能 %.0f J  ·  单发伤害 ≈ %.0f  ·  %s"%[float(st.velocity),float(st.kinetic),float(st.damage),mode],
+		"stat2":"投射物 %d 粒/发  ·  弹容 %d  ·  换弹 %.2fs  ·  重力下坠 ×%.1f"%[int(st.pellets),int(st.capacity),float(st.reload),float(st.gravity)],
+	}
+
+func _mode_text()->String:
+	var st=_stats
+	if int(st.pellets)>1:return "%d管齐射"%int(st.pellets)
+	if st.full_auto:return "连发"
+	if st.pump:return "泵动"
+	return "单发"
+
+func hud_status()->String:
+	var st=_stats
+	if reloading:return "%s  ·  装填中 %.1fs  ·  %s"%[st.barrel_name,maxf(reload_t,0.0),_mode_text()]
+	var stt="就绪" if (cooldown<=0.0 and ammo_in_mag>0) else "冷却"
+	return "%s  ·  %d/%d  ·  %s  ·  %s"%[st.barrel_name,ammo_in_mag,int(st.capacity),_mode_text(),stt]
+
+func hud_controls(arena_mode:=false)->String:
+	var s="左键 开火（%s）  右键 机瞄  R 换弹  X 收炮"%_mode_text()
+	if arena_mode:s+="  P 返回"
+	return s
+
+# ---------------------------------------------------------------------------
+# Model construction (delegated to WeaponModel: glass barrels, metal trims, iron sights)
+# ---------------------------------------------------------------------------
+func _build_cannon():
+	if cannon!=null and is_instance_valid(cannon):cannon.queue_free()
+	cannon=G.group(w.camera,cannon_base_pos)
+	cannon.rotation=cannon_base_rot
+	cannon.scale=Vector3(CANNON_SCALE,CANNON_SCALE,CANNON_SCALE)
+	cannon.visible=cannon_active
+	pump_node=null
+	pump_base_z=0.0
+	muzzle_z=-.675
+	var info=WeaponModel.build(cannon,str(parts.barrel),str(parts.body),str(parts.mag))
+	muzzle_z=float(info.get("muzzle_z",-.675))
+	pump_node=info.get("pump_node",null)
+	pump_base_z=float(info.get("pump_base_z",0.0))
+	var sy=float(info.get("sight_y",ADS_SIGHT_Y))
+	ads_pos=Vector3(0.0,-sy*CANNON_SCALE,-0.39)
+	# muzzle flash + light
+	muzzle_flash=G.oval(cannon,Vector3(0,.028,muzzle_z-.055),Vector3(.14,.14,.20),"ffd27a")
+	var fm=StandardMaterial3D.new()
+	fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color=Color("ffd27a")
+	fm.emission_enabled=true
+	fm.emission=Color("ffb55a")
+	fm.emission_energy_multiplier=3.0
+	fm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	muzzle_flash.material_override=fm
+	muzzle_flash.visible=false
+	muzzle_light=OmniLight3D.new()
+	muzzle_light.light_color=Color("ffbd6a")
+	muzzle_light.light_energy=0.0
+	muzzle_light.omni_range=4.5
+	muzzle_light.position=Vector3(0,.028,muzzle_z-.08)
+	cannon.add_child(muzzle_light)
+	muzzle_flash.layers=2
+	# subtle viewmodel-only fill light (light cull mask 2 = weapon layer only; never lights the world)
+	var fill=OmniLight3D.new()
+	fill.position=Vector3(.16,.28,.52)
+	fill.light_color=Color("ffe4c2")
+	fill.light_energy=.85
+	fill.omni_range=2.2
+	fill.omni_attenuation=1.4
+	fill.light_cull_mask=2
+	fill.shadow_enabled=false
+	cannon.add_child(fill)
+	if pump_node!=null:pump_node.position.z=pump_base_z
+
+func _sync_reticle_radius():
+	if w==null or w.ui==null or !w.ui.has_method("set_hip_reticle_radius"):return
+	var r:float=clampf(23.0+float(_stats.get("spread",.012))*240.0,24.0,38.0)
+	w.ui.set_hip_reticle_radius(r)
+
+func local_player():
+	if w==null:return null
+	return w.players.get(w.multiplayer.get_unique_id())
+
+func ready() -> bool:
+	return cooldown<=0.0 and !reloading and ammo_in_mag>0
+
+func toggle(p=null):
+	if p==null:p=local_player()
+	set_cannon(!cannon_active)
+
+func set_cannon(on:bool):
+	if on:
+		if w==null or !w.active or w.paused or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened) or w.tablet.opened:
+			return
+		var p=local_player()
+		if p==null or p.driving() or p.sleeping or p.climb!=0.0:
+			return
+		p.hammer=false
+		p.plan=-1
+		p.wire_tool=false
+		p.cook=[]
+		cooldown=0.0
+		reloading=false
+		reload_t=0.0
+		pump_t=0.0
+		ammo_in_mag=int(_stats.get("capacity",1))
+	cannon_active=on
+	if cannon!=null:cannon.visible=on
+	if on==false:
+		recoil=0.0
+		flash_t=0.0
+		aiming=false
+		aim_test=false
+		ads_blend=0.0
+		_sync_aim_ui(false)
+		if muzzle_light!=null:muzzle_light.light_energy=0.0
+		if muzzle_flash!=null:muzzle_flash.visible=false
+	if w!=null and w.ui!=null and w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(on)
+
+func on_play():
+	clear_world()
+	if arena!=null and arena.has_method("exit_space"):arena.exit_space()
+	arena_active=false
+	arena_return={}
+	arena_respawn_timer=0.0
+	cannon_active=false
+	cooldown=0.0
+	recoil=0.0
+	flash_t=0.0
+	reloading=false
+	reload_t=0.0
+	pump_t=0.0
+	ammo_in_mag=int(_stats.get("capacity",1))
+	aiming=false
+	aim_test=false
+	ads_blend=0.0
+	_sync_aim_ui(false)
+	if w!=null and w.fps_view!=null:w.fps_view.ads_blend=0.0
+	if cannon!=null:cannon.visible=false
+	if w!=null and w.ui!=null:
+		if w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(false)
+		if w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
+
+func clear_world():
+	for pr in projectiles:
+		if is_instance_valid(pr):pr.queue_free()
+	projectiles.clear()
+	for e in enemies:
+		if is_instance_valid(e):e.queue_free()
+	enemies.clear()
+
+func reset():
+	clear_world()
+	set_cannon(false)
+	if arena!=null and arena.has_method("exit_space"):arena.exit_space()
+	arena_active=false
+	arena_return={}
+	arena_respawn_timer=0.0
+	if cannon!=null:cannon.visible=false
+	cooldown=0.0
+	recoil=0.0
+	flash_t=0.0
+	reloading=false
+	reload_t=0.0
+	pump_t=0.0
+	ammo_in_mag=int(_stats.get("capacity",1))
+	aiming=false
+	aim_test=false
+	ads_blend=0.0
+	_sync_aim_ui(false)
+	if w!=null and w.fps_view!=null:w.fps_view.ads_blend=0.0
+	if muzzle_light!=null:muzzle_light.light_energy=0.0
+	if muzzle_flash!=null:muzzle_flash.visible=false
+	if w!=null and w.ui!=null and w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
+
+func start_reload():
+	if !cannon_active or reloading:return
+	var st=_stats
+	if ammo_in_mag>=int(st.capacity):return
+	reloading=true
+	reload_t=float(st.reload)
+	if w!=null and w.audio and w.audio.has_method("cannon_bounce"):w.audio.cannon_bounce(.3)
+
+func _sync_aim_ui(on:bool):
+	if w==null or w.ui==null:return
+	if w.ui.has_method("set_aim_mode"):w.ui.set_aim_mode(on)
+
+func update(dt:float):
+	if w==null:return
+	cooldown=maxf(0.0,cooldown-dt)
+	recoil=lerpf(recoil,0.0,1.0-exp(-dt*10.0))
+	if reloading:
+		reload_t=maxf(0.0,reload_t-dt)
+		if reload_t<=0.0:
+			reloading=false
+			ammo_in_mag=int(_stats.capacity)
+	if pump_t>0.0:pump_t=maxf(0.0,pump_t-dt)
+	if flash_t>0.0:
+		flash_t-=dt
+		if muzzle_light!=null:muzzle_light.light_energy=maxf(0.0,flash_t/.07*2.6)
+		if muzzle_flash!=null:
+			muzzle_flash.visible=flash_t>0.0
+			var kf=clampf(flash_t/.07,0.0,1.0)
+			muzzle_flash.scale=Vector3(.7+kf*.7,.7+kf*.7,.7+kf*.7)
+	else:
+		if muzzle_light!=null:muzzle_light.light_energy=0.0
+		if muzzle_flash!=null:muzzle_flash.visible=false
+	var p=local_player()
+	if !w.active:
+		if cannon_active:set_cannon(false)
+		return
+	if cannon_active and p!=null:
+		if p.driving() or p.sleeping or p.climb!=0.0 or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened):
+			set_cannon(false)
+	# aim-down-sights (hold right mouse) -> iron sights aligned to center + zoomed FOV
+	var want_aim:=false
+	if cannon_active and p!=null and !reloading and !p.driving() and !p.sleeping and p.climb==0.0 and !(w.editor and w.editor.active) and !w.tablet.opened:
+		if w.auto_test:want_aim=aim_test
+		elif !w.paused and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+			want_aim=Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		if w.paused:want_aim=false
+	if want_aim!=aiming:
+		aiming=want_aim
+		_sync_aim_ui(aiming)
+	ads_blend=move_toward(ads_blend,1.0 if aiming else 0.0,dt*(6.5 if aiming else 9.0))
+	if w.fps_view!=null:w.fps_view.ads_blend=ads_blend if cannon_active else 0.0
+	# viewmodel recoil / bob / reload dip / pump rack / ADS pose blend
+	if cannon!=null and cannon.visible and p!=null:
+		var aim_ease:float=ads_blend*ads_blend*(3.0-2.0*ads_blend)
+		var speed:float=Vector2(p.velocity.x,p.velocity.z).length() if !p.inside else 0.0
+		bob_t+=dt*(1.4+speed*1.35)
+		var amp:float=clampf(speed/4.2,0.0,1.0)*(0.0 if !p.grounded else 1.0)
+		var bob:Vector3=Vector3(sin(bob_t*.5)*.0045*amp,absf(sin(bob_t))*.0050*amp,0.0)*(1.0-aim_ease*.78)
+		bob+=Vector3(0.0,sin(bob_t*.35)*.0012*(1.0-aim_ease*.7),0.0)
+		var k:float=recoil
+		var reload_arc:float=0.0
+		if reloading:
+			var rr:float=reload_t/maxf(float(_stats.reload),.01)
+			reload_arc=clampf(sin(clampf(rr,0.0,1.0)*PI),0.0,1.0)
+		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(-reload_arc*.022,k*.030-reload_arc*.11,k*.115)
+		var hip_rot:Vector3=cannon_base_rot+Vector3(-k*.21-reload_arc*.42,k*.035-reload_arc*.16,k*.075+reload_arc*.28)
+		var ads_bob:Vector3=Vector3(sin(bob_t*.5)*.0010*amp,absf(sin(bob_t))*.0012*amp,0.0)*(1.0-aim_ease*.5)
+		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,k*.012-reload_arc*.10,k*.052)
+		var ads_r:Vector3=ads_rot+Vector3(-k*.12-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
+		cannon.position=hip_pos.lerp(ads_p,aim_ease)
+		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)
+		if pump_node!=null:
+			var pa:float=0.0
+			if pump_t>0.0:pa=sin(clampf(1.0-pump_t/PUMP_TIME,0.0,1.0)*PI)
+			pump_node.position.z=pump_base_z+pa*.105
+	# hold-to-fire only when a full-auto receiver is installed
+	if cannon_active and p!=null and !w.paused and !w.auto_test and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+		if _stats.get("full_auto",false) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and !w.tablet.opened and !(w.kit and w.kit.radial) and !p.cook:
+			fire(p)
+	projectiles=projectiles.filter(func(x):return is_instance_valid(x))
+	enemies=enemies.filter(func(x):return is_instance_valid(x))
+	if arena_active and !w.paused and p!=null and !(w.editor and w.editor.active):
+		_arena_update_keep(dt,p)
+
+func fire(p) -> bool:
+	if !cannon_active or p==null or w==null or !w.active or w.paused:return false
+	if cooldown>0.0 or reloading:return false
+	if ammo_in_mag<=0:
+		start_reload()
+		return false
+	if p.driving() or p.sleeping or p.climb!=0.0 or (w.editor and w.editor.active) or w.tablet.opened:return false
+	var st=_stats
+	var volley:=mini(int(st.pellets),ammo_in_mag)
+	cooldown=float(st.fire_delay)
+	recoil=clampf(1.0+float(volley-1)*.22+(.22 if st.pump else 0.0),.8,1.8)
+	flash_t=.07
+	if st.pump:pump_t=PUMP_TIME
+	if volley>=1:ammo_in_mag-=volley
+	if w.fps_view!=null and w.fps_view.has_method("kick"):
+		w.fps_view.kick(0.018+0.012*float(volley-1),rng.randf_range(-.006,.006))
+	var cam=w.camera
+	if cam==null:return false
+	var basis:Basis=cam.global_basis
+	var origin:Vector3=cam.global_position
+	var base_dir:Vector3=(-basis.z).normalized()
+	var world3d:World3D=w.get_world_3d()
+	var pv:Vector3=p.velocity if p is CharacterBody3D else Vector3.ZERO
+	# muzzle offsets in camera space (viewmodel right/up)
+	var spawn_base:Vector3=origin+basis.x*.115-basis.y*.075+base_dir*.62
+	if world3d!=null:
+		var q:=PhysicsRayQueryParameters3D.create(origin,origin+base_dir*.85,1|2|32)
+		var hit=world3d.direct_space_state.intersect_ray(q)
+		if !hit.is_empty():
+			var hd:float=origin.distance_to(hit.position as Vector3)
+			if hd<.62:spawn_base=origin+basis.x*.08-basis.y*.06+base_dir*maxf(.16,hd-.10)
+	for i in volley:
+		var spread_x:float=0.0
+		var spread_y:float=0.0
+		if volley>1:
+			spread_x=(float(i)-float(volley-1)*.5)*2.0*float(st.spread)
+			spread_y=((float(i%2)*2.0-1.0)*0.5)*float(st.spread)
+		else:
+			spread_x=rng.randf_range(-1.0,1.0)*float(st.spread)
+			spread_y=rng.randf_range(-.7,.7)*float(st.spread)
+		var dir:Vector3=(base_dir+basis.x*spread_x+basis.y*spread_y).normalized()
+		var vel:Vector3=dir*float(st.velocity)+Vector3(pv.x,0.0,pv.z)*.25
+		var potato=PotatoProjectile.new()
+		potato.setup(w,float(st.mass),float(st.gravity),float(st.damage_coeff))
+		w.add_child(potato)
+		var lateral:Vector3=basis.x*(float(i)-float(volley-1)*.5)*.11
+		potato.global_position=spawn_base+lateral
+		potato.linear_velocity=vel
+		potato.angular_velocity=Vector3(rng.randf_range(-9,9),rng.randf_range(-6,6),rng.randf_range(-9,9))
+		projectiles.append(potato)
+	if w.audio and w.audio.has_method("cannon_fire"):w.audio.cannon_fire()
+	if w.ui and w.ui.has_method("cannon_fire_pulse"):w.ui.cannon_fire_pulse()
+	if p is CharacterBody3D and !p.inside:
+		p.velocity -= base_dir*(0.45+0.12*float(volley))
+	if ammo_in_mag<=0:start_reload()
+	return true
+
+func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:String="body"):
+	if w==null:return
+	if w.ui and w.ui.has_method("combat_hit"):w.ui.combat_hit(killed,headshot,damage,zone)
+	impact_fx(pos,12.0,true,Vector3.UP)
+	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(killed)
+	if killed and w.has_method("note"):
+		var p=local_player()
+		if p!=null:w.note(p,"击倒 废料傀儡")
+
+func register_kill(enemy):
+	pass
+
+func enemy_attacked(enemy,target,damage:float=4.0):
+	if w==null:return
+	if w.ui and w.ui.has_method("player_hit"):w.ui.player_hit()
+	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(false,.55)
+
+func impact_fx(pos:Vector3,speed:float,mashed:bool,dir:=Vector3.UP):
+	if w==null or !w.is_inside_tree():return
+	var p=CPUParticles3D.new()
+	p.one_shot=true
+	p.amount=12 if mashed else 8
+	p.lifetime=.55
+	p.explosiveness=.95
+	p.randomness=.45
+	p.gravity=Vector3(0,-9.8,0)
+	p.direction=dir.normalized() if dir.length_squared()>.05 else Vector3.UP
+	p.spread=68.0
+	p.initial_velocity_min=1.6+minf(speed,45.0)*.05
+	p.initial_velocity_max=3.4+minf(speed,45.0)*.11
+	p.scale_amount_min=.6
+	p.scale_amount_max=1.45
+	var m=SphereMesh.new()
+	m.radius=.026;m.height=.052;m.radial_segments=5;m.rings=2
+	var mat=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=Color("e8bf6b") if mashed else Color("ffb56a")
+	m.material=mat
+	p.mesh=m
+	w.add_child(p)
+	p.global_position=pos
+	p.emitting=true
+	w.get_tree().create_timer(1.3).timeout.connect(p.queue_free)
+
+func spawn_enemy_at(feet_pos:Vector3):
+	var e=EnemyBody.new()
+	e.setup(w)
+	e.spawn_pos=feet_pos
+	w.add_child(e)
+	e.global_position=feet_pos+Vector3.UP*.80
+	enemies.append(e)
+	return e
+
+func spawn_enemy_near(center:Vector3,min_d:=7.0,max_d:=14.0):
+	for attempt in 48:
+		var ang=rng.randf_range(0.0,TAU)
+		var dist=rng.randf_range(min_d,max_d)
+		var px=center.x+cos(ang)*dist
+		var pz=center.z+sin(ang)*dist
+		var spot=_safe_ground(px,pz)
+		if spot.is_empty():continue
+		return spawn_enemy_at(Vector3(px,float(spot.y),pz))
+	return null
+
+func _safe_ground(px:float,pz:float)->Dictionary:
+	if w==null or w.desert==null:return {}
+	if w.desert.ripples!=null and !w.desert.ripples.surface(Vector2(px,pz)).is_empty():
+		return {}
+	var space=w.get_world_3d().direct_space_state
+	if space==null:return {}
+	var hy:float=w.desert.height_at(px,pz)
+	var from=Vector3(px,hy+18.0,pz)
+	var to=Vector3(px,hy-24.0,pz)
+	var q:=PhysicsRayQueryParameters3D.create(from,to,1|2|4|32)
+	var hit=space.intersect_ray(q)
+	if hit.is_empty():return {}
+	var point:Vector3=hit.position as Vector3
+	var normal:Vector3=hit.normal as Vector3
+	if normal.y<.72:return {}
+	if absf(point.y-hy)>4.0:return {}
+	var shape=CapsuleShape3D.new()
+	shape.radius=.38
+	shape.height=1.5
+	var sq:=PhysicsShapeQueryParameters3D.new()
+	sq.shape=shape
+	sq.transform=Transform3D(Basis.IDENTITY,point+Vector3.UP*.97)
+	sq.collision_mask=1|2|4|32
+	if !space.intersect_shape(sq,1).is_empty():return {}
+	return {"y":point.y}
+
+func alive_enemies() -> int:
+	var n=0
+	for e in enemies:
+		if is_instance_valid(e) and !e.dead:n+=1
+	return n
+
+# ---------------------------------------------------------------------------
+# Isolated sky test arena
+# ---------------------------------------------------------------------------
+func toggle_arena(p=null):
+	if p==null:p=local_player()
+	if arena_active:exit_arena(true)
+	else:enter_arena(p)
+
+func enter_arena(p):
+	if arena_active or p==null or w==null or !w.active or w.paused:return
+	if p.sleeping or p.driving() or p.climb!=0.0:return
+	if p.held>=0:
+		if w.has_method("note"):w.note(p,"请先放下手中物品")
+		return
+	if arena==null:return
+	arena_return={"inside":p.inside,"offset":p.offset,"pos":p.position,"yaw":p.yaw,"pitch":p.pitch,"roof":p.roof,"climb":p.climb}
+	if w.car and w.car.cabin:w.car.cabin.work.cancel(p)
+	p.hammer=false;p.plan=-1;p.wire_tool=false;p.cook=[]
+	clear_world()
+	set_cannon(false)
+	arena_active=true
+	if arena.has_method("enter_space"):arena.enter_space(w)
+	p.inside=false
+	p.roof=false
+	p.climb=0.0
+	p.offset=Vector3.ZERO
+	p.position=arena.player_spawn
+	p.velocity=Vector3.ZERO
+	p.yaw=0.0
+	p.pitch=-0.03
+	p.update_pose()
+	w.look=Vector2(p.yaw,p.pitch)
+	w.fps_view.snap_next()
+	for pad in arena.spawn_pads:
+		_spawn_arena_enemy(pad,p.position)
+	arena_respawn_timer=2.0
+	set_cannon(true)
+	if w.ui and w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(true)
+	if w.has_method("note"):w.note(p,"战斗测试场 · 右键机瞄 · R换弹 · X收炮 · P返回")
+
+func exit_arena(restore=true):
+	if !arena_active:return
+	var ret=arena_return
+	clear_world()
+	set_cannon(false)
+	arena_active=false
+	if arena!=null and arena.has_method("exit_space"):arena.exit_space()
+	arena_return={}
+	arena_respawn_timer=0.0
+	if w!=null and w.ui!=null and w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
+	var p=local_player()
+	if restore and p!=null and is_instance_valid(p) and !ret.is_empty():
+		p.inside=bool(ret.get("inside",false))
+		p.offset=ret.get("offset",p.offset)
+		p.roof=bool(ret.get("roof",false))
+		p.climb=float(ret.get("climb",0.0))
+		p.yaw=float(ret.get("yaw",0.0))
+		p.pitch=float(ret.get("pitch",-0.03))
+		p.velocity=Vector3.ZERO
+		p.position=ret.get("pos",p.position)
+		p.update_pose()
+		if w!=null:
+			w.look=Vector2(p.yaw,p.pitch)
+			if w.fps_view!=null:w.fps_view.snap_next()
+			if w.has_method("note"):w.note(p,"已返回房车")
+
+func _spawn_arena_enemy(pad:Vector3,player_pos:Vector3):
+	if arena==null:return null
+	var feet=Vector3(pad.x,arena.floor_y,pad.z)
+	var e=spawn_enemy_at(feet)
+	if e!=null:
+		e.spawn_pos=feet
+		var dir:Vector3=player_pos-feet;dir.y=0.0
+		if dir.length_squared()>.001:
+			e.visual_yaw=atan2(-dir.x,-dir.z)
+			e.visual.rotation.y=e.visual_yaw
+	return e
+
+func _arena_update_keep(dt:float,p):
+	if !arena_active or arena==null:return
+	if p==null or !is_instance_valid(p):
+		exit_arena(false)
+		return
+	if p.inside or Vector2(p.position.x-arena.center.x,p.position.z-arena.center.z).length()>30.0:
+		exit_arena(false)
+		return
+	if p.position.y < arena.floor_y-4.0:
+		p.position=arena.player_spawn+Vector3(0.0,.08,0.0)
+		p.velocity=Vector3.ZERO
+		p.update_pose()
+		if w.has_method("note"):w.note(p,"已回到测试平台")
+	for e in enemies:
+		if is_instance_valid(e) and !e.dead and e.global_position.y < arena.floor_y-5.0:
+			e.queue_free()
+	enemies=enemies.filter(func(x):return is_instance_valid(x))
+	arena_respawn_timer-=dt
+	var alive:=alive_enemies()
+	if alive<4 and arena_respawn_timer<=0.0:
+		for pad in arena.spawn_pads:
+			if alive>=4:break
+			var occupied=false
+			for e in enemies:
+				if is_instance_valid(e) and !e.dead and Vector2(e.global_position.x-pad.x,e.global_position.z-pad.z).length()<1.6:
+					occupied=true;break
+			if occupied:continue
+			if _spawn_arena_enemy(pad,p.position)!=null:alive+=1
+		arena_respawn_timer=1.6

@@ -20,9 +20,18 @@ uniform vec3 sand_color : source_color = vec3(0.64, 0.61, 0.53);
 uniform vec3 foam_color : source_color = vec3(0.93, 0.95, 0.94);
 uniform float depth_scale = 1.0;
 uniform float wave_scale = 1.0;
-uniform float tide_amp = 0.16;
-uniform float tide_speed = 0.42;
-uniform float tide_phase = 0.0;
+// One tide height for visual water and CPU contact tests.
+uniform float tide_offset = 0.0;
+uniform int wake_count = 0;
+uniform vec4 wake_bounds;
+uniform vec4 wake_data[20]; // world xz, age in seconds, strength
+uniform vec4 wake_vel[20];  // travel dir.xy, speed m/s (0 = circular splash), source width
+uniform int trail_count = 0;
+uniform vec4 trail_bounds;
+uniform vec4 trail_data[12]; // current world xz, travel dir.xy
+uniform vec4 trail_vel[12];  // speed, strength, source width, stop age
+uniform float trail_len[12]; // wake length actually laid down by travel distance (m)
+
 uniform float shore_softness = 0.10;
 uniform vec2 flow_dir = vec2(1.0, 0.0);
 uniform float flow_speed = 2.4;
@@ -98,9 +107,194 @@ float shore_channel(vec4 s) {
 	else if (sdf_channel == 4) ch = s.a;
 	return ch;
 }
-float tide_value(float t) {
-	float amp = (mode == 3) ? 0.0 : tide_amp;
-	return amp * (sin(t * tide_speed + tide_phase) * 0.72 + sin(t * tide_speed * 0.53 + tide_phase * 1.7 + 1.3) * 0.28);
+// Contact ripple packets: real height (metres) + exact slope gradient + crest foam.
+// - Circular pulses (entry / exit splashes): expanding ring train of crests and troughs.
+// - Directional pulses (moving feet / objects / wheels): expanding V-shaped Kelvin wake cone
+//   trailing behind the motion direction, with diverging arm wave packets and transverse waves.
+const float WAKE_H_RING = 0.045;
+const float WAKE_H_WAKE = 0.022;
+const float WAKE_H_TRAIL = 0.068;
+void contact_waves(vec2 p, float footprint, out vec2 grad, out float height, out float foam) {
+	grad = vec2(0.0); height = 0.0; foam = 0.0;
+	bool in_pulses = wake_count > 0 && footprint <= .39 &&
+		!any(lessThan(p,wake_bounds.xy)) && !any(greaterThan(p,wake_bounds.zw));
+	bool in_trails = trail_count > 0 && footprint <= .39 &&
+		!any(lessThan(p,trail_bounds.xy)) && !any(greaterThan(p,trail_bounds.zw));
+	if (!in_pulses && !in_trails) return;
+	// ---------------- continuous V wake trails of moving bodies ----------------
+	if (in_trails) {
+		for (int j=0; j<trail_count; j++) {
+			vec4 td=trail_data[j];
+			vec4 tv=trail_vel[j];
+			vec2 dir=td.zw;
+			float dl=length(dir);
+			if (dl < 0.5) continue;
+			dir/=dl;
+			vec2 perp=vec2(-dir.y,dir.x);
+			vec2 d=p-td.xy;
+			float behind=-dot(d,dir);
+			float travel=tv.x;
+			float strength=tv.y;
+			float width=tv.z;
+			float stop_age=tv.w;
+			float L=clamp(trail_len[j], 0.0, 6.0);
+			if (L < 0.08 || behind < 0.0 || behind > L) continue;
+			float stop_fade=1.0-smoothstep(0.10,1.25,stop_age);
+			if (stop_fade <= 0.001) continue;
+			float spd=clamp(travel/4.0, 0.0, 1.0);
+			// The whole wake grows from a tiny nascent ripple into the full V wedge as the body
+			// travels: short/narrow/low waves near the start, scaling up over the first ~2.4m.
+			float grow=smoothstep(0.0, 2.4, L);
+			float size_mul=mix(0.26, 1.0, grow);
+			float side=dot(d,perp);
+			float lat=abs(side);
+			// slower motion -> narrower V and tighter ripples; faster -> wider wedge, longer waves
+			float cone_w=(0.045 + width*0.55)*size_mul + (0.30 + 0.075*spd)*behind*(0.52 + 0.48*grow);
+			float along_env=smoothstep(0.0,0.16,behind)*(1.0-smoothstep(L*0.55,L,behind));
+			float decay=1.0/(1.0+behind*0.18);
+			float amp=strength*stop_fade*along_env*decay*(0.68 + 0.32*spd)*mix(0.20,1.0,grow);
+			if (amp < 0.0005) continue;
+			// organic amplitude/foam variation so the V ridges never look like ruler-straight strips
+			float n1=vnoise(vec2(behind*1.65 + float(j)*4.3, lat*1.45 + 1.7));
+			float n2=vnoise(vec2(behind*4.10 + float(j)*2.1, lat*3.20 + TIME*0.35));
+			float break_arm=0.58 + 0.42*n1;
+			// diverging V arms: continuous raised bow ridge modulated by travelling wave crests
+			float edge=cone_w-lat;
+			float arm_w=(0.095 + width*0.16)*mix(0.45,1.0,grow) + 0.040*behind;
+			float arm_field=exp(-(edge*edge)/(arm_w*arm_w));
+			float arm_k=6.283185/((0.34 + 0.065*travel + width*0.16)*mix(0.42,1.0,grow));
+			float arm_phase=arm_k*(behind*0.88 + lat*0.47) - TIME*(2.6 + 1.2*travel) + float(j)*0.8 + n1*1.1;
+			float arm_sin=sin(arm_phase);
+			float arm_cos=cos(arm_phase);
+			float ridge_amp=amp*0.96*break_arm;
+			float osc_amp=amp*0.34*break_arm;
+			vec2 lat_dir=perp*sign(side + 0.00001);
+			vec2 arm_env_grad=arm_field*(2.0*edge/(arm_w*arm_w))*lat_dir;
+			vec2 arm_gdir=dir*(0.88*arm_k) + lat_dir*(0.47*arm_k);
+			grad+=(arm_env_grad*ridge_amp + arm_gdir*arm_cos*arm_field*osc_amp)*WAKE_H_TRAIL;
+			height+=arm_field*(ridge_amp + arm_sin*osc_amp)*WAKE_H_TRAIL;
+			// secondary inner featherlet ridge (Kelvin cusp line)
+			float edge2=edge - (0.22 + width*0.16);
+			float arm2_w=arm_w*1.35;
+			float arm2=exp(-(edge2*edge2)/(arm2_w*arm2_w));
+			float arm2_phase=arm_phase*1.17 + 1.1;
+			float arm2_ridge=amp*0.38*break_arm;
+			float arm2_osc=amp*0.17*break_arm;
+			vec2 arm2_env_grad=arm2*(2.0*edge2/(arm2_w*arm2_w))*lat_dir;
+			grad+=(arm2_env_grad*arm2_ridge + arm_gdir*cos(arm2_phase)*arm2*arm2_osc)*WAKE_H_TRAIL;
+			height+=arm2*(arm2_ridge + sin(arm2_phase)*arm2_osc)*WAKE_H_TRAIL;
+			// Kelvin transverse wave train arcing across the inside of the wedge
+			float trans_mask=(1.0-smoothstep(cone_w*0.18,cone_w*0.97,lat))*smoothstep(0.08,0.50,behind);
+			float kt=6.283185/((0.46 + 0.085*travel + 0.14*width)*mix(0.42,1.0,grow));
+			float pt=kt*behind + sin(lat*2.5 + float(j)*1.7)*0.55 - TIME*(1.5 + 0.8*travel) + float(j)*0.45;
+			float trans_amp=amp*0.80*trans_mask*(0.70 + 0.30*n1);
+			grad+=(-dir*kt)*cos(pt)*trans_amp*WAKE_H_TRAIL;
+			height+=sin(pt)*trans_amp*WAKE_H_TRAIL;
+			// frothy turbulent trail hugging the centreline right behind the body
+			float turb_w=0.034 + width*width*0.20;
+			float turb=exp(-lat*lat/(turb_w*turb_w*2.0))*smoothstep(0.0,0.18,behind)*(1.0-smoothstep(0.9+width*2.2,2.4+width*2.6,behind));
+			float tnoise=vnoise(vec2(behind*8.0 + TIME*0.8, lat*12.0 + float(j)*3.0));
+			height+=turb*amp*(tnoise-0.5)*0.012;
+			// wispy broken foam along arms + turbulent centreline froth
+			float arm_crest=smoothstep(0.20,0.88,arm_sin*0.5+0.5);
+			float arm_foam_gate=smoothstep(0.18,0.78,n2 + 0.28*n1);
+			foam=max(foam,arm_field*(0.12+0.24*arm_crest)*amp*0.72*arm_foam_gate*mix(0.35,1.0,grow));
+			foam=max(foam,arm2*(0.08+0.14*arm_crest)*amp*0.48*arm_foam_gate*mix(0.35,1.0,grow));
+			foam=max(foam,turb*amp*(0.20+0.58*tnoise)*0.86*mix(0.45,1.0,grow));
+		}
+	}
+	if (!in_pulses) { grad=clamp(grad,vec2(-.65),vec2(.65)); height=clamp(height,-.085,.085); foam=clamp(foam,0.0,1.0); return; }
+	for (int i=0; i<wake_count; i++) {
+		vec4 pulse=wake_data[i];
+		vec4 vel=wake_vel[i];
+		float age=pulse.z;
+		float force=pulse.w;
+		vec2 d=p-pulse.xy;
+		vec2 dir=vel.xy;
+		float travel=vel.z;
+		float width=vel.w;
+		if (travel > 0.05 && dot(dir,dir) > 0.25) {
+			// ---------------- directional V wake cone ----------------
+			vec2 perp=vec2(-dir.y,dir.x);
+			float behind=-dot(d,dir);
+			if (behind < -0.35 || behind > 11.0) continue;
+			float side=dot(d,perp);
+			float lat=abs(side);
+			float spread=0.35 + 0.03*force;
+			float cone_w=0.050 + width*0.28 + spread*max(behind,0.0);
+			float body_len=0.35 + age*(0.75 + travel*0.34) + width*0.7;
+			float fade=(1.0-smoothstep(.55,2.15,age))*smoothstep(.0,.07,age);
+			if (fade<=0.001) continue;
+			float behind_mask=smoothstep(0.0,.10,behind)*(1.0-smoothstep(body_len*.62,body_len,behind));
+			float decay=1.0/(1.0+behind*0.42+age*0.55);
+			float amp=force*fade*behind_mask*decay;
+			if (amp < 0.0005) continue;
+			// two diverging arm wave packets along the cone edges
+			float edge=cone_w-lat;
+			float arm_w=0.032 + width*0.07 + age*0.020;
+			float arm_mask=exp(-(edge*edge)/(arm_w*arm_w));
+			float arm_k=6.283185/(0.42 + 0.08*force + 0.020*width);
+			float arm_phase=arm_k*(behind*0.88 + lat*0.47) - age*(3.0 + 1.4*travel) + float(i)*0.60;
+			float arm_sin=sin(arm_phase);
+			float arm_cos=cos(arm_phase);
+			float arm_amp=amp*0.72;
+			vec2 lat_dir=perp*sign(side + 0.00001);
+			vec2 arm_gdir=dir*(0.88*arm_k) + lat_dir*(0.47*arm_k);
+			grad+=arm_gdir*arm_cos*arm_mask*arm_amp*WAKE_H_WAKE;
+			height+=arm_sin*arm_mask*arm_amp;
+			// Kelvin transverse wave train inside the wedge
+			float trans_mask=(1.0-smoothstep(cone_w*0.35,cone_w*0.95,lat))*smoothstep(0.04,0.42,behind);
+			float kt=6.283185/(0.55 + 0.12*force);
+			float pt=kt*behind - age*(2.0 + 1.1*travel);
+			float trans_amp=amp*0.32*trans_mask;
+			grad+=(-dir*kt)*cos(pt)*trans_amp*WAKE_H_WAKE;
+			height+=sin(pt)*trans_amp;
+			// breaking crest foam on the arms + churn near the source
+			float arm_crest=smoothstep(0.25,0.85,arm_sin*0.5+0.5);
+			float foam_arm=arm_mask*arm_crest*amp*0.55;
+			float churn=(1.0-smoothstep(0.0,0.28+width*0.4,behind))*amp*0.42*smoothstep(0.0,0.05,behind);
+			foam=max(foam,(foam_arm+churn)*0.62);
+		} else {
+			// ---------------- circular splash ring train ----------------
+			if (mode==3) d-=flow_dir*age*.42;
+			float radius=.065+age*(1.38+.88*force);
+			float r0=length(d);
+			float ang=atan(d.y,d.x);
+			float wobble=0.028*sin(ang*3.0+age*1.6+float(i)*1.3)+0.018*sin(ang*5.0-age*2.2+float(i));
+			float r=r0+wobble*(0.40+radius*0.35);
+			float x=r-radius;
+			float spacing=.245+.16*force+.039*age;
+			if (x>.66*spacing || x< -2.7*spacing) continue;
+			float u=x/spacing;
+			float envelope=(1.-smoothstep(.03,.65,u))*smoothstep(-2.7,-.05,u);
+			float fade=(1.-smoothstep(.28,2.15,age))*smoothstep(.0,.055,age);
+			float amp=force*envelope*fade*smoothstep(.0,.09,r)/(1.+.66*radius);
+			float phase=6.283185*u;
+			float cpi=cos(phase);
+			float spi=sin(phase);
+			float hscale=amp*WAKE_H_RING;
+			height+=cpi*hscale;
+			grad+=d/max(r0,.001)*(-spi*hscale*(6.283185/spacing));
+			// secondary capillary ring train between main crests
+			float spacing2=spacing*.52;
+			float u2=(x+spacing*.24)/spacing2;
+			if (u2<.60 && u2> -3.4) {
+				float env2=(1.-smoothstep(.08,.55,u2))*smoothstep(-3.4,-.05,u2);
+				float amp2=force*env2*fade*smoothstep(.0,.07,r0)/(1.+.80*radius)*.24;
+				float ph2=6.283185*u2;
+				float h2=cos(ph2)*amp2*WAKE_H_RING*.72;
+				height+=h2;
+				grad+=d/max(r0,.001)*(-sin(ph2)*h2*(6.283185/spacing2));
+			}
+			float front=(1.-smoothstep(.08,.42,u))*smoothstep(-1.0,.0,u);
+			float crest=smoothstep(.28,.85,cpi);
+			foam=max(foam,crest*front*amp*.10);
+		}
+	}
+	float footprint_fade=1.0-smoothstep(.085,.39,footprint);
+	grad=clamp(grad,vec2(-.50),vec2(.50))*footprint_fade;
+	height=clamp(height*footprint_fade,-.060,.060);
+	foam=clamp(foam,0.0,1.0)*footprint_fade;
 }
 
 // ---------------- analytic wave field (shared by vertex geometry & fragment normals) ----------------
@@ -180,14 +374,14 @@ float lake_ws() {
 void vertex() {
 	vec2 p_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	float t = TIME;
+	float tide = tide_offset;
+	float base_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+	float bed0 = h_sample(p_world);
+	float depth0 = base_y + tide - bed0;
 	float disp = 0.0;
 	if (mode != 3) {
-		float tide = tide_value(t);
-		float bed = h_sample(p_world);
 		float sdf = 1.0;
 		if (sdf_channel > 0) sdf = smoothstep(0.408, 0.520, shore_channel(s_sample(p_world)));
-		float base_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
-		float depth0 = base_y + tide - bed;
 		// waves are attenuated in very shallow water and far from camera (tessellation gets coarse)
 		float shore_atten = smoothstep(0.0, 1.8, depth0) * mix(0.55, 1.0, sdf);
 		float cam_dist = length(p_world - CAMERA_POSITION_WORLD.xz);
@@ -201,7 +395,18 @@ void vertex() {
 		}
 		disp = tide + h * shore_atten * geo_atten;
 	}
-	VERTEX.y += disp;
+	// real geometric contact ripple / V-wake relief near the camera (same height field as the fragment shading)
+	float wake_disp = 0.0;
+	if (wake_count > 0 || trail_count > 0) {
+		float cam_w = length(p_world - CAMERA_POSITION_WORLD.xz);
+		float geo_w = (1.0 - smoothstep(3.5, 9.5, cam_w)) * smoothstep(0.012, 0.13, depth0);
+		if (geo_w > 0.002) {
+			vec2 wg; float wh; float wf;
+			contact_waves(p_world, 0.0, wg, wh, wf);
+			wake_disp = wh * geo_w;
+		}
+	}
+	VERTEX.y += disp + wake_disp;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	ruv = UV;
 }
@@ -209,7 +414,7 @@ void vertex() {
 void fragment() {
 	vec2 p = wpos.xz;
 	float t = TIME;
-	float tide = tide_value(t);
+	float tide = tide_offset;
 	bool waka = mode == 0 && sdf_channel == 1;
 	float pixel = max(length(dFdx(p)),length(dFdy(p)));
 	float bed = h_sample(p);
@@ -299,8 +504,14 @@ void fragment() {
 		g = g * mix(0.55, 1.0, wave_atten);
 		Nw = normalize(vec3(-g.x, 1.0, -g.y));
 	}
-	vec3 Nw_light = Nw;
-	NORMAL = normalize((VIEW_MATRIX * vec4(Nw_light, 0.0)).xyz);
+	vec2 wake_g=vec2(0.0); float wake_h=0.0; float wake_foam=0.0;
+	contact_waves(p,pixel,wake_g,wake_h,wake_foam);
+	float wake_depth=smoothstep(.012,.13,depth);
+	wake_g*=wake_depth; wake_h*=wake_depth; wake_foam*=smoothstep(.02,.12,depth);
+	g += wake_g;
+	g_refr += wake_g * 1.18;
+	Nw = normalize(vec3(-g.x, 1., -g.y));
+	NORMAL = normalize((VIEW_MATRIX * vec4(Nw, 0.0)).xyz);
 
 	// ---------------- optical depth: clear shallow over pebble bed -> deep green-teal ----------
 	float dsc = eff_depth * depth_scale;
@@ -349,7 +560,14 @@ void fragment() {
 		}
 	}
 	// wave-generated light/dark: crests catch warm light, troughs & sun-shadowed faces darken
-	water_col *= wave_shadow * relief;
+	float wake_hn=clamp(wake_h/.034,-1.5,1.5);
+	float wake_crest=smoothstep(.08,.80,wake_hn);
+	float wake_trough=smoothstep(.05,.80,-wake_hn);
+	float wake_sun=clamp(dot(Nw,sun_d),0.0,1.0);
+	water_col *= wave_shadow * relief * (1.0 + wake_hn*.36 - wake_trough*.22 + wake_foam*.045);
+	// physical crest scattering + sunlit tips of the ripple geometry
+	water_col += vec3(.34,.68,.68) * wake_crest * (.08 + .16*wake_sun) * wake_depth;
+	water_col *= 1.0 - wake_foam*.045;
 	// wet, darker teal rim right at the waterline gives the white lapping foam clear contrast
 	float foam_slope_f = 1.0;
 	if (mode != 3) {
@@ -427,6 +645,14 @@ void fragment() {
 		foam *= smoothstep(0.0, 0.16, detail + 0.25);
 	}
 
+	// contact ripple / wake crest foam (whitecaps on leading fronts and V arms)
+	if (wake_foam>0.002) {
+		float wl=vnoise(p*7.0+vec2(t*.70,-t*.52))*.55+vnoise(p*17.0-vec2(t*1.10,t*.33))*.45;
+		float wfoam=clamp(wake_foam*(.10+.90*smoothstep(.26,.80,wl)),0.0,.68);
+		foam=max(foam,wfoam);
+		foam_lace=max(foam_lace,wl);
+	}
+
 	// ---------------- Fresnel + planar scene reflection (mountains / clouds / trees / grass) ----------
 	float NdotV = clamp(dot(Nw, V), 0.0, 1.0);
 	vec3 R = reflect(-V, Nw);
@@ -449,6 +675,8 @@ void fragment() {
 			dist = vec2(view_slope.x,-view_slope.y+view_slope.z*.76)
 				* vec2(.086,.218) * mix(.32,1.,smoothstep(.12,1.75,depth));
 		}
+		// glossy ripple/wake slopes displace the planar reflection more strongly -> readable 3D ridges
+		dist += vec2(wake_g.x, wake_g.y) * wake_depth * 0.085;
 		vec2 duv = puv + dist * vec2(1.0, 0.85);
 		vec2 px = vec2(0.0038, 0.0023);
 		vec3 rs = texture(reflection_tex, clamp(duv, vec2(0.002), vec2(0.998))).rgb * 0.40;
@@ -484,7 +712,7 @@ void fragment() {
 	vec3 foam_rgb = vec3(0.985, 0.992, 0.985) * (0.97 + 0.05 * foam_lace);
 	ALBEDO = mix(water_col * (1.0 - F_eff * 0.40), foam_rgb, foam);
 	EMISSION = refl_col * F_eff * (1.0 - foam) * 0.80 + foam_rgb * foam * 0.30;
-	ROUGHNESS = mix(0.42, 0.86, foam);
+	ROUGHNESS = clamp(mix(0.42, 0.86, foam) - wake_crest * wake_depth * 0.07, 0.28, 0.90);
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
 }

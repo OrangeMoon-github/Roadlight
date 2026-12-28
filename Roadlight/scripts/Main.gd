@@ -5,6 +5,8 @@ const Cargo = preload("res://scripts/CargoSystem.gd")
 const G = preload("res://scripts/Geo.gd")
 const Hud = preload("res://scripts/Hud.gd")
 const FirstPersonView = preload("res://scripts/FirstPersonView.gd")
+const CombatSystem = preload("res://scripts/CombatSystem.gd")
+const SLEEP_WAKE_HOUR = 6.5
 var car
 var rig
 var utility
@@ -44,6 +46,19 @@ var tablet
 var hammer
 var world_map
 var fps_view=FirstPersonView.new()
+var combat
+var sleep_skip_active=false
+var sleep_skip_t=0.0
+var sleep_skip_duration=1.8
+var sleep_skip_start_hour=0.0
+var sleep_skip_delta=0.0
+var sleep_skip_prev_cycle=true
+var sleep_skip_player=null
+var sleep_skip_target_hour=6.5
+var sleep_picker_open=false
+var sleep_pick_player=null
+var sleep_choice_hour=6.5
+var sleep_pick_delta=0.0
 
 func _ready():
 	desert=preload("res://scripts/MapNZ.gd").new()
@@ -80,6 +95,10 @@ func _ready():
 	ui=Hud.new()
 	add_child(ui)
 	_sync_view_ui()
+	combat=CombatSystem.new()
+	add_child(combat)
+	combat.setup(self)
+	_sync_weapon_ui()
 	editor=preload("res://scripts/BuildEditor.gd").new()
 	editor.world=self
 	add_child(editor)
@@ -134,6 +153,7 @@ func _make_welder(cam):
 
 func show_title():
 	if world_map:world_map.close()
+	if combat!=null:combat.reset()
 	ui.title_mode()
 	fps_view.mark_editor()
 	camera.fov=41
@@ -162,6 +182,31 @@ func menu(mode):
 		"resume":
 			pause_game(false)
 			return
+		"sleep_time_dec":_sleep_adjust(-0.25);return
+		"sleep_time_inc":_sleep_adjust(0.25);return
+		"sleep_hour_dec":_sleep_adjust(-1.0);return
+		"sleep_hour_inc":_sleep_adjust(1.0);return
+		"sleep_at_630":_sleep_set(6.5);return
+		"sleep_at_800":_sleep_set(8.0);return
+		"sleep_at_1200":_sleep_set(12.0);return
+		"sleep_at_1800":_sleep_set(18.0);return
+		"sleep_confirm":_confirm_sleep_choice();return
+		"sleep_cancel":_close_sleep_picker(true);return
+		"arena":
+			pause_game(false)
+			if combat!=null:combat.toggle_arena(players.get(multiplayer.get_unique_id()))
+			return
+		"weapon_open":
+			ui.show_weapon_panel(true)
+			_sync_weapon_ui()
+			return
+		"weapon_close":
+			ui.show_weapon_panel(false)
+			return
+		"weapon_reset":
+			if combat!=null:combat.reset_parts()
+			_sync_weapon_ui()
+			return
 		"view_open":
 			ui.show_view_settings(true)
 			return
@@ -184,6 +229,14 @@ func menu(mode):
 			_sync_view_ui()
 			return
 		_:
+			if mode.begins_with("weapon_"):
+				var rest=mode.substr(7)
+				var slot=rest.substr(0,rest.length()-5)
+				var wdir=-1 if rest.ends_with("_prev") else 1
+				if combat!=null and slot in ["barrel","body","mag"]:
+					combat.cycle_part(slot,wdir)
+					_sync_weapon_ui()
+				return
 			if mode.begins_with("view_"):
 				var key=mode.substr(5,mode.length()-9)
 				var dir=-1.0 if mode.ends_with("_dec") else 1.0
@@ -233,9 +286,13 @@ func start(load_save=false):
 	var host=create_player(1)
 	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
-	toast("G 装配   ·   H 小锤   ·   V 焊枪   ·   C 接线   ·   长按 Tab 收藏轮盘")
+	toast("G 装配 · H 小锤 · V 焊枪 · X 土豆炮 · P 测试场 · Tab 轮盘")
 
 func play():
+	_cancel_sleep_skip()
+	_close_sleep_picker(false)
+	if combat!=null:combat.on_play()
+	sleep_choice_hour=6.5
 	kit.service_open=false
 	transition=true
 	pending=false
@@ -254,15 +311,25 @@ func _sync_view_ui()->void:
 	if ui!=null and ui.view_panel!=null:
 		ui.refresh_view_settings(fps_view.base_fov,fps_view.sensitivity,fps_view.invert_y,fps_view.bob_scale,fps_view.shake_scale,fps_view.sway_scale)
 
+func _sync_weapon_ui()->void:
+	if ui!=null and combat!=null and ui.weapon_panel!=null:
+		ui.refresh_weapon_panel(combat.ui_data())
+
 func pause_game(value):
 	if value and world_map:world_map.close()
 	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
 	ui.pause_layer.visible=value
-	if !value and ui!=null:ui.show_view_settings(false)
+	if !value and ui!=null:
+		ui.show_view_settings(false)
+		ui.show_weapon_panel(false)
+		ui.pause_dialog.visible=true
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
+	_cancel_sleep_skip()
+	_close_sleep_picker(false)
+	if combat!=null:combat.reset()
 	if world_map:world_map.close()
 	if paused and !NetworkManager.online:PhysicsServer3D.set_active(true)
 	if editor and editor.active:editor.close(true)
@@ -560,10 +627,16 @@ func act(p,action,cell):
 			return
 	if p.climb!=0.:return
 	if p.sleeping:
-		if action in ["use","jump"]:
-			p.sleeping=false
-			p.offset=p.bed_return
-			p.update_pose()
+		if sleep_skip_active:return
+		if action=="use":
+			if sleep_picker_open:_confirm_sleep_choice()
+			else:_open_sleep_picker(p)
+		elif action in ["drop","jump"]:
+			if sleep_picker_open:_close_sleep_picker(true)
+			else:
+				p.sleeping=false
+				p.offset=p.bed_return
+				p.update_pose()
 		return
 	if utility.action(p,action,cell):return
 	if action in ["use","grab"] and !p.hammer and p.held<0 and !p.driving():
@@ -613,6 +686,7 @@ func act(p,action,cell):
 			return
 		if action in ["use","grab"] and car.target(p)=="" and car.cabin.hit(p)>=0:
 			car.cabin.action(p,action)
+			if action=="use" and p.sleeping and !sleep_skip_active and !sleep_picker_open:_open_sleep_picker(p)
 			return
 	if p.hammer and action!="jump":return
 	if p.roof and action not in ["jump","use","grab"]:return
@@ -693,6 +767,16 @@ func _unhandled_input(e):
 	if editor and editor.active:
 		editor.handle_input(e)
 		return
+	if active and sleep_picker_open:
+		if e is InputEventKey and e.pressed and !e.echo:
+			match e.keycode:
+				KEY_A,KEY_LEFT:_sleep_adjust(-0.25)
+				KEY_D,KEY_RIGHT:_sleep_adjust(0.25)
+				KEY_W,KEY_UP:_sleep_adjust(1.0)
+				KEY_S,KEY_DOWN:_sleep_adjust(-1.0)
+				KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:_confirm_sleep_choice()
+				KEY_Q,KEY_ESCAPE:_close_sleep_picker(true)
+		return
 	if active and !e.is_pressed():
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:issue("end_grab",0)
 		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
@@ -710,12 +794,26 @@ func _unhandled_input(e):
 	if !active or paused:
 		return
 	if e is InputEventMouseMotion:
+		if sleep_skip_active:return
 		look=fps_view.look_input(look,e.relative)
 		return
 	var action=""
 	var me=players.get(multiplayer.get_unique_id())
 	if !me:return
 	if e is InputEventKey and e.pressed and !e.echo:
+		if e.keycode==KEY_P:
+			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
+				combat.toggle_arena(me)
+			return
+		if e.keycode==KEY_X:
+			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
+				combat.toggle(me)
+			return
+		if e.keycode==KEY_R and combat!=null and combat.cannon_active:
+			combat.start_reload()
+			return
+		if combat!=null and combat.cannon_active and e.keycode in [KEY_TAB,KEY_B,KEY_G,KEY_H,KEY_V]:
+			combat.set_cannon(false)
 		if e.keycode in [KEY_TAB,KEY_B]:
 			if !me.sleeping and !me.driving() and me.climb==0.:
 				if me.held>=0 or me.gear>=0 or me.wire_tool:issue("drop",0)
@@ -729,8 +827,14 @@ func _unhandled_input(e):
 			action="prev" if e.keycode==KEY_LEFT else "next"
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
-			MOUSE_BUTTON_LEFT: action="grab"
-			MOUSE_BUTTON_RIGHT: action="throw"
+			MOUSE_BUTTON_LEFT:
+				if combat!=null and combat.cannon_active:
+					combat.fire(me)
+					return
+				action="grab"
+			MOUSE_BUTTON_RIGHT:
+				if combat!=null and combat.cannon_active:return
+				action="throw"
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
 				if me.hammer or me.gear>=0:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
 				elif me.held>=Gun.DOOR or (me.held>=0 and e.shift_pressed):
@@ -743,6 +847,10 @@ func try_open_editor():
 	if world_map and world_map.opened:return
 	var me=players.get(multiplayer.get_unique_id())
 	if !me or me.driving() or me.sleeping or me.climb!=0.:return
+	if combat!=null and combat.arena_active:
+		note(me,"战斗测试场中无法改装 · 按 P 返回房车")
+		return
+	if combat!=null and combat.cannon_active:combat.set_cannon(false)
 	if editor:
 		if me.held>=0:Gun.release(me,cargo.goods,false)
 		me.hammer=false;me.plan=-1;me.wire_tool=false;me.gear=-1
@@ -834,6 +942,9 @@ func _process(dt):
 	if !active or multiplayer.get_unique_id() not in players:
 		return
 	var p=players[multiplayer.get_unique_id()]
+	if sleep_skip_active:_tick_sleep_skip(dt)
+	elif p.sleeping and !sleep_picker_open and !paused and !(editor and editor.active):_open_sleep_picker(p)
+	if combat!=null:combat.update(dt)
 	if editor and editor.active:
 		editor.update_camera(dt)
 		fps_view.mark_editor()
@@ -850,9 +961,9 @@ func _process(dt):
 	if transition:
 		fps_view.snap_next()
 		transition=false
-	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
-	hammer.visible=p.hammer and !tablet.opened
-	welder.visible=p.gear==rig.WELD and !tablet.opened
+	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0) and !combat.cannon_active
+	hammer.visible=p.hammer and !tablet.opened and !combat.cannon_active
+	welder.visible=p.gear==rig.WELD and !tablet.opened and !combat.cannon_active
 	var rack=rig.active_grid(p)
 	var stow=Vector3(.453,-.386,-.508) if rack.area.visible else Vector3(.294,-.244,-.508)
 	fps_view.update(dt,self,p,stow)
@@ -884,6 +995,125 @@ func _process(dt):
 	tablet.update(p,dt)
 	utility.animate(dt)
 	kit.update(p,dt)
+	if combat!=null and combat.arena_active:
+		if combat.cannon_active:
+			ui.detail.text="战斗测试场  ·  "+combat.hud_status()
+			ui.bottom.text=combat.hud_controls(true)
+		else:
+			ui.detail.text="战斗测试场  ·  独立测试空间"
+			ui.bottom.text="X 土豆炮     P 返回房车"
+	elif combat!=null and combat.cannon_active and !p.hammer:
+		ui.detail.text=combat.hud_status()
+		ui.bottom.text=combat.hud_controls(false)
+	if (sleep_skip_active or sleep_picker_open) and ui!=null:ui.hide_sleep_hud()
+
+func _format_hour(h:float)->String:
+	return "%02d:%02d"%[int(floor(fposmod(h,24.0)))%24,int(floor(fposmod(h,1.0)*60.0))]
+
+func _open_sleep_picker(p):
+	if sleep_picker_open or sleep_skip_active or p==null or !p.sleeping or desert==null:return
+	sleep_picker_open=true
+	sleep_pick_player=p
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	ui.show_sleep_time(true)
+	_refresh_sleep_picker()
+
+func _close_sleep_picker(wake_player=false):
+	if !sleep_picker_open:return
+	sleep_picker_open=false
+	if ui!=null and ui.has_method("show_sleep_time"):ui.show_sleep_time(false)
+	var p=sleep_pick_player
+	sleep_pick_player=null
+	if active and !paused:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	if wake_player and p!=null and is_instance_valid(p) and p.sleeping and !sleep_skip_active:
+		p.sleeping=false
+		p.offset=p.bed_return
+		p.update_pose()
+		fps_view.snap_next()
+
+func _sleep_adjust(hours:float):
+	if !sleep_picker_open:return
+	sleep_choice_hour=fposmod(roundf((sleep_choice_hour+hours)*4.0)/4.0,24.0)
+	_refresh_sleep_picker()
+
+func _sleep_set(hour:float):
+	if !sleep_picker_open:return
+	sleep_choice_hour=fposmod(roundf(hour*4.0)/4.0,24.0)
+	_refresh_sleep_picker()
+
+func _refresh_sleep_picker():
+	if desert==null or ui==null:return
+	var cur=fposmod(desert.day_hour,24.0)
+	var target=fposmod(sleep_choice_hour,24.0)
+	var delta=fposmod(target-cur,24.0)
+	if delta<0.25:delta+=24.0
+	sleep_pick_delta=delta
+	ui.refresh_sleep_time(cur,target,delta)
+
+func _confirm_sleep_choice():
+	if !sleep_picker_open:return
+	var p=sleep_pick_player
+	var target=fposmod(sleep_choice_hour,24.0)
+	_close_sleep_picker(false)
+	if p==null or !is_instance_valid(p) or !p.sleeping:return
+	_start_sleep_skip(p,target)
+
+func _start_sleep_skip(p, target_hour:float = SLEEP_WAKE_HOUR):
+	if sleep_skip_active or p==null or !p.sleeping or desert==null:return
+	var cur=fposmod(desert.day_hour,24.0)
+	var target=fposmod(target_hour,24.0)
+	var delta=fposmod(target-cur,24.0)
+	if delta<0.25:delta+=24.0
+	sleep_skip_target_hour=target
+	sleep_skip_active=true
+	sleep_skip_t=0.0
+	sleep_skip_duration=1.8
+	sleep_skip_start_hour=cur
+	sleep_skip_delta=delta
+	sleep_skip_prev_cycle=desert.day_cycle_enabled
+	sleep_skip_player=p
+	desert.set_day_cycle_enabled(false)
+
+func _cancel_sleep_skip():
+	if sleep_skip_active:
+		sleep_skip_active=false
+		if desert!=null:desert.set_day_cycle_enabled(sleep_skip_prev_cycle)
+	sleep_skip_player=null
+	sleep_skip_t=0.0
+	if ui!=null and ui.has_method("set_sleep_overlay"):ui.set_sleep_overlay(0.0,"")
+
+func _tick_sleep_skip(dt:float):
+	if !sleep_skip_active:return
+	if paused:return
+	sleep_skip_t+=dt
+	var u=clampf(sleep_skip_t/sleep_skip_duration,0.0,1.0)
+	var sm=u*u*(3.0-2.0*u)
+	desert.day_hour=fposmod(sleep_skip_start_hour+sleep_skip_delta*sm,24.0)
+	desert._light(desert.day_hour,0.0)
+	var a=minf(smoothstep(0.0,0.16,u),1.0-smoothstep(0.80,1.0,u))
+	ui.set_sleep_overlay(0.64*a,"睡眠中 · %s"%desert.get_clock_text())
+	if u<1.0:return
+	sleep_skip_active=false
+	var target_hour=fposmod(sleep_skip_target_hour,24.0)
+	desert.day_hour=target_hour
+	desert.set_day_cycle_enabled(sleep_skip_prev_cycle)
+	desert._light(desert.day_hour,0.0)
+	ui.set_sleep_overlay(0.0,"")
+	var p=sleep_skip_player
+	sleep_skip_player=null
+	if p==null or !is_instance_valid(p):return
+	if p.sleeping:
+		# apply equivalent survival tick for the skipped game hours (food drain / health recovery / perishables)
+		var real_equiv:float=sleep_skip_delta*(desert.day_length/24.0)
+		var chunks=36
+		var temp=rig.degrees(p)
+		for i in chunks:
+			p.life.tick(real_equiv/float(chunks),temp,false,true)
+		p.sleeping=false
+		p.offset=p.bed_return
+		p.update_pose()
+		fps_view.snap_next()
+		note(p,"一觉睡到 %s · 时间快速跳过"%_format_hour(target_hour))
 
 func _apply_land_shake(p) -> void:
 	if p==null:return

@@ -31,6 +31,7 @@ var _eye_init:=false
 var _snap:=false
 var eye_pos:=Vector3.ZERO
 var fov_cur:=76.0
+var ads_blend:=0.0
 var bob_phase:=0.0
 var bob_amp:=0.0
 var land_y:=0.0
@@ -41,6 +42,8 @@ var prev_land_shake:=0.0
 var time_acc:=0.0
 var prev_look:=Vector2.ZERO
 var sway:=Vector2.ZERO
+var recoil_pitch:=0.0
+var recoil_yaw:=0.0
 var wall_push:=0.0
 var drive_lean:=0.0
 var drive_pitch:=0.0
@@ -93,8 +96,13 @@ func reset_state(cam:Camera3D=null)->void:
 	land_y=0.0;land_vy=0.0;land_pitch=0.0;land_pvel=0.0
 	prev_land_shake=0.0;sway=Vector2.ZERO;wall_push=0.0
 	drive_lean=0.0;drive_pitch=0.0;prev_car_speed=0.0
+	recoil_pitch=0.0;recoil_yaw=0.0
 	_in_car=false;_car_eye_local=Vector3.ZERO
 	_gun_stow=gun_base_pos
+
+func kick(pitch:float,yaw:float)->void:
+	recoil_pitch=minf(recoil_pitch+pitch,0.11)
+	recoil_yaw=clampf(recoil_yaw+yaw,-0.07,0.07)
 
 func snap_next()->void:
 	_snap=true
@@ -212,6 +220,7 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	var target_fov:=base_fov
 	if !driving and p.running and move_speed>4.6 and !p.inside:target_fov+=2.3
 	if driving:target_fov+=speedf*2.0
+	if ads_blend>0.001:target_fov*=lerpf(1.0,0.76,clampf(ads_blend,0.0,1.0))
 	fov_cur=lerpf(fov_cur,target_fov,1.0-exp(-dt*4.2))
 	camera.fov=fov_cur
 
@@ -247,7 +256,10 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 		var tilt_inh:=0.82 if driving else 0.45
 		pitch_off+=float(car.rotation.x)*tilt_inh
 		roll_off+=float(car.rotation.z)*tilt_inh
-	camera.rotation=Vector3(raw_look.y+pitch_off,yaw,roll_off)
+	# combat recoil spring (zero unless a weapon kicked the view)
+	recoil_pitch=lerpf(recoil_pitch,0.0,1.0-exp(-dt*10.0))
+	recoil_yaw=lerpf(recoil_yaw,0.0,1.0-exp(-dt*10.0))
+	camera.rotation=Vector3(raw_look.y+pitch_off+recoil_pitch,yaw+recoil_yaw,roll_off)
 	camera.position=eye_pos+camera.basis.x*bob_side+Vector3(0.0,bob_y+land_y+breath+drive_bob,0.0)
 
 	# ---- viewmodel transforms ----

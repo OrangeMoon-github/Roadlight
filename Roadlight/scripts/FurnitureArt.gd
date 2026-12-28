@@ -2,6 +2,7 @@ extends RefCounted
 ## Procedural furniture models authored around each definition's local bounding
 ## box (X width, Y height, Z depth, centre at origin).
 const G=preload("res://scripts/Geo.gd")
+const BedSoftArt=preload("res://scripts/BedSoftArt.gd")
 
 static func build(k:int,parent:Node3D,d:Dictionary,normal:=Vector3.ZERO):
 	var s:Vector3=d.size
@@ -169,6 +170,8 @@ static func build(k:int,parent:Node3D,d:Dictionary,normal:=Vector3.ZERO):
 static func _setup(inst:Node3D,id:String):
 	# GLB models carry their moving parts as named nodes. The light, the glowing
 	# bulbs and the readout that the procedural models owned are filled in here.
+	if id=="bed":
+		BedSoftArt.decorate(inst)
 	if id=="lamp":
 		var light=inst.find_child("Light",true,false)
 		if light:

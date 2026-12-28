@@ -46,9 +46,31 @@ static func build(parent:Node3D):
 				mesh.mesh=src_mesh
 			mesh.material_override=panes if part=="glass" else finish
 			if part=="glass":mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mesh.visibility_range_end=96. if part=="room" else 155. if part in ["glass","detail"] else 650.
-			mesh.visibility_range_end_margin=6.
+			# near-detail ranges: interiors/glass/lamp detail culled much earlier; full shell replaced by far LOD
+			var lod_path=ROOT+str(id)+"_shell_lod.res"
+			var has_shell_lod=(part=="shell" and ResourceLoader.exists(lod_path))
+			if part=="room":mesh.visibility_range_end=72.0
+			elif part=="glass":mesh.visibility_range_end=105.0
+			elif part=="detail":mesh.visibility_range_end=125.0
+			elif has_shell_lod:mesh.visibility_range_end=95.0
+			else:mesh.visibility_range_end=650.0
+			mesh.visibility_range_end_margin=8.
+			# interiors / glass / surface detail are excluded from the extra water-reflection camera render
+			if part in ["glass","detail","room"]:mesh.layers=16
 			local.add_child(mesh)
+			if has_shell_lod:
+				var far=MeshInstance3D.new()
+				far.name=str(part)+"_far"
+				far.mesh=load(lod_path)
+				far.material_override=finish
+				far.layers=1
+				far.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				far.visibility_range_begin=88.0
+				far.visibility_range_begin_margin=8.0
+				far.visibility_range_end=650.0
+				far.visibility_range_end_margin=20.0
+				far.extra_cull_margin=2.0
+				local.add_child(far)
 		var groups={}
 		for b in spec.boxes:
 			var layer=1 if b[15] else 32
@@ -138,7 +160,8 @@ static func _build_contact_shadows(catalog:Dictionary,district:Node3D)->void:
 		mi.mesh=mesh
 		mi.material_override=mat
 		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end=180.0
+		mi.layers=16
+		mi.visibility_range_end=140.0
 		mi.visibility_range_end_margin=8.0
 		district.get_node(str(id)).add_child(mi)
 
@@ -245,7 +268,8 @@ static func _build_lamp_fixtures(district:Node3D)->void:
 				glass.material_override=glass_mat
 				glass.position=pos
 				glass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				glass.visibility_range_end=185.0
+				glass.layers=16
+				glass.visibility_range_end=140.0
 				glass.visibility_range_end_margin=8.0
 				root.add_child(glass)
 				var wick=MeshInstance3D.new()
@@ -254,7 +278,8 @@ static func _build_lamp_fixtures(district:Node3D)->void:
 				wick.material_override=wick_mat
 				wick.position=pos
 				wick.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				wick.visibility_range_end=185.0
+				wick.layers=16
+				wick.visibility_range_end=140.0
 				wick.visibility_range_end_margin=8.0
 				root.add_child(wick)
 	# some lamp posts (non-flag positions) had emissive globes but no real light; add matching
@@ -348,7 +373,7 @@ static func _build_cloth_flags(district:Node3D)->void:
 			mi.material_override=red_mat if s<0 else jade_mat
 			mi.position=Vector3(s*5.18,top_y,z)
 			mi.extra_cull_margin=0.6
-			mi.visibility_range_end=260.0
+			mi.visibility_range_end=220.0
 			mi.visibility_range_end_margin=8.0
 			root.add_child(mi)
 
