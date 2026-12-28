@@ -449,19 +449,90 @@ static func _build_waka_jetty(map:Node3D):
 	var shore=c+side*(float(widths[0])+18.0)
 	var level=float(w.level)
 	var g=G.group(map,Vector3(shore.x,level,shore.y))
-	# boardwalk from shore into the lake (local -X runs toward the water)
-	var outdir=(-side)
-	var out3=Vector3(outdir.x,0,outdir.y)
-	var yaw=atan2(out3.x,out3.z)
-	G.box(g,out3*10.0+Vector3(0,.55,0),Vector3(4.2,.22,62.0),"9e8563").rotation.y=yaw
-	var jw=G.wall(g,out3*10.0+Vector3(0,.5,0),Vector3(4.2,.22,62.0));jw.rotation.y=yaw;jw.collision_layer=32
-	for k in 8:
-		var q=out3*(k*8.0-20.0)
-		G.box(g,q+Vector3(0,.68,0),Vector3(4.4,.08,1.7),"b09770").rotation.y=yaw
-		for s in [-1.8,1.8]:
-			G.cyl(g,q+Vector3(0,-.6,0)+Vector3(-out3.z,0,out3.x)*s,.14,3.6,"5c4b3a")
-	var l=G.sign_text(g,Vector3(0,3.0,0),"瓦卡湖栈桥 · LAKE WAKA JETTY","f8f0dc",.42)
-	l.billboard=BaseMaterial3D.BILLBOARD_ENABLED;l.outline_size=5;l.outline_modulate=Color("17231e");l.visibility_range_end=320.
+	# Keep the original axis and 62 m walkable span. Dress it with the same
+	# enamel, brass and warm lanterns as the streets of South Quay.
+	g.name="WakaJetty"
+	g.rotation.y=atan2(-side.x,-side.y)
+	var timber=PB.planks("cb996e",.38)
+	var frame=PB.planks("87593c",.44)
+	var enamel=PB.metal("235653",.45,.58)
+	var brass=PB.metal("d69d58",.47,.69)
+	var wick=map.get_node("SouthernQuay").get_meta("lamp_wick_mat",brass)
+	var deck=G.wall(g,Vector3(0,.59,10),Vector3(4.2,.22,62.))
+	deck.collision_layer=32
+	var boards=[]
+	var posts=[]
+	var bands=[]
+	var fittings=[]
+	var ropes=[]
+	for k in 200:
+		var z=-21.+(k+.5)*.31
+		boards.append(Transform3D(Basis.from_scale(Vector3(4.18+.035*sin(k*4.6),.136,.302)),Vector3(0,.632,z)))
+	for s in [-1.,1.]:
+		var x=1.94*s
+		TownArch._mats(g,Vector3(x,.445,10),Vector3(.265,.246,62.),frame)
+		# Low rub rails along the span. Keep both ends accessible.
+		var rail=G.wall(g,Vector3(x,1.1,10),Vector3(.23,.84,60.))
+		rail.collision_layer=32
+		for k in 11:
+			var z=-20.+k*6.
+			var pos=g.transform*Vector3(x,0,z)
+			var bed=minf(map.height_at(pos.x,pos.z)-level-.24,.18)
+			posts.append(Transform3D(Basis.from_scale(Vector3(.133,1.76-bed,.133)),Vector3(x,(bed+1.76)*.5,z)))
+			for y in [.82,1.47,1.722]:
+				bands.append(Transform3D(Basis.from_scale(Vector3(.144,.094,.144)),Vector3(x,y,z)))
+			fittings.append(Transform3D(Basis.from_scale(Vector3(.154,.045,.154)),Vector3(x,1.79,z)))
+			if k%3==0 or k==10:
+				var bulb=TownArch._mcyl(g,Vector3(x,1.967,z),.109,.3,wick)
+				bulb.cast_shadow=0
+				TownArch._mcyl(g,Vector3(x,2.145,z),.166,.052,enamel)
+				TownArch._mcyl(g,Vector3(x,2.195,z),.075,.058,brass)
+				for j in [-1.,1.]:
+					TownArch._mats(g,Vector3(x+j*.111,1.97,z),Vector3(.024,.34,.024),enamel)
+				if s>0 or k==10:_fixture_light(g,Vector3(x,2.24,z),Color("ffd092"),.44,6.,1.5,"JettyLantern")
+			if k==10:continue
+			var prev=Vector3(x,1.47,z)
+			for j in range(1,9):
+				var t=j/8.
+				var pt=Vector3(x,1.47-.31*4.*t*(1.-t),z+t*6.)
+				var axis=pt-prev
+				var basis=Basis(Quaternion(Vector3.UP,axis.normalized()))
+				ropes.append(Transform3D(basis*Basis.from_scale(Vector3(.031,axis.length()+.012,.031)),(pt+prev)*.5))
+				prev=pt
+	_jetty_batch(g,"Deck",boards,timber,false)
+	_jetty_batch(g,"Pilings",posts,frame)
+	_jetty_batch(g,"Collars",bands,enamel)
+	_jetty_batch(g,"BrassCaps",fittings,brass)
+	_jetty_batch(g,"Hawsers",ropes,TownArch._flatmat("b09065",.96))
+	# Physical wayfinding board at the head of the pier, off the centre line.
+	var sign=G.group(g,Vector3(2.88,1.98,-18.))
+	for x in [-.74,.74]:TownArch._mcyl(sign,Vector3(x,-.61,0),.064,1.95,frame)
+	TownArch._mats(sign,Vector3.ZERO,Vector3(1.96,.84,.12),brass)
+	TownArch._mats(sign,Vector3.ZERO,Vector3(1.89,.774,.146),enamel)
+	for d in [-1.,1.]:
+		var yaw=PI if d<0 else 0.
+		G.sign_text(sign,Vector3(0,.126,d*.078),"瓦卡湖栈桥","ffedc1",.244,yaw)
+		G.sign_text(sign,Vector3(0,-.177,d*.078),"LAKE   WAKA","ffcb76",.149,yaw)
+	var sign_body=G.wall(sign,Vector3(0,-.51,0),Vector3(1.96,1.82,.13))
+	sign_body.collision_layer=32
+
+static func _jetty_batch(root:Node3D,id:String,poses:Array,mat:Material,round_shape:=true):
+	var mm=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	if round_shape:
+		var cylinder=CylinderMesh.new()
+		cylinder.top_radius=1.;cylinder.bottom_radius=1.;cylinder.height=1.
+		cylinder.rings=1;cylinder.radial_segments=12
+		mm.mesh=cylinder
+	else:mm.mesh=BoxMesh.new()
+	mm.instance_count=poses.size()
+	for i in poses.size():mm.set_instance_transform(i,poses[i])
+	var mi=MultiMeshInstance3D.new()
+	mi.name=id
+	mi.multimesh=mm
+	mi.material_override=mat
+	mi.visibility_range_end=480.
+	root.add_child(mi)
 
 # ---------------- TUSSOCK CREEK ----------------
 static func _build_tussock(map:Node3D,t:Dictionary):

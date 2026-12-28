@@ -54,6 +54,43 @@ func _ready():
 	var lake_center=Vector3(float(waka.pts[0][0]),float(m.water_levels["waka"])-2.0,float(waka.pts[0][1]))
 	check(m.is_deep_water(lake_center),"deep lake water is flagged for vehicle blocking")
 	check(!m.is_deep_water(Vector3(0,0,0)),"town pad is not water")
+	# Check the full bank, including the branches remote from the town.
+	var shore=m.get_node("WakaShore")
+	var jetty=m.get_node("WakaJetty")
+	var wet_trees=0
+	var paved=0
+	var counts={}
+	var northern=false
+	var southern=false
+	var bad_jetty=0
+	for tile in shore.tiles.values():
+		for key in tile:
+			counts[key]=counts.get(key,0)+tile[key].size()
+			for tf in tile[key]:
+				var at=tf.origin
+				if key.begins_with("tree"):
+					if m.is_water_any(at.x,at.z) or at.y<shore.lake_level+.2:wet_trees+=1
+					if at.z<80:northern=true
+					if at.z>4160:southern=true
+				if m.near_road(at.x,at.z,1.5) or m.is_paved_ground(at.x,at.z):paved+=1
+				var local=jetty.to_local(at)
+				if absf(local.x)<2.6 and absf(local.z-10.)<31.:bad_jetty+=1
+	check(northern and southern and shore.samples>1000,"Waka bank extends to both ends")
+	check(wet_trees==0 and paved==0 and bad_jetty==0,"shore vegetation clears water for trees, streets and jetty")
+	for kind in ["tree0","tree1","tree2","tree3","raupo","toetoe","slate","shingle","driftwood","shrub"]:
+		check(counts.get(kind,0)>0,"Waka "+kind+" distributed")
+	shore._update(shore.mouth_to_world())
+	var near_count=0
+	var far_count=0
+	for variant in 8:
+		near_count+=shore.batches["tree%d"%variant].visible_instance_count
+		far_count+=shore.batches["far%d"%variant].visible_instance_count
+	check(near_count>0 and far_count>0,"Waka uses both full trees and distant atlas from the pier")
+	shore._update(Vector3(4200,0,-2100))
+	var remaining=0
+	for mm in shore.batches.values():remaining+=mm.visible_instance_count
+	check(remaining==0,"shore batches empty beyond visibility range")
+	shore._update(car.position)
 	# --- steering: full U-turn at low speed on the town pad ---
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose();p.seat()
 	await ticks(6)

@@ -82,6 +82,10 @@ func _ready():
 		var exit_pos=garage.to_global(Vector3(lane,0,-21))
 		add_probe("garage through lane "+str(lane),garage.to_global(Vector3(lane,.14,3)),[exit_pos],
 			func(p):return p.distance_to(exit_pos)<.4)
+	var pier=w.desert.get_node("WakaJetty")
+	var landing=pier.to_global(Vector3(0,.7,39.))
+	add_probe("Waka shore -> pier tip",pier.to_global(Vector3(0,1.6,-23)),[landing],
+		func(p):return p.distance_to(landing)<.38)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true

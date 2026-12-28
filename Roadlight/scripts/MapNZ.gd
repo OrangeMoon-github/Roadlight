@@ -116,6 +116,7 @@ var meadow
 var _built=false
 var _batch={}
 var _meshes={}
+var waka_shore
 var _tree_sets=[]
 var _tree_bark
 var _tree_leaf
@@ -173,6 +174,9 @@ func _ready():
 	TownBuilder.build(self)
 	_collect_lamp_materials()
 	_build_pois()
+	waka_shore=preload("res://scripts/WakaShore.gd").new()
+	add_child(waka_shore)
+	waka_shore.setup(self)
 	_build_vegetation()
 	# streaming hand-painted 3D field grass around the active camera
 	grass_field=preload("res://scripts/GrassField.gd").new()
@@ -1661,6 +1665,7 @@ func _build_pois():
 
 # ---------------- vegetation ----------------
 func _add_batch(k:String,pos:Vector3,size:Vector3,col:Color,basis:Basis=Basis.IDENTITY):
+	if waka_shore.replaces(pos):return
 	if !_batch.has(k):_batch[k]=[]
 	_batch[k].append([Transform3D(basis*Basis.from_scale(size),pos),col])
 
@@ -1836,7 +1841,7 @@ func _build_vegetation():
 			placed+=1
 	# flush tree billboards (one MultiMesh per sprite variant; alpha-scissor opaque pass)
 	for key in tree_batches:
-		var list=tree_batches[key]
+		var list=tree_batches[key].filter(func(a):return !waka_shore.replaces(a[0].origin))
 		if list.is_empty():continue
 		var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.use_colors=true
 		mm.mesh=quad;mm.instance_count=list.size()

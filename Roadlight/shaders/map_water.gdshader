@@ -126,6 +126,43 @@ void lake_wave_field(vec2 p, float t, float ws, float fine_amt, float gust, out 
 	g *= gust;
 	h *= gust;
 }
+// Waka has a short fetch. Only the broad swells displace the radial mesh.
+// A moving, curved wind front breaks the smaller crests into short groups.
+// The pixel footprint filters the normal spectrum before it can shimmer.
+void waka_waves(vec2 p, float t, float gust, float pixel, out vec2 g, out float h) {
+	vec2 wind = normalize(cloud_wind + vec2(0.0001));
+	vec2 side = vec2(-wind.y, wind.x);
+	vec2 uv = vec2(dot(p,wind),dot(p,side));
+	vec2 drift = uv - vec2(t * 0.69, 0.0);
+	float patch = vnoise(drift * vec2(0.023,0.046));
+	float bend = vnoise(drift * vec2(0.058,0.091) + vec2(4.9,2.2));
+	vec2 q = uv + vec2(3.8 * patch + 1.36 * bend, 2.1 * bend);
+	float wind_gain = mix(0.42,1.18,smoothstep(0.20,0.81,patch)) * gust * clamp(wind_wave,.70,1.35);
+	vec2 slope = vec2(0.);
+	h = 0.;
+	wave_h(slope,h,q,vec2(.985,.173),17.6,.054,-1.85,t);
+	wave_h(slope,h,q,vec2(.861,-.509),10.3,.033,-2.42,t);
+	wave_h(slope,h,q,vec2(.712,.702),6.9,.014,-2.98,t);
+	h *= wind_gain;
+	slope *= wind_gain * (1. - smoothstep(1.5,7.,pixel));
+	if (pixel < 1.65) {
+		float micro = vnoise(drift * vec2(.29,.53) + t*.039);
+		vec2 r = q + vec2(.46 * micro,.53 * patch);
+		vec2 ripple = vec2(0.);
+		float fine = 0.;
+		wave_h(ripple,fine,r,vec2(.972,-.235),3.18,.013,-4.16,t);
+		wave_h(ripple,fine,r,vec2(.902,.432),1.74,.007,-5.42,t);
+		vec2 capillary = vec2(0.);
+		wave_h(capillary,fine,r,vec2(.999,.045),.83,.0034,-7.78,t);
+		wave_h(capillary,fine,r,vec2(.813,-.582),.49,.0012,-9.24,t);
+		wave_h(capillary,fine,r,vec2(.917,.399),.28,.00063,-12.73,t);
+		slope += wind_gain * (.53 + .74 * micro) * (
+			ripple * (1. - smoothstep(.29,1.65,pixel)) +
+			capillary * (1. - smoothstep(.048,.32,pixel)));
+	}
+	g = wind*slope.x + side*slope.y;
+}
+
 float gust_at(vec2 p, float t) {
 	vec2 wd = normalize(cloud_wind + vec2(0.0001));
 	vec2 wp = vec2(-wd.y, wd.x);
@@ -151,7 +188,12 @@ void vertex() {
 		float cam_dist = length(p_world - CAMERA_POSITION_WORLD.xz);
 		float geo_atten = 1.0 - smoothstep(35.0, 150.0, cam_dist);
 		vec2 g; float h;
-		lake_wave_field(p_world, t, lake_ws(), 0.0, gust_at(p_world, t), g, h);
+		if (mode == 0 && sdf_channel == 1) {
+			waka_waves(p_world,t,gust_at(p_world,t),2.,g,h);
+			geo_atten = 1. - smoothstep(12.,49.,cam_dist);
+		} else {
+			lake_wave_field(p_world, t, lake_ws(), 0.0, gust_at(p_world, t), g, h);
+		}
 		disp = tide + h * shore_atten * geo_atten;
 	}
 	VERTEX.y += disp;
@@ -163,6 +205,8 @@ void fragment() {
 	vec2 p = wpos.xz;
 	float t = TIME;
 	float tide = tide_value(t);
+	bool waka = mode == 0 && sdf_channel == 1;
+	float pixel = max(length(dFdx(p)),length(dFdy(p)));
 	float bed = h_sample(p);
 	// actual displaced surface height carries waves + tide; waterline is the real geometric intersection
 	float depth = wpos.y - bed;
@@ -215,11 +259,15 @@ void fragment() {
 		h *= gust * wave_scale;
 		hn = h / max(0.06 * gust * wave_scale, 0.02);
 	} else {
-		lake_wave_field(p, t, ws_geo, 1.0, gust, g, h);
-		vec2 g_refr = g;
+		if (waka) {
+			waka_waves(p,t,gust,pixel,g,h);
+			g_refr = g;
+		} else {
+			lake_wave_field(p,t,ws_geo,1.0,gust,g,h);
+		}
 		h *= wave_atten;
 		g *= mix(0.30, 1.0, smoothstep(0.0, 0.75, eff_depth)) * mix(0.35, 1.0, mix(0.45, 1.0, wave_atten));
-		hn = h / max(0.30 * gust * ws_geo, 0.05);
+		hn = h / max((waka ? .115 : .30) * gust * ws_geo, 0.05);
 	}
 	vec3 Nw = normalize(vec3(-g.x, 1.0, -g.y));
 
@@ -229,7 +277,13 @@ void fragment() {
 	vec3 V = -to_cam;
 	float wave_shadow = 1.0;
 	float relief = 1.0;
-	if (mode != 3) {
+	if (waka) {
+		// Preserve the reflected landscape instead of painting dark bands
+		// under every travelling crest in deep water.
+		float facing = dot(Nw.xz, sun_d.xz);
+		wave_shadow = .97 + .03 * smoothstep(-.085,.085,facing);
+		relief = 1. + .48*facing + .045*hn;
+	} else if (mode != 3) {
 		vec2 sdir = normalize(sun_d.xz + vec2(0.0001));
 		vec2 gp; float gp_h;
 		lake_wave_field(p + sdir * 3.2, t, ws_geo, 0.35, gust, gp, gp_h);
@@ -265,6 +319,11 @@ void fragment() {
 			vec2 rn = normalize(g_refr * 1.35 + g * 0.45 + vec2(0.0001));
 			vec2 rdir = (rn + vec2(Nw.x, Nw.z) * 0.55) * (0.195 + 0.070 * wave_scale) * refr_fac;
 			rdir += vec2(vnoise(p * 2.6 + wd * t * 0.9) - 0.5, vnoise(p * 2.6 - wp * t * 0.8 + 3.7) - 0.5) * 0.032 * refr_fac;
+			if (waka) {
+				// A bounded offset keeps the RGB split over the actual stones.
+				vec2 slope_view = (mat3(VIEW_MATRIX)*vec3(g_refr.x,0.,g_refr.y)).xy;
+				rdir = slope_view * vec2(.100,-.165) * refr_fac * smoothstep(.0,.13,depth);
+			}
 			vec2 suv = SCREEN_UV;
 			vec3 refr;
 			refr.r = texture(screen_tex, clamp(suv + rdir * 0.48, vec2(0.002), vec2(0.998))).r;
@@ -380,6 +439,11 @@ void fragment() {
 		// wave-normal distortion (stronger for steep slopes, calmer in very shallow water)
 		vec2 dist = vec2(Nw.x, Nw.z) * wave_scale * mix(0.055, 0.095, smoothstep(0.15, 0.8, eff_depth));
 		dist *= mix(0.45, 1.0, smoothstep(0.0, 0.5, depth));
+		if (waka) {
+			vec3 view_slope = mat3(VIEW_MATRIX) * vec3(Nw.x,0.,Nw.z);
+			dist = vec2(view_slope.x,-view_slope.y+view_slope.z*.76)
+				* vec2(.086,.218) * mix(.32,1.,smoothstep(.12,1.75,depth));
+		}
 		vec2 duv = puv + dist * vec2(1.0, 0.85);
 		vec2 px = vec2(0.0038, 0.0023);
 		vec3 rs = texture(reflection_tex, clamp(duv, vec2(0.002), vec2(0.998))).rgb * 0.40;
@@ -391,6 +455,11 @@ void fragment() {
 		refl_col = rs * reflection_gain * mix(0.60, 1.0, wave_shadow) * mix(0.72, 1.10, smoothstep(0.58, 1.22, relief));
 		refl_col *= mix(vec3(1.0), vec3(0.66, 0.86, 0.90), smoothstep(0.25, 1.35, eff_depth) * 0.62);
 		refl_col += sun_color * sun_power * (0.10 * pow(rsd, 60.0) + 0.28 * pow(rsd, 260.0));
+	}
+	if (waka) {
+		float sun_path = pow(clamp(rsd,0.,1.),460.);
+		float sparkle = pow(clamp(rsd,0.,1.),1550.) * (1.-smoothstep(.10,.68,pixel));
+		refl_col += sun_color * sun_power * (sun_path*.20 + sparkle*1.34) * smoothstep(.08,.85,depth);
 	}
 	float depth_fres = mix(0.56, 1.0, smoothstep(0.04, 0.85, depth));
 	float F_eff = clamp(F * reflection_strength * 0.90 * depth_fres, 0.03, 0.66);
