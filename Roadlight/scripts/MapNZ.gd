@@ -310,6 +310,11 @@ func near_town(x:float,z:float,pad:float=170.0)->bool:
 	return false
 
 func is_paved_ground(x:float,z:float)->bool:
+	# Cover the angled jetty, padded for the grass field's coarse placement grid.
+	if waka_shore and absf(x-waka_shore.mouth.x)<46.:
+		var offset=Vector2(x,z)-waka_shore.mouth
+		var along=-offset.dot(waka_shore.inland)
+		if along>=-22.5 and along<=42. and absf(offset.cross(waka_shore.inland))<3.45:return true
 	# Grass is bound to the actual ground surface: paved / built ground from the new Quay
 	# town meshes (asphalt, service lanes, kerbs/pavement blocks, courtyards, floors) is masked out.
 	if not lakeside_paved_data.is_empty():

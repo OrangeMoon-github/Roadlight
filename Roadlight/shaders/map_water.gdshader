@@ -147,15 +147,20 @@ void waka_waves(vec2 p, float t, float gust, float pixel, out vec2 g, out float 
 	slope *= wind_gain * (1. - smoothstep(1.5,7.,pixel));
 	if (pixel < 1.65) {
 		float micro = vnoise(drift * vec2(.29,.53) + t*.039);
-		vec2 r = q + vec2(.46 * micro,.53 * patch);
+		// Short ripples lose phase across the wind. Two cross-running
+		// noise bands break up long edges even in oblique reflections.
+		vec2 crosswind = vec2(.84*uv.x+.54*uv.y, -.54*uv.x+.84*uv.y);
+		float eddy = vnoise(crosswind*vec2(.54,.87) - vec2(t*.45,t*.07));
+		vec2 r = q + vec2(1.28 * micro,.78 * eddy);
 		vec2 ripple = vec2(0.);
 		float fine = 0.;
 		wave_h(ripple,fine,r,vec2(.972,-.235),3.18,.013,-4.16,t);
 		wave_h(ripple,fine,r,vec2(.902,.432),1.74,.007,-5.42,t);
-		vec2 capillary = vec2(0.);
-		wave_h(capillary,fine,r,vec2(.999,.045),.83,.0034,-7.78,t);
-		wave_h(capillary,fine,r,vec2(.813,-.582),.49,.0012,-9.24,t);
-		wave_h(capillary,fine,r,vec2(.917,.399),.28,.00063,-12.73,t);
+		vec2 fine_flow = uv - vec2(t*.94,t*.08);
+		float short_wave = vnoise(fine_flow*vec2(2.5,1.1) + micro*2.) - .5;
+		float crossed = vnoise(crosswind*vec2(3.85,1.9) + eddy*1.6 - vec2(t*2.68,t*.14)) - .5;
+		vec2 capillary = vec2(.068*short_wave+.045*crossed,.038*crossed-.014*short_wave);
+		ripple *= .48 + .71*eddy;
 		slope += wind_gain * (.53 + .74 * micro) * (
 			ripple * (1. - smoothstep(.29,1.65,pixel)) +
 			capillary * (1. - smoothstep(.048,.32,pixel)));

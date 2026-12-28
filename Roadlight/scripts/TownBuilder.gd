@@ -438,7 +438,7 @@ static func _build_lakeside_tavern(map:Node3D,t:Dictionary)->void:
 	_add_walk_ramp(map,Vector3(8.15,float(t.y)+0.04,-2.365),Vector3(9.55,float(t.y)+0.34,-2.365),1.9,Vector3(0,0,1))
 
 static func _build_waka_jetty(map:Node3D):
-	var w=map.meta.water.lakes[0]
+	var w=map.meta.water.lakes.filter(func(l):return l.id=="waka")[0]
 	var pts=w.pts;var widths=w.widths
 	if pts.size()<2:return
 	var c=Vector2(float(pts[0][0]),float(pts[0][1]))
@@ -452,8 +452,12 @@ static func _build_waka_jetty(map:Node3D):
 	# Keep the original axis and 62 m walkable span. Dress it with the same
 	# enamel, brass and warm lanterns as the streets of South Quay.
 	g.name="WakaJetty"
+	# Keep the deck flush with the landward lip, above both terrain samplers.
+	var entry=shore+side*21.
+	var ground=maxf(map.height_at(entry.x,entry.y),map.mesh_height_at(entry.x,entry.y))
+	g.position.y=maxf(level,ground+.04-.70)
 	g.rotation.y=atan2(-side.x,-side.y)
-	var timber=PB.planks("cb996e",.38)
+	var timber=PB.planks("bfa48a",.38)
 	var frame=PB.planks("87593c",.44)
 	var enamel=PB.metal("235653",.45,.58)
 	var brass=PB.metal("d69d58",.47,.69)
@@ -477,7 +481,7 @@ static func _build_waka_jetty(map:Node3D):
 		for k in 11:
 			var z=-20.+k*6.
 			var pos=g.transform*Vector3(x,0,z)
-			var bed=minf(map.height_at(pos.x,pos.z)-level-.24,.18)
+			var bed=minf(map.height_at(pos.x,pos.z)-g.position.y-.24,.18)
 			posts.append(Transform3D(Basis.from_scale(Vector3(.133,1.76-bed,.133)),Vector3(x,(bed+1.76)*.5,z)))
 			for y in [.82,1.47,1.722]:
 				bands.append(Transform3D(Basis.from_scale(Vector3(.144,.094,.144)),Vector3(x,y,z)))

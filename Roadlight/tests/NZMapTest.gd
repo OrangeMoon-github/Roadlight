@@ -57,6 +57,13 @@ func _ready():
 	# Check the full bank, including the branches remote from the town.
 	var shore=m.get_node("WakaShore")
 	var jetty=m.get_node("WakaJetty")
+	var clear_deck=true
+	for z in range(-21,42):
+		for x in [-2.,0.,2.]:
+			var pt=jetty.to_global(Vector3(x,.70,z))
+			if !m.is_paved_ground(pt.x,pt.z) or pt.y<=maxf(m.height_at(pt.x,pt.z),m.mesh_height_at(pt.x,pt.z)):
+				clear_deck=false
+	check(clear_deck,"jetty planks clear the terrain and mask field grass from entry to tip")
 	var wet_trees=0
 	var paved=0
 	var counts={}
