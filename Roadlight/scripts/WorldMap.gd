@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://scripts/RoadUI.gd")
 ## Full-screen world map overlay opened with M.
 ## Shows the v2 design map with an explicit X/Y km grid, cursor coordinates
 ## and the live player / RV position marker. Drag to pan, wheel to zoom.
@@ -7,15 +8,17 @@ const MAP_KM_H := 10.0
 # world -> map km: map_x = 7.95 + x/1000 ; map_y(north) = 7.0875 - z/1000
 const MAP_OFFSET_X := 7.95
 const MAP_OFFSET_Y := 7.0875
-const INK := Color("14231f")
-const DARK := Color("0c1815")
-const CREAM := Color("f4eedf")
-const MUTED := Color("a8bbae")
-const AMBER := Color("e2a060")
-const TEAL := Color("63c8c2")
+const INK=UI.INK
+const DARK=UI.DEEP
+const CREAM=UI.PAPER
+const MUTED=UI.SUB
+const AMBER=UI.GOLD
+const TEAL=UI.MINT
 const GRID_MINOR := Color(0.93, 0.97, 0.94, 0.20)
 const GRID_MAJOR := Color(0.96, 0.88, 0.66, 0.55)
 
+var live_plate=UI.new()
+var cursor_plate=UI.new()
 var world
 var opened := false
 var map_tex: Texture2D
@@ -42,12 +45,12 @@ func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 	map_tex = load("res://data/map/nz_south_map_ui.png")
-	font = SystemFont.new()
-	font.font_names = PackedStringArray(["Hiragino Sans GB", "PingFang SC", "Heiti SC", "Microsoft YaHei", "Noto Sans CJK SC", "Arial Unicode MS", "sans-serif"])
-	font.font_weight = 400
-	font_bold = SystemFont.new()
-	font_bold.font_names = font.font_names
-	font_bold.font_weight = 700
+	font=UI.TYPE
+	font_bold=UI.TYPE
+	UI.appear(self,1.)
+	for plate in [live_plate,cursor_plate]:
+		add_child(plate)
+		plate.strength=.78
 	resized.connect(_on_resized)
 
 func _on_resized():
@@ -97,6 +100,7 @@ func open():
 	pan = Vector2.ZERO
 	dragging = false
 	cursor_valid = false
+	cursor_in_map = false
 	_layout()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	queue_redraw()
@@ -105,6 +109,8 @@ func close():
 	if !opened:
 		return
 	opened = false
+	live_plate.dismiss(true)
+	cursor_plate.dismiss(true)
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dragging = false
@@ -225,9 +231,28 @@ func _zoom_at(screen_pos: Vector2, factor: float):
 	_update_cursor(screen_pos)
 	queue_redraw()
 
+func _coordinates(km:Vector2,pos:Vector3):
+	return ["地图坐标    X %.2f    Y %.2f km"%[km.x,km.y],"世界坐标    X %.0f    Z %.0f m"%[pos.x,pos.z]]
+
 func _process(_dt):
-	if opened:
-		queue_redraw()
+	if !opened:return
+	var mouse=get_local_mouse_position()
+	if world and world.car:
+		var me=world.players.get(world.multiplayer.get_unique_id())
+		var walking=me!=null and !me.inside and !me.driving()
+		var at=me.position if walking else world.car.global_position
+		var km=world_to_map_km(at.x,at.z)
+		var town=GameState.town_def(GameState.nearest_station(at))
+		var lines=_coordinates(km,at)
+		var distance=GameState.station_distance(at)
+		var where=town.name+(" · 镇内" if distance<120. else " · %.1f km"%(distance/1000.))
+		live_plate.under_pointer("live",Rect2(map_area.position+Vector2(14,14),Vector2(286,111)),
+			{"title":where,"tag":"步行" if walking else "房车","tint":TEAL,"rows":lines},mouse)
+	if cursor_in_map:
+		cursor_plate.under_pointer("cursor",Rect2(Vector2(map_area.end.x-300.,map_area.position.y+14.),Vector2(286,111)),
+			{"title":"光标坐标","tag":"定位","tint":AMBER,"rows":_coordinates(cursor_km,cursor_world)},mouse)
+	else:cursor_plate.dismiss()
+	queue_redraw()
 
 # ---------------- drawing helpers ----------------
 func _txt(pos: Vector2, text: String, fs: int, col: Color, bold := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0):
@@ -240,8 +265,9 @@ func _txt_center(center: Vector2, text: String, fs: int, col: Color, bold := fal
 	draw_string(f, Vector2(center.x - sz.x * 0.5, center.y + sz.y * 0.34), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, col)
 
 func _panel(rect: Rect2, bg: Color, border: Color, border_w := 1.5):
-	draw_rect(rect, bg, true)
-	draw_rect(rect, border, false, border_w)
+	var b=UI.style(bg,9,border)
+	b.set_border_width_all(roundi(border_w))
+	draw_style_box(b,rect)
 
 func _draw_marker(pos: Vector2, yaw: float, col: Color, label: String, sub: String, emphasis := true):
 	var dir = Vector2(-sin(yaw), -cos(yaw))
@@ -282,17 +308,17 @@ func _draw():
 	var W = size.x
 	var H = size.y
 	# dark backdrop
-	draw_rect(Rect2(0, 0, W, H), Color(0.035, 0.07, 0.062, 0.975), true)
+	draw_rect(Rect2(0, 0, W, H), Color(UI.DEEP,.975), true)
 	# header
-	draw_rect(Rect2(0, 0, W, 70), Color(0.045, 0.088, 0.076, 1.0), true)
-	draw_line(Vector2(0, 70), Vector2(W, 70), Color(0.22, 0.34, 0.29, 1.0), 2.0)
+	draw_rect(Rect2(0, 0, W, 70), UI.INK, true)
+	draw_line(Vector2(0, 70), Vector2(W, 70), Color(UI.MINT,.35), 2.0)
 	draw_rect(Rect2(24, 18, 5, 36), AMBER, true)
 	_txt(Vector2(42, 36), "世界地图  WORLD MAP", 25, CREAM, true)
 	_txt(Vector2(42, 57), "南岛 · 湖岭  /  16.0 × 10.0 km 开放地图块", 14, AMBER)
 	_txt(Vector2(W - 28, 31), "M / Esc 关闭    ·    拖拽平移    ·    滚轮缩放    ·    R 重置视图", 14, MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT, 620.0)
 	_txt(Vector2(W - 28, 54), "图中坐标：横轴 X km（西 → 东）  /  纵轴 Y km（南 → 北）", 13, Color(CREAM, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, 620.0)
 	# map area panel
-	_panel(map_area, Color(0.055, 0.10, 0.09, 1.0), Color(0.25, 0.38, 0.33, 0.9), 1.5)
+	_panel(map_area, UI.INSET, Color(0.25, 0.38, 0.33, 0.9), 1.5)
 	if map_tex:
 		var R = Rect2(map_base_pos + pan, map_base_size * zoom)
 		# draw only the visible clipped portion so zoom/pan never overflows the map area
@@ -360,24 +386,10 @@ func _draw():
 		var dist = GameState.station_distance(active_pos)
 		var where = town.name + ("（镇内）" if dist < 120.0 else " 外 %.1f km" % (dist / 1000.0))
 		_draw_marker(mpos, active_yaw, AMBER if walking else TEAL, label, "%s  ·  X %.2f  Y %.2f km" % [where, km.x, km.y], true)
-		# info card top-left inside map
-		var card = Rect2(map_area.position + Vector2(14, 14), Vector2(286, 92))
-		_panel(card, Color(0.045, 0.085, 0.075, 0.92), Color(0.35, 0.52, 0.45, 0.85))
-		_txt(card.position + Vector2(12, 22), "当前位置  LIVE POSITION", 13, AMBER, true)
-		_txt(card.position + Vector2(12, 44), label + "  ·  " + where, 14, CREAM, true)
-		_txt(card.position + Vector2(12, 64), "地图坐标  X %.2f km   Y %.2f km" % [km.x, km.y], 13, CREAM)
-		_txt(card.position + Vector2(12, 82), "世界坐标  X %.0f m   Z %.0f m" % [active_pos.x, active_pos.z], 12, MUTED)
-	# cursor coordinate card top-right
-	if cursor_in_map:
-		var ccard = Rect2(Vector2(map_area.end.x - 294.0, map_area.position.y + 14.0), Vector2(280, 76))
-		_panel(ccard, Color(0.045, 0.085, 0.075, 0.92), Color(0.35, 0.52, 0.45, 0.85))
-		_txt(ccard.position + Vector2(12, 22), "光标坐标  CURSOR", 13, AMBER, true)
-		_txt(ccard.position + Vector2(12, 44), "地图坐标  X %.2f km   Y %.2f km" % [cursor_km.x, cursor_km.y], 14, CREAM, true)
-		_txt(ccard.position + Vector2(12, 64), "世界坐标  X %.0f m   Z %.0f m" % [cursor_world.x, cursor_world.z], 12, MUTED)
-	else:
+	if !cursor_in_map:
 		# footer hint between axis titles (only when not hovering the map)
 		_txt_center(Vector2(size.x * 0.5, map_area.end.y + 29.0), "将鼠标移到地图上查看坐标  ·  坐标原点 (0,0) 在地图西南角", 12, MUTED)
 	# zoom readout bottom-right inside map
 	var zrect = Rect2(Vector2(map_area.end.x - 170.0, map_area.end.y - 40.0), Vector2(156, 28))
-	_panel(zrect, Color(0.045, 0.085, 0.075, 0.85), Color(0.35, 0.52, 0.45, 0.6))
+	_panel(zrect, Color(INK,.95), Color(TEAL,.36))
 	_txt(zrect.position + Vector2(10, 19), "缩放 %.1f×   ·   1 格 = 1 km" % zoom, 12, CREAM)

@@ -1,12 +1,13 @@
 extends Control
+const UI=preload("res://scripts/RoadUI.gd")
 ## Local work order. Nothing reaches the equipped model or disk before Apply.
 const Parts=preload("res://scripts/WeaponParts.gd")
 const Model=preload("res://scripts/WeaponModel.gd")
 const FONT=preload("res://assets/Roadlight.otf")
-const GOLD="f8bd67"
-const IVORY="f8f0dd"
-const MINT="81e1c5"
-const MUTED="9bb8bb"
+const GOLD=UI.GOLD
+const IVORY=UI.PAPER
+const MINT=UI.MINT
+const MUTED=UI.SUB
 const PRESETS=[
 	["林间巡游",["barrel_pump","body_pressure","mag_tube","survey","walnut","heavy","quay"]],
 	["弹跳派对",["barrel_multi","body_auto","mag_drum","reflex","spring","rubber","rust"]],
@@ -39,14 +40,8 @@ func _box(x,y,w,h,col):
 	q.position=Vector2(x,y)
 	q.size=Vector2(w,h)
 	q.mouse_filter=MOUSE_FILTER_IGNORE
-	q.add_theme_stylebox_override("panel",_style(col))
+	UI.skin(q,Color(col),UI.MINT if x else UI.GOLD,.38 if x else .05,13.)
 	return q
-
-func _style(c:String):
-	var box=StyleBoxFlat.new()
-	box.bg_color=Color(c)
-	box.set_corner_radius_all(8)
-	return box
 
 func _text(t,x,y,w,h,pt,col,align=0):
 	var q=Label.new()
@@ -72,18 +67,18 @@ func _button(t,x,y,w,h,fn:Callable):
 	q.focus_mode=FOCUS_NONE
 	q.add_theme_font_override("font",FONT)
 	q.add_theme_font_size_override("font_size",16)
-	q.add_theme_stylebox_override("hover",_style("42616a"))
-	q.add_theme_stylebox_override("pressed",_style("447d79"))
 	q.pressed.connect(fn)
 	_select(q,false)
 	return q
 
 func _select(q,yes):
-	q.add_theme_stylebox_override("normal",_style(GOLD if yes else "213e49"))
-	q.add_theme_color_override("font_color",Color("112a32" if yes else IVORY))
+	if q.has_meta("lit") and q.get_meta("lit")==yes:return
+	q.set_meta("lit",yes)
+	UI.button(q,yes)
 
 func _ready():
-	_box(0,0,1120,634,"0b2029")
+	UI.appear(self,.986)
+	_box(0,0,1120,634,UI.INK)
 	title=_text("",28,9,640,54,27,IVORY)
 	_text("ROADLIGHT    /    FIELD  WORKS     07",724,18,366,36,15,GOLD,2)
 	_box(24,75,724,334,"18353e")
@@ -93,7 +88,7 @@ func _ready():
 	for i in 4:
 		choices.append(_button("",24+182*i,475,176,43,_choose.bind(i)))
 	info=_text("",28,526,716,38,16,MUTED)
-	_box(764,75,332,489,"142e38")
+	_box(764,75,332,489,UI.INSET)
 	_text("装配对比",785,90,164,32,21,IVORY)
 	_text("与当前配置相比",944,91,130,30,14,MUTED,2)
 	for i in 7:
@@ -152,7 +147,7 @@ func _reset_angle():
 
 func _pose():
 	mount.basis=Basis(Vector3.RIGHT,tilt)*Basis(Vector3.UP,turn)
-	mount.scale=Vector3.ONE*(.82 if split else 1.)/(1.+.85*absf(sin(tilt)*cos(turn)))
+	mount.scale=Vector3.ONE*(1.-.18*separation)/(1.+.85*absf(sin(tilt)*cos(turn)))
 
 func _drag(e):
 	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
@@ -170,9 +165,17 @@ func begin(current:Dictionary,arena:bool):
 	_refresh()
 	show()
 
+var split_tween:Tween
+var separation=0.
 func _split():
 	split=!split
-	_refresh()
+	explode.text="合拢" if split else "分解查看"
+	var goal=1. if split else 0.
+	if split_tween:split_tween.kill()
+	if UI.motion:
+		split_tween=create_tween()
+		split_tween.tween_method(_spread,separation,goal,.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	else:_spread(goal)
 
 func _tab(i):
 	category=i
@@ -210,14 +213,19 @@ func _refresh(rebuild=true):
 		_select(btn,item.id==draft[slot])
 	for i in vals.size():
 		var diff=vals[i]-old[i]
+		var previous=metrics[i][0].text
 		metrics[i][0].text=(["%.1f","%d","%.2f s","%.2f s","%.2f ×","%.2f s","%.2f ×"][i])%vals[i]
+		if previous!=metrics[i][0].text:UI.enter(metrics[i][0],.9)
 		var change=metrics[i][1]
 		change.text="—" if absf(diff)<.005 else ("%+.2f"%diff)
 		change.add_theme_color_override("font_color",Color(MUTED if absf(diff)<.005 else MINT if (diff>0)==(i in [0,1,4]) else "ff987d"))
-	info.text=Parts.part(slot,draft[slot]).desc
+	var desc=Parts.part(slot,draft[slot]).desc
+	if info.text!=desc:UI.enter(info,1.)
+	info.text=desc
 	status.text=st.mode+"    /    "+st.payload.name+"    /    "+("已装配" if draft==source else "预览中")
 	explode.text="合拢" if split else "分解查看"
 	if !rebuild:return
+	if split_tween:split_tween.kill()
 	if is_instance_valid(model):model.free()
 	model=Node3D.new()
 	mount.add_child(model)
@@ -225,9 +233,13 @@ func _refresh(rebuild=true):
 	var rig=Model.build(model,draft.barrel,draft.body,draft.mag,draft)
 	rig.needle.rotation.z=-1.9
 	for i in rig.rounds.size():rig.rounds[i].visible=i<st.capacity
-	if split:
-		model.get_node("Sight").position.y=.123
-		model.get_node("Barrel").position.z=-.141
-		rig.mag.position.y=-.144
-		rig.stock.position.z=.113
 	_pose()
+	_spread(1. if split else 0.)
+
+func _spread(value:float):
+	separation=value
+	model.get_node("Sight").position.y=.123*value
+	model.get_node("Barrel").position.z=-.141*value
+	model.get_node("Magazine").position.y=-.144*value
+	model.get_node("Stock").position.z=.113*value
+	mount.scale=Vector3.ONE*(1.-.18*value)/(1.+.85*absf(sin(tilt)*cos(turn)))

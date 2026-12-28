@@ -1,9 +1,10 @@
 extends CanvasLayer
+const UI=preload("res://scripts/RoadUI.gd")
 signal chosen(mode:String)
-const Ink="102833"
-const Cream="fff1ce"
-const Honey="ffbc52"
-const Mint="86ebce"
+const Ink=UI.INK
+const Cream=UI.PAPER
+const Honey=UI.GOLD
+const Mint=UI.MINT
 var inspector=preload("res://scripts/Inspection.gd").new()
 const Cargo=preload("res://scripts/CargoSystem.gd")
 const Bold=preload("res://assets/Roadlight.otf")
@@ -63,10 +64,7 @@ func layer():
 	return c
 
 func style(col,r=6):
-	var b=StyleBoxFlat.new()
-	b.bg_color=Color(col)
-	b.set_corner_radius_all(r)
-	return b
+	return UI.style(Color(col),r,Color(UI.MINT,.22))
 
 func place(control,x,y,w,h,ax=0,ay=0):
 	control.anchor_left=ax
@@ -81,8 +79,15 @@ func place(control,x,y,w,h,ax=0,ay=0):
 func panel(parent,x,y,w,h,col,ax=0,ay=0,r=7):
 	var c=Panel.new()
 	parent.add_child(c)
-	c.add_theme_stylebox_override("panel",style(col,r))
-	return place(c,x,y,w,h,ax,ay)
+	place(c,x,y,w,h,ax,ay)
+	if Color(col).a==0.:
+		c.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	elif parent==game:
+		UI.skin(c,Color(Ink,.94),Mint,.0,maxf(11.,r))
+	else:
+		UI.skin(c,Ink,Mint,.38,r)
+		UI.appear(c)
+	return c
 
 func label(parent,words,x,y,w,h,fs,col=Cream,align=0,ax=0,ay=0):
 	var l=Label.new()
@@ -101,16 +106,11 @@ func button(parent,words,x,y,w,action,main=false,fs=18):
 	b.text=words
 	b.add_theme_font_override("font",Bold)
 	b.add_theme_font_size_override("font_size",fs)
-	b.add_theme_stylebox_override("normal",style(Honey if main else "254352ed"))
-	b.add_theme_stylebox_override("hover",style("ffda83" if main else "346572"))
-	b.add_theme_stylebox_override("pressed",style("db8840" if main else "187875"))
-	b.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
-	for state in ["font_color","font_hover_color","font_pressed_color"]:
-		b.add_theme_color_override(state,Color(Ink if main else Cream))
+	UI.button(b,main)
 	place(b,x,y,w,48)
 	b.mouse_filter=Control.MOUSE_FILTER_STOP
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.pressed.connect(func(): chosen.emit(action))
+	if action!="ui_motion":b.pressed.connect(func(): chosen.emit(action))
 	return b
 
 class HipReticle extends Control:
@@ -122,6 +122,7 @@ class HipReticle extends Control:
 		draw_arc(c,radius,0.0,TAU,72,Color(0.98,0.93,0.80,0.95),2.0,true)
 
 func _ready():
+	UI.preferences()
 	front=layer()
 	var fade=TextureRect.new()
 	front.add_child(fade)
@@ -132,6 +133,9 @@ func _ready():
 	fade.texture=grad
 	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var route=panel(front,40,40,374,552,Ink,0,0,20)
+	route.name="RouteMenu"
+	route.get_child(0).set_surface(Color(Ink,.86),Honey,20.)
 	var logo=panel(front,66,66,62,62,"00000000")
 	logo.draw.connect(func():
 		for j in 6:
@@ -142,8 +146,11 @@ func _ready():
 		logo.draw_line(Vector2(31,33),Vector2(31,40),Color(Cream),2)
 		logo.draw_line(Vector2(31,47),Vector2(31,59),Color(Cream),4))
 	label(front,"R O A D L I G H T",149,71,337,45,25,Honey)
-	label(front,"余晖公路",59,126,424,114,85)
-	label(front,"一辆房车，沿着湖岸公路回收废料。",68,252,430,35,18,"ebdebf")
+	label(front,"余晖公路",64,125,352,106,78)
+	label(front,"一辆房车，沿着湖岸公路回收废料。",68,229,328,35,17,Cream)
+	route.draw.connect(func():
+		route.draw_line(Vector2(28,244),Vector2(342,244),Color(Mint,.35))
+		for j in 3:route.draw_circle(Vector2(28+j*157,244),3.5,Honey if !j else Mint))
 	options.append(button(front,"单人出发",68,323,318,"solo",true))
 	options.append(button(front,"创建双人房间",68,382,318,"host"))
 	address=LineEdit.new()
@@ -160,10 +167,12 @@ func _ready():
 	options.append(button(front,"直连加入",258,441,128,"join"))
 	saved_button=button(front,"继续单人",68,500,153,"load")
 	host_continue=button(front,"读档开房",232,500,154,"load_host")
-	status=label(front,"",68,561,630,38,17,Mint)
+	status=label(front,"",68,548,327,38,15,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
-	label(front,"M 7.0   /     湖岸回收线      ·      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	label(front,"湖岸回收线      /      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
 	game=layer()
+	UI.appear(game,1.)
+	UI.appear(front,.99)
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var left=panel(game,26,23,296,91,"102833eb")
@@ -179,6 +188,7 @@ func _ready():
 	message=label(game,"",-374,97,748,41,21,Mint,1,.5)
 	message.add_theme_color_override("font_outline_color",Color(Ink))
 	message.add_theme_constant_override("outline_size",8)
+	UI.appear(message,.95)
 	dot=label(game,"+",-22,-24,44,48,28,Cream,1,.5,.5)
 	dot.add_theme_color_override("font_outline_color",Color(Ink))
 	dot.add_theme_constant_override("outline_size",5)
@@ -249,8 +259,27 @@ func _ready():
 	pause_layer.add_child(veil)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.color=Color("07111cb7")
+	UI.appear(veil,1.)
+	# Keep the fade independent of gameplay state and input capture.
+	var tail=ColorRect.new()
+	add_child(tail)
+	tail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tail.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	tail.color=Color(Ink,.38)
+	tail.hide()
+	pause_layer.visibility_changed.connect(func():
+		if tail.has_meta("fade"):tail.get_meta("fade").kill()
+		tail.hide()
+		if !pause_layer.visible and UI.motion and game.visible:
+			tail.show()
+			tail.modulate.a=1.
+			var fade_out=tail.create_tween()
+			tail.set_meta("fade",fade_out)
+			fade_out.tween_property(tail,"modulate:a",0.,.14)
+			fade_out.tween_callback(tail.hide))
 	pause_dialog=panel(pause_layer,-201,-241,402,482,Ink,.5,.5,12)
 	var dialog=pause_dialog
+	label(dialog,"R O A D L I G H T      /      旅途暂停",0,432,402,30,14,Mint,1)
 	label(dialog,"余晖公路",0,10,402,62,32,Honey,1)
 	label(dialog,"联机时世界继续运行，旅途自动存档",0,66,402,28,15,Cream,1)
 	button(dialog,"返回公路",47,100,308,"resume",true)
@@ -261,7 +290,7 @@ func _ready():
 	button(dialog,"回到主菜单",47,320,308,"back")
 	button(dialog,"退出游戏",47,375,308,"quit")
 	# First-person view settings overlay (opened from pause dialog)
-	view_panel=panel(pause_layer,-235,-252,470,504,Ink,.5,.5,12)
+	view_panel=panel(pause_layer,-235,-264,470,528,Ink,.5,.5,12)
 	label(view_panel,"视角设置",0,16,470,58,30,Honey,1)
 	view_panel.hide()
 	var rows=[
@@ -279,8 +308,14 @@ func _ready():
 		button(view_panel,"+",398,yy,54,"view_%s_inc"%key)
 	label(view_panel,"Y轴反转",28,345,205,48,18,Cream,0)
 	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,345,216,"view_invert")
-	button(view_panel,"恢复默认",28,410,190,"view_reset")
-	button(view_panel,"返回",236,410,206,"view_close",true)
+	label(view_panel,"界面动效",28,398,205,48,18,Cream,0)
+	var anim=button(view_panel,"",236,398,216,"ui_motion")
+	anim.text="标准" if UI.motion else "减少动态效果"
+	anim.pressed.connect(func():
+		UI.change_motion()
+		anim.text="标准" if UI.motion else "减少动态效果")
+	button(view_panel,"恢复默认",28,458,190,"view_reset")
+	button(view_panel,"返回",236,458,206,"view_close",true)
 	weapon_panel=preload("res://scripts/LauncherBench.gd").new()
 	pause_layer.add_child(weapon_panel)
 	place(weapon_panel,-560,-317,1120,634,.5,.5)
@@ -419,11 +454,14 @@ func title_mode():
 	if weapon_panel!=null:weapon_panel.hide()
 	if hip_reticle!=null:hip_reticle.hide()
 	front.show()
+	UI.enter(front,.99)
 	wait_cancel.hide()
 	for o in options:
 		o.show()
 	saved_button.visible=!SaveSystem.read_station().is_empty()
 	host_continue.visible=saved_button.visible
+	front.get_node("RouteMenu").size.y=552. if saved_button.visible else 498.
+	status.position.y=548. if saved_button.visible else 492.
 	status.text=""
 
 func in_game():

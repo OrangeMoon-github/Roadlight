@@ -1,6 +1,8 @@
 extends Control
 # Screen-space labels, projected from the actual cargo bounds each frame.
 # Loose IDs are nonnegative. Mounted IDs encode their anchor as -1 - index.
+const UI=preload("res://scripts/RoadUI.gd")
+var readout=UI.new()
 const G=preload("res://scripts/Geo.gd")
 const Cargo=preload("res://scripts/CargoSystem.gd")
 const FONT=preload("res://assets/Roadlight.otf")
@@ -19,19 +21,13 @@ var panel=card_style()
 
 func _ready():
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(readout)
 
 static func card_style():
-	var style=StyleBoxFlat.new()
-	style.bg_color=Color("0a222ef5")
-	style.set_corner_radius_all(9)
-	style.border_color=Color("89bdc24d")
-	style.set_border_width_all(1)
-	style.shadow_size=5
-	style.shadow_color=Color("08172048")
-	style.shadow_offset=Vector2(0,3)
-	return style
+	return UI.style(UI.INK,10,Color(UI.MINT,.27),6)
 
 func clear():
+	readout.dismiss(true)
 	cabin_focus=-1
 	focus=null
 	control_tip={}
@@ -147,23 +143,23 @@ func furniture_card(camera,cabin,k,p):
 		var verb=cabin.interaction(p,k) if d.hp else ""
 		var extra="左键 床下储物    " if cabin.def_of(k).get("interact","")=="sleep" and cabin.def_of(k).has("locker") else ""
 		info.rows.append(("E "+verb+"    " if verb else "")+extra+"H 拆装    V 维修")
-	var dim=Vector2(328.,59.+info.rows.size()*23.)
+	var dim=Vector2(352.,68.+info.rows.size()*23.)
 	var pos=pin-Vector2(dim.x*.5,dim.y+18.)
 	if pos.y<68.:
 		pos=Vector2(pin.x+58. if pin.x<size.x*.5 else pin.x-dim.x-58.,pin.y-dim.y*.5)
 	pos=pos.clamp(Vector2(12,65),size-dim-Vector2(12,85))
 	if pos.x<320. and pos.y<235. and size.x>700.:pos.x=326.
-	return {"fixture":info,"rect":Rect2(pos,dim),"tip":pin}
+	return {"center":camera.unproject_position(cabin.to_global(box.get_center())) if !camera.is_position_behind(cabin.to_global(box.get_center())) else pin,"fixture":info,"rect":Rect2(pos,dim),"tip":pin}
 
 func tire_card(camera,unit):
 	var top=unit.hub.global_position+Vector3.UP*.52+unit.hub.global_basis.x*signf(unit.mount.x)*.162
 	var pin=camera.unproject_position(top)
-	var pos=Vector2(clampf(pin.x-142.,14.,size.x-298.),pin.y-163.)
+	var pos=Vector2(clampf(pin.x-142.,14.,size.x-298.),pin.y-185.)
 	if pos.y<76. or (pos.x<330. and pos.y<276.):
 		pin=camera.unproject_position(unit.hub.global_position)
 		pos=Vector2(pin.x-344. if pin.x>size.x*.56 else pin.x+60.,maxf(80.,pin.y-148.))
 		pos.x=clampf(pos.x,14.,size.x-298.)
-	return {"tire":unit.inspect(),"rect":Rect2(pos,Vector2(284,135)),"tip":pin}
+	return {"center":camera.unproject_position(unit.hub.global_position),"tire":unit.inspect(),"rect":Rect2(pos,Vector2(284,157)),"tip":pin}
 
 func update_view(camera,p,cargo,grid,control,dt):
 	var occupied=[]
@@ -200,19 +196,20 @@ func update_view(camera,p,cargo,grid,control,dt):
 				var part=p.car.cabin.pieces[Cargo.Packing.piece_id(k)]
 				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.def_of(Cargo.Packing.piece_id(k)).hp])
 			else:extra.push_front(preload("res://scripts/Furnishing.gd").temperature_label(d.temperature))
-			var h=110+extra.size()*21
-			var center=clampf(pt.x,142.,size.x-142.)
-			var rect=Rect2(center-128.,maxf(68.,pt.y-h-23.),256.,h)
+			var h=134+extra.size()*23
+			var center=clampf(pt.x,156.,size.x-156.)
+			var rect=Rect2(center-142.,maxf(68.,pt.y-h-23.),284.,h)
 			if rect.end.y>pt.y-4.:
-				rect.position.x=clampf(pt.x+82.,12.,size.x-268.)
+				rect.position.x=clampf(pt.x+82.,12.,size.x-296.)
 			# Keep the label clear of navigation, health and heat warnings.
 			if rect.position.x<336. and rect.position.y<275.:
 				rect.position.x=336.
 			if p.held==focus and grid.area.visible:
 				rect.position.y=minf(rect.position.y,88.)
-			card={"rect":rect,"tip":pt,"kind":k,"hp":hp,"extra":extra,"footprint":footprint}
+			card={"center":camera.unproject_position(body.global_position),"rect":rect,"tip":pt,"kind":k,"hp":hp,"extra":extra,"footprint":footprint}
 			occupied.append(rect.grow(10))
 			cargo.muted_markers[focus]=true
+	_sync_readout()
 	for id in hits.keys():
 		var hit=hits[id]
 		hit.age+=dt
@@ -288,39 +285,32 @@ func _draw():
 		var edge=pin.clamp(pos,card.rect.end)
 		draw_line(edge,pin,c,1.75,true)
 		draw_colored_polygon(PackedVector2Array([pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5),pin-Vector2(5,0)]),c)
-	draw_style_box(panel,Rect2(pos,card.rect.size))
-	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),c)
-	if card.has("tire"):
-		var t=card.tire
-		words(pos+Vector2(16,31),t.title,21,CREAM)
-		words(pos+Vector2(184,30),"品质  "+t.grade,15,c,84,HORIZONTAL_ALIGNMENT_RIGHT)
-		words(pos+Vector2(16,56),"车辆部件    /    "+t.position+"    /    "+t.state,15,SUB)
-		words(pos+Vector2(16,80),"悬挂  %s   %d cm"%[t.stroke,t.cm],16,c)
-		words(pos+Vector2(16,107),"耐久",15,CREAM)
-		words(pos+Vector2(164,107),"%d / 100"%t.hp,15,CREAM,104,HORIZONTAL_ALIGNMENT_RIGHT)
-		meter(pos+Vector2(16,116),252,t.hp,null)
+
+func _sync_readout():
+	if card.is_empty():
+		readout.dismiss()
 		return
+	# A captured pointer stays at screen centre. Track the actual object, even
+	# if the label has moved sideways to avoid the HUD or the top of the screen.
+	var aim=(size*.5-card.center)/Vector2(110,82)
+	var r=card.rect
 	if card.has("fixture"):
 		var f=card.fixture
-		words(pos+Vector2(16,31),f.title,21,CREAM)
-		words(pos+Vector2(218,30),"品质  "+f.grade,15,c,92,HORIZONTAL_ALIGNMENT_RIGHT)
-		draw_line(pos+Vector2(16,42),pos+Vector2(310,42),Color(c,.45))
-		for i in f.rows.size():
-			words(pos+Vector2(16,64+i*23),f.rows[i],15,c if i==f.rows.size()-1 else SUB if !i else CREAM,300)
-		return
-	var d=Cargo.TYPES[card.kind]
-	var hit=hits.get(focus)
-	words(pos+Vector2(16,31),d.title,21,CREAM)
-	words(pos+Vector2(142,29),d.category,15,c,98,HORIZONTAL_ALIGNMENT_RIGHT)
-	if card.kind>=3:
-		words(pos+Vector2(16,54),"占格 %d×%d   ·   保留货物"%[card.footprint.x,card.footprint.y],14,SUB)
-	else:words(pos+Vector2(16,54),"占格 %d×%d    /    压油 %d L"%[card.footprint.x,card.footprint.y,d.liters],14,SUB)
-	words(pos+Vector2(166,54),"$ %d"%d.value,16,Color("ffca67"),74,HORIZONTAL_ALIGNMENT_RIGHT)
-	var y=54
-	for line in card.extra:
-		y+=21
-		words(pos+Vector2(16,y),line,14,c,225)
-	words(pos+Vector2(16,y+25),"包装保护" if Cargo.Packing.is_package(card.kind) else "耐久",15,CREAM)
-	if hit and hit.age<1.1:words(pos+Vector2(60,y+25),"-%d"%hit.loss,15,LOSS)
-	words(pos+Vector2(150,y+25),"%d / 100"%card.hp,15,CREAM,90,HORIZONTAL_ALIGNMENT_RIGHT)
-	meter(pos+Vector2(16,y+34),224,card.hp,hit)
+		var tint={"三级":Color("d2e1e7"),"二级":Color("7bcaff"),"一级":Color("d7a8ff"),"特级":UI.GOLD}.get(f.grade,UI.MINT)
+		readout.present("f%d"%cabin_focus,r,aim,{"title":f.title,"tag":f.grade,"rows":f.rows,"tint":tint,"action":true})
+	elif card.has("tire"):
+		var t=card.tire
+		var lines=["车辆部件    /    "+t.position+"    /    "+t.state,"悬挂  %s   %d cm"%[t.stroke,t.cm]]
+		readout.present(t.position,r,aim,{"title":t.title,"tag":t.grade,"tint":UI.MINT,"rows":lines,"hp":t.hp})
+	else:
+		var d=Cargo.TYPES[card.kind]
+		var hit=hits.get(focus)
+		var lines=["占格 %d × %d    ·    "%[card.footprint.x,card.footprint.y]+("保留货物" if card.kind>=3 else "压油 %d L"%d.liters)+"    /    $ %d"%d.value]
+		lines.append_array(card.extra)
+		var model={"title":d.title,"tag":d.category,"tint":d.color.lightened(.24),"rows":lines,"hp":card.hp,
+			"caption":"包装保护" if Cargo.Packing.is_package(card.kind) else "耐久"}
+		if hit:
+			model.shown=lerpf(float(hit.from),float(hit.hp),smoothstep(0.,.19,hit.age))
+			model.trail=trail(hit)
+			if hit.age<1.1:model.caption+="   −%d"%hit.loss
+		readout.present("c%s"%focus,r,aim,model)

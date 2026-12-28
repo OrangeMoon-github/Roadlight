@@ -87,6 +87,7 @@ func update(world,p,dt):
 	if id<Gun.DOOR:return
 	ui.inspector.control_tip={}
 	ui.inspector.card={}
+	ui.inspector.readout.dismiss(true)
 	var label
 	if door:
 		var hinge=p.car.hinges[id-256]

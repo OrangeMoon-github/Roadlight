@@ -7,15 +7,17 @@ extends CanvasLayer
 ## - parametric structure parts with drag handles
 ## - main cabin templates replace the shell and adapt furniture
 ## - weight budget bar shows used capacity and remaining cargo allowance
+const UI=preload("res://scripts/RoadUI.gd")
+var plates={}
 const DB=preload("res://scripts/Installables.gd")
 const G=preload("res://scripts/Geo.gd")
 const FONT=preload("res://assets/Roadlight.otf")
 const INK=Color("0e1d28f2")
-const PANEL=Color("102735ee")
-const MINT=Color("84efd1")
-const GOLD=Color("ffc56a")
-const CREAM=Color("fff4d9")
-const SUB=Color("9fbcc0")
+const PANEL=Color(UI.INK,.97)
+const MINT=UI.MINT
+const GOLD=UI.GOLD
+const CREAM=UI.PAPER
+const SUB=UI.SUB
 const RED=Color("ff7a5c")
 const NAVY=Color("163a45")
 
@@ -94,6 +96,14 @@ func _ready():
 	canvas.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	canvas.visible=false
 	canvas.draw.connect(_draw_overlay)
+	UI.appear(canvas,1.)
+	for name_id in ["left","weight","detail"]:
+		var surface=UI.new()
+		canvas.add_child(surface)
+		surface.show_behind_parent=true
+		surface.set_surface(PANEL,GOLD if name_id=="weight" else MINT)
+		surface.show()
+		plates[name_id]=surface
 	_load_ui_layout()
 
 func _default_panel_pos() -> Dictionary:
@@ -382,6 +392,12 @@ func update_editor(dt):
 		_update_selection_ghost()
 	_update_gizmos()
 	if mode=="furniture":_update_cutaway(dt)
+	var bounds=_panel_rects()
+	for key in plates:
+		var face=plates[key]
+		face.position=bounds[key].position
+		face.fit(bounds[key].size)
+		face.strength=0. if !_panel_drag.is_empty() else (.22 if key=="left" else .46)
 	canvas.queue_redraw()
 
 func _mouse_ray() -> Dictionary:
@@ -2214,12 +2230,9 @@ func _words(pos:Vector2,text:String,color:Color,size:int=16,width:float=-1.,alig
 	canvas.draw_string(FONT,pos,text,align,width,size,color)
 
 func _panel(rect:Rect2,col:Color,r:=8):
-	var sb=StyleBoxFlat.new()
-	sb.bg_color=col
-	sb.set_corner_radius_all(r)
-	sb.border_color=Color("79bdb94a")
-	sb.set_border_width_all(1)
-	canvas.draw_style_box(sb,rect)
+	var over=rect.size.y<=42. and rect.has_point(_mouse_pos) and _panel_drag.is_empty()
+	var fill=col.lerp(MINT,.14) if over else col
+	canvas.draw_style_box(UI.style(fill,int(r),Color(MINT,.54 if over else .14)),rect)
 
 func _draw_lock_button(nm:String, rect:Rect2):
 	var r=Rect2(rect.position.x+rect.size.x-58.,rect.position.y+8.,48.,20.)
@@ -2309,18 +2322,17 @@ func _draw_overlay():
 	# live magnet/dock hints behind the panels
 	_draw_panel_snap_hints(vp)
 	# warehouse / inventory panel (also the drag-to-return drop zone)
-	_panel(lr,PANEL,13.)
 	_draw_lock_button("left",lr)
 	if ground and (!ground.carried.is_empty() or ground.drag.has("obj")) and _in_warehouse_panel(_mouse_pos):
 		canvas.draw_rect(lr.grow(3.),MINT,false,3.)
 		_words(Vector2(lr.position.x+16,lr.position.y+lr.size.y-10),"松开鼠标收回仓库",MINT,14,PANEL_W-32.,HORIZONTAL_ALIGNMENT_CENTER)
 	var is_furn=mode=="furniture"
 	if is_furn:
-		_words(Vector2(lr.position.x+16,lr.position.y+32),"家具布置 / GOD VIEW",GOLD,17)
-		_words(Vector2(lr.position.x+16,lr.position.y+54),"按住仓库家具拖到车内表面/地面 · 左栏为家具仓库",SUB,12)
+		_words(Vector2(lr.position.x+16,lr.position.y+32),"家具布置    /    仓库",GOLD,17)
+		_words(Vector2(lr.position.x+16,lr.position.y+54),"拖到安装面放置，或拖到地面暂存",SUB,12)
 	else:
-		_words(Vector2(lr.position.x+16,lr.position.y+32),"车辆组件改造 / GOD VIEW",GOLD,17)
-		_words(Vector2(lr.position.x+16,lr.position.y+54),"按住仓库组件拖出到地面/车辆 · 左栏为仓库",SUB,12)
+		_words(Vector2(lr.position.x+16,lr.position.y+32),"车辆组件    /    仓库",GOLD,17)
+		_words(Vector2(lr.position.x+16,lr.position.y+54),"拖到车身安装，或拖到地面暂存",SUB,12)
 	# tabs
 	var atabs=_active_tabs()
 	var gap=6.
@@ -2330,7 +2342,7 @@ func _draw_overlay():
 		var r=Rect2(lr.position.x+16+i*(tw+gap),lr.position.y+68,tw,32.)
 		var on=t[0]==tab
 		_panel(r,Color("2c5c64") if on else Color("183340"),6.)
-		_words(r.position+Vector2(0,21),t[1],CREAM if on else SUB,15,tw,HORIZONTAL_ALIGNMENT_CENTER)
+		_words(r.position+Vector2(0,21),t[1],CREAM if on else SUB,12 if t[0]=="life" else 15,tw,HORIZONTAL_ALIGNMENT_CENTER)
 		_ui_hits.append({"type":"tab","value":t[0],"r":r})
 	# items
 	var items=_items_for_tab()
@@ -2372,7 +2384,6 @@ func _draw_overlay():
 	_ui_hits.append({"type":"close","r":close_r,"value":"close"})
 	# weight / capacity panel
 	var report=build.weight_report()
-	_panel(wr,PANEL,12.)
 	_draw_lock_button("weight",wr)
 	_words(Vector2(wr.position.x+16,wr.position.y+28),"载重与余量",GOLD,17,wr.size.x-86)
 	_words(Vector2(wr.position.x+16,wr.position.y+50),"车身 %d kg  +  货物 %d kg  /  额定 %d kg"%[roundi(report.build),roundi(report.cargo),roundi(report.rated)],CREAM,14)
@@ -2390,7 +2401,6 @@ func _draw_overlay():
 	_words(Vector2(wr.position.x+16,wr.position.y+118),"基础组件(底盘+四轮+车头+油箱) %d kg"%roundi(report.get("base_mass",0.)),SUB,12)
 	_words(Vector2(wr.position.x+16,wr.position.y+135),"上装、家具和货物计入额定载重",SUB,11)
 	# selection / inventory details panel
-	_panel(dr,PANEL,12.)
 	_draw_lock_button("detail",dr)
 	var dx=dr.position.x+16.
 	var dy=dr.position.y

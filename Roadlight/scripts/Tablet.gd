@@ -1,10 +1,17 @@
 extends Control
+const UI=preload("res://scripts/RoadUI.gd")
+var sheet=UI.new()
+var stamp=UI.new()
+var closing=false
+var outro:Tween
+var hover_age=0.
+var menu_age=0.
 const FONT=preload("res://assets/Roadlight.otf")
 const S=preload("res://scripts/Survival.gd")
-const Mint=Color("82efd3")
-const Cream=Color("fff2d5")
-const Navy=Color("10232f")
-const Sub=Color("acc4c7")
+const Mint=UI.MINT
+const Cream=UI.PAPER
+const Navy=UI.INK
+const Sub=UI.SUB
 const GRID=Vector2(54,134)
 const TILE=64.
 var player
@@ -47,6 +54,9 @@ signal command(action,cell)
 
 func _ready():
 	mouse_filter=MOUSE_FILTER_IGNORE
+	add_child(stamp)
+	stamp.strength=.9
+	add_child(sheet)
 
 func cancel():
 	picked=[]
@@ -55,18 +65,42 @@ func cancel():
 	dragging=false
 
 func toggle(value):
+	var exit_now=opened and !value and UI.motion and is_visible_in_tree()
+	if outro:outro.kill()
+	closing=exit_now
+	if exit_now:
+		# Retain the last draw list until the tablet is out of view. Input
+		# ownership goes back to the game immediately, even during this fade.
+		pivot_offset=size*.5
+		outro=create_tween()
+		outro.tween_property(self,"modulate:a",0.,.12)
+		outro.parallel().tween_property(self,"scale",Vector2.ONE*.965,.12)
+		outro.tween_callback(_closed)
+	else:
+		_closed()
 	opened=value
-	locker=-1
 	cancel()
-	hover=[]
-	message=""
-	age=0.
+	if !closing:
+		locker=-1
+		hover=[]
+		message=""
+		age=0.
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if opened else Input.MOUSE_MODE_CAPTURED
 	pointer=get_local_mouse_position()
+	if !closing:queue_redraw()
+
+func _closed():
+	closing=false
+	locker=-1
+	hover=[]
+	sheet.dismiss(true)
+	stamp.dismiss(true)
+	scale=Vector2.ONE
+	modulate.a=1.
 	queue_redraw()
 
 func origin():
-	return (size-Vector2(894,574))*.5+Vector2(0,80.*(1.-smoothstep(0.,.18,age)))
+	return (size-Vector2(894,574))*.5+Vector2(0,(56.*(1.-smoothstep(0.,.22,age)) if UI.motion else 0.))
 
 func feedback(text):
 	message=text
@@ -74,6 +108,7 @@ func feedback(text):
 
 func update(p,dt):
 	player=p
+	if closing:return
 	age+=dt
 	message_time-=dt
 	if message_time<=0.:message=""
@@ -82,8 +117,16 @@ func update(p,dt):
 	if !picked.is_empty() and !inventory(source).items.has(picked):
 		cancel()
 		feedback("物品已移动")
+	if closing:return
 	if opened:
+		var last=hover
 		hover=item_at(pointer-origin()) if picked.is_empty() else []
+		hover_age=(hover_age+dt) if last==hover else 0.
+		menu_age=menu_age+dt if menu else 0.
+		if hover.is_empty():
+			sheet.dismiss(menu or dragging)
+			stamp.dismiss(true)
+		else:draw_card(hover[0],hover[1])
 	queue_redraw()
 
 func inventory(side):
@@ -202,7 +245,7 @@ func txt(pos,text,fs=16,col=Cream):
 func vitals():
 	var life=player.life
 	var pos=Vector2(26,128)
-	box(pos,Vector2(296,92),Color("102833ee"))
+	draw_style_box(UI.style(Color(UI.INK,.955),12,Color(UI.MINT,.21),5),Rect2(pos,Vector2(296,92)))
 	for j in 2:
 		var line=pos+Vector2(15,12+j*34)
 		var value=life.food if j else life.hp
@@ -261,7 +304,7 @@ func draw_item(row,rect,highlight=false,faded=false):
 	var kind=row[0]
 	var tex=item_icon(kind)
 	if highlight:
-		rect=rect.grow(3.5)
+		rect=rect.grow(1.5+2.5*(smoothstep(0.,.12,hover_age) if UI.motion else 1.))
 		box(rect.position-Vector2(3,3),rect.size+Vector2(6,8),Color("07182099"),9)
 	if tex:
 		var mod=Color(1,1,1,1)
@@ -281,24 +324,21 @@ func draw_item(row,rect,highlight=false,faded=false):
 		var edge=StyleBoxFlat.new()
 		edge.draw_center=false
 		edge.set_corner_radius_all(7)
-		edge.set_border_width_all(4)
+		edge.set_border_width_all(3)
 		edge.border_color=Mint
 		draw_style_box(edge,rect)
 
 func draw_card(side,row):
 	var rect=item_rect(side,row)
 	var pin=Vector2(rect.get_center().x,rect.position.y-8)
-	var pos=Vector2(clampf(pin.x-132,30,600),pin.y-110)
 	var kind=row[0]
 	var dim=player.life.dimensions(kind,row[2])
 	var effect=("生命" if kind==3 else "体力")+"  +%d"%S.EFFECT[kind]
-	var effect_size=16
 	if S.drink(kind):
 		var heal=S.DRINK_HEAL[kind]
 		effect="体力 +%d"%S.EFFECT[kind]
 		if heal>0:effect+="  生命 +%d"%heal
 		effect+="  暖身 %d 秒"%int(S.DRINK_BUFF[kind])
-		effect_size=14
 	elif S.edible(kind):
 		var meta=inventory(side).stats(row)
 		effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  体力 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
@@ -308,16 +348,31 @@ func draw_card(side,row):
 	if kind in [6,7]:effect="耐久 %d%%   "%int(inventory(side).stats(row)[1])+effect
 	if kind==9:effect="阅读获得燕麦浓汤配方"
 	if kind==4:effect+="    /    可扑灭身上的火"
-	draw_line(pin,Vector2(pin.x,pos.y+96),Mint,1.75,true)
-	draw_colored_polygon(PackedVector2Array([pin+Vector2(-5,0),pin+Vector2(0,-5),pin+Vector2(5,0),pin+Vector2(0,5)]),Mint)
-	draw_style_box(panel,Rect2(pos,Vector2(264,96)))
-	draw_rect(Rect2(pos+Vector2(0,14),Vector2(4,24)),Mint)
-	txt(pos+Vector2(16,31),S.NAMES[kind],21 if S.NAMES[kind].length()<=9 else 17)
-	txt(pos+Vector2(210,29),type_name(kind),15,Mint)
-	txt(pos+Vector2(16,55),("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y],14,Sub)
-	txt(pos+Vector2(16,80),effect,effect_size)
+	var meta_line=("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y]
+	var lines=[meta_line,effect]
+	if locker<0 and kind in [6,7]:
+		lines=[meta_line,"耐久   %d%%"%int(inventory(side).stats(row)[1]),effect.split("   ",true,1)[1]]
+	if lines.size()==2 and FONT.get_string_size(effect,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>211.:
+		var split_at=effect.find(" ",int(effect.length()*.4))
+		if split_at>0:lines=[meta_line,effect.left(split_at),effect.substr(split_at+1).strip_edges()]
+	var model={"title":S.NAMES[kind],"tag":type_name(kind),"tint":UI.GOLD if kind in [5,6,7,8] else Mint,"rows":lines}
+	var bounds=Rect2(origin()+Vector2(583,129),Vector2(257,261))
+	if locker<0:
+		model.icon=item_icon(kind)
+	else:
+		# Keep the source and destination cells clear while dragging.
+		bounds=Rect2(origin()+Vector2(clampf(pin.x-154.,18.,568.),rect.position.y-145.),Vector2(308,135))
+	var aim=2.*(pointer-origin()-rect.get_center())/rect.size
+	var key="bag%d_%s"%[side,row[1]]
+	sheet.present(key,bounds,aim,model)
+	var icon_tex=item_icon(kind)
+	if icon_tex:
+		var hit=Rect2(origin()+rect.position,rect.size).grow(3.5)
+		stamp.present(key,hit,aim,{"tile":icon_tex,"turn":row[2],"tint":model.tint})
+	else:stamp.dismiss(true)
 
 func draw_menu():
+	if UI.motion:draw_set_transform(origin()+Vector2.DOWN*8.*(1.-smoothstep(0.,.12,menu_age)))
 	draw_style_box(panel,Rect2(menu_pos,MENU_SIZE))
 	txt(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17 if S.NAMES[picked[0]].length()<=8 else 14,Mint)
 	draw_line(menu_pos+Vector2(14,38),menu_pos+Vector2(175,38),Color("466674"),1)
@@ -350,17 +405,23 @@ func draw_drag():
 
 func _draw():
 	if !player:return
-	if !opened:
+	if !opened and !closing:
 		vitals()
 		return
-	draw_rect(Rect2(Vector2.ZERO,size),Color("071823bf"))
+	draw_rect(Rect2(Vector2.ZERO,size),Color(UI.DEEP,.72*smoothstep(0.,.16,age) if UI.motion else .72))
 	draw_set_transform(origin())
-	box(Vector2(-7,-7),Vector2(908,588),Color("8e8369"),42)
-	box(Vector2.ZERO,Vector2(894,574),Color("111e26"),36)
-	box(Vector2(24,24),Vector2(846,526),Color("163341"),18)
-	draw_circle(Vector2(447,12),4,Color("587582"))
+	draw_style_box(UI.style(Color("937759"),42,Color(UI.GOLD,.6),14),Rect2(-6,-6,906,586))
+	box(Vector2.ZERO,Vector2(894,574),UI.DEEP,36)
+	draw_style_box(UI.style(UI.INK,18,Color(Mint,.22)),Rect2(24,24,846,526))
+	for j in 7:
+		draw_line(Vector2(426+j*7,12),Vector2(428+j*7,12),Color("52707a"),3)
+	draw_circle(Vector2(401,12),4,Color("587582"))
 	txt(Vector2(46,74),"车内储物" if locker>=0 else "随身背包",28)
-	txt(Vector2(206,71),"ROADLIGHT    /    08 × 05",15,Mint)
+	txt(Vector2(202,71),"ROADLIGHT    /    08 × 05",15,UI.GOLD)
+	var used=0
+	for row in player.life.items:used+=player.life.bounds(row).get_area()
+	txt(Vector2(598,71),"已用  %02d / 40"%used,16,Mint)
+	if Rect2(768,35,96,56).has_point(pointer-origin()):box(Vector2(765,44),Vector2(83,39),UI.TILE,10)
 	txt(Vector2(780,70),"关闭 ×",17)
 	draw_line(Vector2(44,93),Vector2(850,93),Color("42606a"),1)
 	for side in bases().size():
@@ -373,17 +434,17 @@ func _draw():
 			txt(base+Vector2(316,-20),"%02d 件"%inv.items.size(),16,Mint)
 		for i in 40:
 			var pt=base+Vector2(i%8,i/8)*tile_size()
-			box(pt,Vector2.ONE*(tile_size()-4),Color("243f4c" if !side else "224646"))
+			box(pt,Vector2.ONE*(tile_size()-4),UI.TILE if !side else Color("1b4046"))
 		for row in inv.items:
 			var active=source==side and row==picked
 			var focused=(hover==[side,row] and picked.is_empty()) or (active and menu)
 			if !focused:draw_item(row,item_rect(side,row),false,active and dragging)
 	# Draw the highlighted tile last so adjacent items never cover the rim.
-	if !hover.is_empty() and picked.is_empty():
+	if !hover.is_empty() and picked.is_empty() and !stamp.visible:
 		draw_item(hover[1],item_rect(hover[0],hover[1]),true)
 	elif menu:
 		draw_item(picked,item_rect(source,picked),true)
-	if locker<0:
+	if locker<0 and hover.is_empty() and !sheet.visible:
 		var life=player.life
 		txt(Vector2(610,165),"物资清单",21)
 		txt(Vector2(610,205),"%d 件物品"%life.items.size(),18,Mint)
@@ -396,11 +457,12 @@ func _draw():
 		txt(Vector2(610,394),"节能饱腹  %d 秒"%ceili(life.buff) if life.buff>0 else "烹饪熟练度   %d"%life.ability,15,Mint)
 		txt(Vector2(610,423),"点装备收藏 · 长按 Tab 轮盘",15,Sub)
 	if !message.is_empty():
-		var at=Vector2(44,412) if locker>=0 else Vector2(44,439)
-		box(at,Vector2(803,38),Navy)
+		var at=Vector2(44,412) if locker>=0 else Vector2(44,436)
+		box(at,Vector2(803 if locker>=0 else 515,38),Navy)
 		txt(at+Vector2(13,26),message,16,Color("ffd39d"))
 	draw_line(Vector2(44,480),Vector2(850,480),Color("42606a"),1)
 	txt(Vector2(46,516),"按住左键 拖放      拖动时 R 旋转      单击 操作菜单      右键 取消      Tab 收起",16,Cream)
 	if dragging:draw_drag()
 	elif menu:draw_menu()
-	elif !hover.is_empty():draw_card(hover[0],hover[1])
+	elif locker<0 and !hover.is_empty():
+		txt(Vector2(594,421),"单击操作   /   按住拖动",15,Sub)

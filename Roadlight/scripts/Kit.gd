@@ -1,11 +1,12 @@
 extends Control
+const UI=preload("res://scripts/RoadUI.gd")
 const G=preload("res://scripts/Geo.gd")
 const DB=preload("res://scripts/Installables.gd")
 const FONT=preload("res://assets/Roadlight.otf")
-const INK=Color("102631f5")
-const MINT=Color("81efd0")
-const GOLD=Color("ffc774")
-const WHITE=Color("fff6df")
+const INK=Color(UI.INK,.96)
+const MINT=UI.MINT
+const GOLD=UI.GOLD
+const WHITE=UI.PAPER
 var w
 var held=false
 var elapsed=0.
@@ -79,11 +80,19 @@ func input_event(e):
 		return true
 	return radial
 
+var wheel_age=0.
+var hot=[0.,0.,0.,0.]
+var last_view=""
 func update(p,dt):
 	pl=p
 	if held:
 		elapsed+=dt
 		radial=elapsed>.21
+	wheel_age=wheel_age+dt if radial else 0.
+	for i in 4:hot[i]=lerpf(hot[i],1. if radial and chosen==i else 0.,1.-exp(-dt*22.))
+	var view="wheel" if radial else "service" if service_open else "cook" if p.cook else ""
+	if view!=last_view and view!="":UI.enter(self,.98)
+	last_view=view
 	var u=w.utility
 	var k=u.tool(p)
 	w.ui.prompt.visible=!service_open and !radial and !p.cook and !w.tablet.opened
@@ -128,9 +137,7 @@ func update(p,dt):
 		if p.driving():hud.detail.text+="   ·   载重 %d / %d kg   %.0f°C"%[u.ballast,u.rated,u.engine_temp]
 
 func box(pos,dim,col,r=9):
-	var style=StyleBoxFlat.new()
-	style.bg_color=col
-	style.set_corner_radius_all(r)
+	var style=UI.style(col,r,Color(MINT,.26) if dim.y>50 else Color.TRANSPARENT,6 if dim.y>50 else 0)
 	draw_style_box(style,Rect2(pos,dim))
 
 func word(pt,text,fs=16,color=WHITE):
@@ -173,6 +180,8 @@ func _draw():
 		return
 	if radial:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("05142480"))
+		var ring_scale=1.-.22*(1.-smoothstep(0.,.17,wheel_age)) if UI.motion else 1.
+		draw_set_transform(c*(1.-ring_scale),0.,Vector2.ONE*ring_scale)
 		draw_circle(c,166,INK)
 		draw_arc(c,164,0,TAU,96,Color("49696b"),2.,true)
 		for i in 32:
@@ -183,7 +192,7 @@ func _draw():
 			var color=MINT if chosen==i else Color("305259")
 			draw_arc(c,151,v.angle()-.746,v.angle()+.746,48,color,6.,true)
 			var k=pl.life.favorites[i]
-			var pt=c+v*103.
+			var pt=c+v*(103.+(8.*hot[i] if UI.motion else 0.))
 			if chosen==i:
 				draw_circle(pt,42.,Color("285054"))
 				draw_arc(pt,41.,0.,TAU,48,MINT,1.4,true)
