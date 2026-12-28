@@ -1,5 +1,6 @@
 extends RefCounted
 const PolyTrees=preload("res://scripts/PolyTrees.gd")
+const Veg=preload("res://scripts/VegetationArt.gd")
 ## Lakeside art-style pilot (Overwatch-like stylized PBR): sidewalks/curbs, plaza,
 ## RV lot, cafe terrace, market stall, community garden, repair yard, trees & props.
 ## Keep all geometry anchored to the existing town blueprint; visual only except new small buildings.
@@ -271,27 +272,17 @@ static func _buildings(map:Node3D,t:Dictionary)->void:
 
 # ---------------- stylized trees / bushes / flowers ----------------
 static func _tree(parent:Node3D,pos:Vector3,s:=1.0,palette:=0)->void:
-	# Poly Haven cold-climate conifer billboard (replaces old round procedural tree)
-	var key=["fir_tall_b","fir_tall_c"][palette%2]
-	parent.add_child(PolyTrees.billboard_node(key,pos,5.4*s,Color(0.92,0.98,0.96)))
+	# outdoor / park / lakefront / landmark trees stand naturally without a planter
+	Veg.deciduous(parent,pos,5.55*float(s),posmod(int(palette)+absi(int(floor(pos.x*1.1+pos.z*1.9))),8),false)
 
 static func _pine(parent:Node3D,pos:Vector3,s:=1.0)->void:
-	parent.add_child(PolyTrees.billboard_node("pine_small_b",pos,4.9*s,Color(0.88,0.96,0.94)))
+	Veg.pine(parent,pos,5.0*float(s),int(absf(pos.x+pos.z)))
 
 static func _bush(parent:Node3D,pos:Vector3,s:=1.0,flowers:="")->void:
-	oval(parent,pos+Vector3(-0.42*s,0.42*s,0.06*s),Vector3(1.15*s,0.88*s,1.05*s),"4f8f4c",0.93)
-	oval(parent,pos+Vector3(0.35*s,0.48*s,-0.08*s),Vector3(1.25*s,0.98*s,1.1*s),"64a858",0.92)
-	oval(parent,pos+Vector3(0.02*s,0.66*s,0.22*s),Vector3(0.92*s,0.78*s,0.88*s),"86be66",0.9)
-	if flowers!="":
-		for k in 5:
-			var a=float(k)*1.256+0.4
-			oval(parent,pos+Vector3(cos(a)*0.48*s,0.86*s,sin(a)*0.42*s),Vector3(0.22*s,0.20*s,0.22*s),flowers,0.82)
+	Veg.shrub(parent,pos,float(s),flowers)
 
 static func _flower_clump(parent:Node3D,pos:Vector3,col:String,s:=1.0)->void:
-	for k in 4:
-		var a=float(k)*1.57+0.3
-		box(parent,pos+Vector3(cos(a)*0.22*s,0.16*s,sin(a)*0.22*s),Vector3(0.06*s,0.32*s,0.06*s),"4f8a4a",0.9)
-		oval(parent,pos+Vector3(cos(a)*0.22*s,0.38*s,sin(a)*0.22*s),Vector3(0.26*s,0.22*s,0.26*s),col,0.8)
+	Veg.flower_clump(parent,pos,col,float(s))
 
 static func _planter(map:Node3D,pos:Vector3,yaw:=0.0,w:=2.4,col:="a8794f")->void:
 	TownLife.planter(map,pos,yaw,w,col)
@@ -340,7 +331,8 @@ static func _big_tree_planter(map:Node3D,pos:Vector3)->void:
 	TownArch._mcyl(map,pos+Vector3(0,0.63,0),1.42,0.08,G.paint("5d4634"),Vector3.ZERO,24)
 	for k in 5:
 		var a=float(k)*TAU/5.0+0.4
-		TownArch._ball(map,pos+Vector3(cos(a)*1.12,0.82,sin(a)*1.12),0.30,G.paint("639f50"))
+		var sp=pos+Vector3(cos(a)*1.10,0.63,sin(a)*1.10)
+		Veg.shrub(map,sp,0.52,"f0b64d" if k%2==0 else "")
 	_tree(map,pos,1.0,0)
 
 static func _lamp_post(map:Node3D,pos:Vector3,yaw:=0.0)->void:

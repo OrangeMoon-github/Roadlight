@@ -4,6 +4,16 @@ extends RefCounted
 const ROOT="res://assets/quay/"
 const PAINT=preload("res://shaders/quay.gdshader")
 const GLASS=preload("res://shaders/quay_glass.gdshader")
+const CLOTH=preload("res://shaders/cloth_flag.gdshader")
+const CONTACT=preload("res://shaders/contact_shadow.gdshader")
+const CONTACT_BUILDINGS=["coffee","clinic","cinema","record","market","book","post","boat","supply","motor"]
+const LAMP_GLASS=preload("res://shaders/lamp_glass.gdshader")
+const LAMP_WICK=preload("res://shaders/lamp_wick.gdshader")
+const LAMP_POSTS=[-91.0,-72.0,-61.0,-48.0,-31.0,-14.0,3.0,14.0,30.0,46.0]
+const LAMP_LIGHT_POSTS=[-91.0,-61.0,-31.0,-14.0,14.0]
+const FLAG_RED="res://assets/textures/town/lakeside_flag_red.png"
+const FLAG_JADE="res://assets/textures/town/lakeside_flag_jade.png"
+const FLAG_ZS=[-91.0,-61.0,-31.0,-14.0,14.0]
 
 static func vec(a,i):
 	return Vector3(a[i],a[i+1],a[i+2])
@@ -27,7 +37,13 @@ static func build(parent:Node3D):
 		for part in spec.batches:
 			var mesh=MeshInstance3D.new()
 			mesh.name=part
-			mesh.mesh=load(ROOT+id+"_"+part+".res")
+			var src_mesh=load(ROOT+id+"_"+part+".res")
+			# the old rigid W/LAKE flag panels are stripped from the lamp meshes and replaced
+			# with animated cloth flags below (same artwork, same position, gentle wind motion)
+			if part=="detail" and (str(id)=="lamps0" or str(id)=="lamps1"):
+				mesh.mesh=_strip_rigid_flag_panels(src_mesh)
+			else:
+				mesh.mesh=src_mesh
 			mesh.material_override=panes if part=="glass" else finish
 			if part=="glass":mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mesh.visibility_range_end=96. if part=="room" else 155. if part in ["glass","detail"] else 650.
@@ -59,4 +75,326 @@ static func build(parent:Node3D):
 			light.distance_fade_begin=34
 			light.distance_fade_length=14
 			local.add_child(light)
+	# fill the rounded pavement-block corner cut-outs with the same avenue asphalt so no
+	# terrain/grass wedges show between the road and the curved kerbs (seamless same material/grain)
+	var fill=_build_avenue_corner_fill(finish)
+	if fill!=null:district.add_child(fill)
+	_build_cloth_flags(district)
+	_build_contact_shadows(catalog,district)
+	_build_lamp_fixtures(district)
 	return district
+
+static func _build_contact_shadows(catalog:Dictionary,district:Node3D)->void:
+	var mat=ShaderMaterial.new()
+	mat.shader=CONTACT
+	for id in CONTACT_BUILDINGS:
+		if !catalog.has(id):continue
+		var spec=catalog[id]
+		var shell_path=ROOT+id+"_shell.res"
+		if !ResourceLoader.exists(shell_path):continue
+		var shell=load(shell_path) as ArrayMesh
+		if shell==null:continue
+		# tight footprint from low shell vertices (wall bases/plinths) so overhanging roofs,
+		# balconies and awnings do not push the contact skirt away from the walls
+		var x0:=1e9;var x1:=-1e9;var z0:=1e9;var z1:=-1e9
+		for si in shell.get_surface_count():
+			var arr=shell.surface_get_arrays(si)
+			var vv=arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+			for vtx in vv:
+				if vtx.y<=0.55:
+					x0=minf(x0,vtx.x);x1=maxf(x1,vtx.x)
+					z0=minf(z0,vtx.z);z1=maxf(z1,vtx.z)
+		if x0>x1 or z0>z1:
+			var aabb=shell.get_aabb()
+			x0=aabb.position.x;x1=aabb.position.x+aabb.size.x
+			z0=aabb.position.z;z1=aabb.position.z+aabb.size.z
+		var w:=1.35
+		var y:=0.0085
+		var verts=PackedVector3Array();var norms=PackedVector3Array();var uvs=PackedVector2Array();var idx=PackedInt32Array()
+		# One continuous mitered ring around the footprint: inner edge at the wall (u=0, full shadow)
+		# to the outer expanded edge (u=1, faded). Adjacent sides share the diagonal corner edge, so
+		# the old 4 overlapping strips (which double-blended a dark square at every building corner) are gone.
+		var corners=[
+			Vector2(x0,z0),Vector2(x1,z0),Vector2(x1,z1),Vector2(x0,z1),
+		]
+		var outer=[
+			Vector2(x0-w,z0-w),Vector2(x1+w,z0-w),Vector2(x1+w,z1+w),Vector2(x0-w,z1+w),
+		]
+		for ci in 4:
+			var cj=(ci+1)%4
+			var a=corners[ci];var b=corners[cj];var c=outer[cj];var d=outer[ci]
+			var base=verts.size()
+			verts.append(Vector3(a.x,y,a.y));norms.append(Vector3(0,1,0));uvs.append(Vector2(0,float(ci)/4.0))
+			verts.append(Vector3(b.x,y,b.y));norms.append(Vector3(0,1,0));uvs.append(Vector2(0,float(ci+1)/4.0))
+			verts.append(Vector3(c.x,y,c.y));norms.append(Vector3(0,1,0));uvs.append(Vector2(1,float(ci+1)/4.0))
+			verts.append(Vector3(d.x,y,d.y));norms.append(Vector3(0,1,0));uvs.append(Vector2(1,float(ci)/4.0))
+			idx.append_array(PackedInt32Array([base,base+1,base+2,base,base+2,base+3]))
+		var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=verts;arrays[Mesh.ARRAY_NORMAL]=norms;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=idx
+		var mesh=ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var mi=MeshInstance3D.new()
+		mi.name="ContactShadow_"+str(id)
+		mi.mesh=mesh
+		mi.material_override=mat
+		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end=180.0
+		mi.visibility_range_end_margin=8.0
+		district.get_node(str(id)).add_child(mi)
+
+static func _in_old_lamp_globe(cen:Vector3,col:Color,uv:Vector2)->bool:
+	# old street-lamp globes: ivory finish-2 lathes at local x=±{5.0,6.8}, y=3.86..4.39, z=lamp post z
+	if absf(uv.x-2.0)>0.08:return false
+	if col.r<0.93 or col.g<0.78 or col.g>0.98 or col.b<0.58 or col.b>0.82:return false
+	if cen.y<3.835 or cen.y>4.42:return false
+	var ax=absf(cen.x)
+	if ax<4.55 or ax>7.25:return false
+	for lz in LAMP_POSTS:
+		if absf(cen.z-float(lz))<0.40:return true
+	return false
+
+static func _append_lathe(v:Array,n:Array,c:Array,u:Array,idx:Array,profile:Array,segs:int,col:Color,with_color:bool)->void:
+	var base=v.size()
+	var rings=profile.size()
+	for j in rings:
+		var dy=float(profile[j][0]);var r=float(profile[j][1])
+		var j0=maxi(j-1,0);var j1=mini(j+1,rings-1)
+		var dr=float(profile[j1][1])-float(profile[j0][1])
+		var ddy=float(profile[j1][0])-float(profile[j0][0])
+		var nr=ddy;var ny=-dr
+		var nl=sqrt(nr*nr+ny*ny)
+		if nl<1e-5:nr=1.0;ny=0.0;nl=1.0
+		nr/=nl;ny/=nl
+		for i in segs+1:
+			var a=TAU*float(i)/float(segs)
+			var ca=cos(a);var sa=sin(a)
+			v.append(Vector3(ca*r,dy,sa*r))
+			n.append(Vector3(ca*nr,ny,sa*nr).normalized())
+			if with_color:c.append(col)
+			u.append(Vector2(float(i)/float(segs),float(j)/float(maxi(rings-1,1))))
+	for j in rings-1:
+		for i in segs:
+			var a=base+j*(segs+1)+i;var b=a+1;var d=a+segs+1;var e=d+1
+			idx.append(a);idx.append(d);idx.append(b);idx.append(b);idx.append(d);idx.append(e)
+
+static func _append_disc(v:Array,n:Array,c:Array,u:Array,idx:Array,y:float,r:float,ny:float,segs:int,col:Color,with_color:bool)->void:
+	var base=v.size()
+	v.append(Vector3(0,y,0));n.append(Vector3(0,ny,0));u.append(Vector2(0.5,0.5))
+	if with_color:c.append(col)
+	for i in segs+1:
+		var a=TAU*float(i)/float(segs)
+		v.append(Vector3(cos(a)*r,y,sin(a)*r));n.append(Vector3(0,ny,0));u.append(Vector2(0.5+0.5*cos(a),0.5+0.5*sin(a)))
+		if with_color:c.append(col)
+	for i in segs:
+		idx.append(base);idx.append(base+1+i);idx.append(base+2+i)
+
+static func _commit_lathe_mesh(v:Array,n:Array,c:Array,u:Array,idx:Array,with_color:bool)->ArrayMesh:
+	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array(v)
+	arrays[Mesh.ARRAY_NORMAL]=PackedVector3Array(n)
+	arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array(u)
+	if with_color:arrays[Mesh.ARRAY_COLOR]=PackedColorArray(c)
+	arrays[Mesh.ARRAY_INDEX]=PackedInt32Array(idx)
+	var m=ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return m
+
+static func _make_lamp_glass_mesh()->ArrayMesh:
+	var v=[];var n=[];var c=[];var u=[];var idx=[]
+	var segs:=20
+	var prof=[[-0.61,0.150],[-0.54,0.196],[-0.42,0.232],[-0.26,0.255],[-0.12,0.260],[-0.08,0.230]]
+	var white=Color(1,1,1,1)
+	_append_lathe(v,n,c,u,idx,prof,segs,white,false)
+	_append_disc(v,n,c,u,idx,-0.61,0.150,-1.0,segs,white,false)
+	_append_disc(v,n,c,u,idx,-0.08,0.230,1.0,segs,white,false)
+	return _commit_lathe_mesh(v,n,c,u,idx,false)
+
+static func _make_lamp_wick_mesh()->ArrayMesh:
+	var v=[];var n=[];var c=[];var u=[];var idx=[]
+	var segs:=14
+	var metal_col=Color(0.17,0.14,0.11,0.0)
+	var cup_col=Color(0.24,0.20,0.15,0.0)
+	var bulb_col=Color(0.88,0.77,0.60,1.0)
+	# dark stem + ceramic cup inside the bottom of the glass
+	_append_lathe(v,n,c,u,idx,[[-0.60,0.024],[-0.34,0.024]],segs,metal_col,true)
+	_append_lathe(v,n,c,u,idx,[[-0.615,0.088],[-0.555,0.082],[-0.535,0.060]],segs,cup_col,true)
+	_append_disc(v,n,c,u,idx,-0.615,0.088,-1.0,segs,cup_col,true)
+	# warm filament bulb / wick core visible through the clear glass
+	var bulb_prof=[[-0.520,0.030],[-0.485,0.056],[-0.425,0.076],[-0.345,0.074],[-0.285,0.056],[-0.250,0.032]]
+	_append_lathe(v,n,c,u,idx,bulb_prof,segs,bulb_col,true)
+	_append_disc(v,n,c,u,idx,-0.520,0.030,-1.0,segs,bulb_col,true)
+	_append_disc(v,n,c,u,idx,-0.250,0.032,1.0,segs,bulb_col,true)
+	return _commit_lathe_mesh(v,n,c,u,idx,true)
+
+static func _build_lamp_fixtures(district:Node3D)->void:
+	var glass_mat=ShaderMaterial.new();glass_mat.shader=LAMP_GLASS
+	var wick_mat=ShaderMaterial.new();wick_mat.shader=LAMP_WICK
+	district.set_meta("lamp_glass_mat",glass_mat)
+	district.set_meta("lamp_wick_mat",wick_mat)
+	var glass_mesh=_make_lamp_glass_mesh()
+	var wick_mesh=_make_lamp_wick_mesh()
+	var root=Node3D.new();root.name="LampGlassFixtures";district.add_child(root)
+	for s in [-1,1]:
+		for z in LAMP_POSTS:
+			for arm in [-1,1]:
+				var x=float(s)*5.9+float(arm)*0.9*(1.0 if s<0 else -1.0)
+				var pos=Vector3(x,0.06+4.41,float(z))
+				var glass=MeshInstance3D.new()
+				glass.name="LampGlass_%s_%d_%d"%["W" if s<0 else "E",int(absf(z)),arm]
+				glass.mesh=glass_mesh
+				glass.material_override=glass_mat
+				glass.position=pos
+				glass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				glass.visibility_range_end=185.0
+				glass.visibility_range_end_margin=8.0
+				root.add_child(glass)
+				var wick=MeshInstance3D.new()
+				wick.name="LampWick_%s_%d_%d"%["W" if s<0 else "E",int(absf(z)),arm]
+				wick.mesh=wick_mesh
+				wick.material_override=wick_mat
+				wick.position=pos
+				wick.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				wick.visibility_range_end=185.0
+				wick.visibility_range_end_margin=8.0
+				root.add_child(wick)
+	# some lamp posts (non-flag positions) had emissive globes but no real light; add matching
+	# OmniLights so every street lamp actually lights up at dusk and scatters in the night fog
+	for z in LAMP_POSTS:
+		if float(z) in LAMP_LIGHT_POSTS:continue
+		for s in [-1,1]:
+			var light=OmniLight3D.new()
+			light.name="StreetLampLight_%s_%d"%["W" if s<0 else "E",int(absf(z))]
+			light.position=Vector3(float(s)*5.9,3.75,float(z)-float(s)*0.05)
+			light.omni_range=5.8
+			light.light_energy=0.64
+			light.light_color=Color("ffcf90")
+			light.light_volumetric_fog_energy=0.08
+			light.distance_fade_enabled=true
+			light.distance_fade_begin=34.0
+			light.distance_fade_length=14.0
+			district.add_child(light)
+
+static func _in_old_flag_panel(p:Vector3)->bool:
+	# NOTE: district.py's mesh.py bakes the lamp transform into the detail mesh, so the old
+	# rigid banner sits in lamps0/lamps1 local space at x=±5.18m, y=1.775..3.565m, z=flag z.
+	# (the top gold cross-bar at y≈3.571..3.629 is kept as the rigid mounting bar; the lamp
+	# pole at |x|≈5.77..6.03 is outside the x range below)
+	if absf(p.x)<4.55 or absf(p.x)>5.72:return false
+	if p.y<1.74 or p.y>3.569:return false
+	for fz in FLAG_ZS:
+		if absf(p.z-float(fz))<0.24:return true
+	return false
+
+static func _strip_rigid_flag_panels(src:ArrayMesh)->ArrayMesh:
+	if src==null:return null
+	var out=ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arr=src.surface_get_arrays(si)
+		var verts=arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var cols=arr[Mesh.ARRAY_COLOR] as PackedColorArray
+		var uvs=arr[Mesh.ARRAY_TEX_UV] as PackedVector2Array
+		if verts.is_empty():continue
+		var src_idx=arr[Mesh.ARRAY_INDEX]
+		var count=src_idx.size() if src_idx!=null and src_idx.size()>0 else verts.size()
+		var keep=PackedInt32Array()
+		for t in range(0,count,3):
+			var i0=int(src_idx[t]) if src_idx!=null and src_idx.size()>0 else t
+			var i1=int(src_idx[t+1]) if src_idx!=null and src_idx.size()>0 else t+1
+			var i2=int(src_idx[t+2]) if src_idx!=null and src_idx.size()>0 else t+2
+			var cen=(verts[i0]+verts[i1]+verts[i2])/3.0
+			if _in_old_flag_panel(cen):continue
+			# strip the old permanently-glowing lantern globe lathes (ivory, finish 2);
+			# they are replaced by runtime glass globes + inner wick fixtures below
+			if cols.size()>i0 and uvs.size()>i0 and _in_old_lamp_globe(cen,cols[i0],uvs[i0]):continue
+			keep.append(i0);keep.append(i1);keep.append(i2)
+		var n_arr=arr.duplicate()
+		n_arr[Mesh.ARRAY_INDEX]=keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,n_arr)
+	return out
+
+static func _make_cloth_flag_mesh()->ArrayMesh:
+	var w:=0.98;var h:=1.79;var cols:=16;var rows:=22
+	var verts=PackedVector3Array();var norms=PackedVector3Array();var uvs=PackedVector2Array();var idx=PackedInt32Array()
+	for r in range(rows+1):
+		var v:=float(r)/float(rows)
+		for c in range(cols+1):
+			var u:=float(c)/float(cols)
+			verts.append(Vector3((u-0.5)*w,-v*h,0.0))
+			norms.append(Vector3(0,0,1))
+			uvs.append(Vector2(u,v))
+	for r in rows:
+		for c in cols:
+			var a:=r*(cols+1)+c;var b:=a+1;var d:=a+cols+1;var e:=d+1
+			idx.append(a);idx.append(d);idx.append(b)
+			idx.append(b);idx.append(d);idx.append(e)
+	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=verts;arrays[Mesh.ARRAY_NORMAL]=norms;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=idx
+	var m=ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return m
+
+static func _build_cloth_flags(district:Node3D)->void:
+	var flag_mesh=_make_cloth_flag_mesh()
+	var red_mat=ShaderMaterial.new();red_mat.shader=CLOTH;red_mat.set_shader_parameter("flag_tex",load(FLAG_RED))
+	var jade_mat=ShaderMaterial.new();jade_mat.shader=CLOTH;jade_mat.set_shader_parameter("flag_tex",load(FLAG_JADE))
+	var root=Node3D.new();root.name="ClothFlags";district.add_child(root)
+	# top edge pinned just under the existing rigid gold cross-bar; same centre/width/height as old panel
+	var top_y=0.06+3.505
+	for z in FLAG_ZS:
+		for s in [-1,1]:
+			var mi=MeshInstance3D.new()
+			mi.name="ClothFlag_%s_%d"%["W" if s<0 else "E",int(absf(z))]
+			mi.mesh=flag_mesh
+			mi.material_override=red_mat if s<0 else jade_mat
+			mi.position=Vector3(s*5.18,top_y,z)
+			mi.extra_cull_margin=0.6
+			mi.visibility_range_end=260.0
+			mi.visibility_range_end_margin=8.0
+			root.add_child(mi)
+
+static func _build_avenue_corner_fill(finish:ShaderMaterial)->MeshInstance3D:
+	const R=2.53
+	const TOP_Y=0.0402
+	# avenue pavement blocks (same rectangles as tools/quay/district.py block())
+	var blocks=[]
+	for s in [-1,1]:
+		var x0=5.0 if s>0 else -29.0
+		var x1=29.0 if s>0 else -5.0
+		for zr in [[-92.0,-70.5],[-61.5,-26.5],[-17.5,17.5],[26.5,48.0]]:
+			blocks.append([x0,x1,float(zr[0]),float(zr[1])])
+	var cross_edges=[-70.5,-61.5,-26.5,-17.5,17.5,26.5]
+	var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fill_col=Color("55505b")
+	var seg=14
+	var tri_count=0
+	for b in blocks:
+		var x0=float(b[0]);var x1=float(b[1]);var z0=float(b[2]);var z1=float(b[3])
+		for cz in [z0,z1]:
+			if not cross_edges.has(cz):continue
+			for cx in [x0,x1]:
+				var dx=1.0 if cx==x0 else -1.0
+				var dz=1.0 if cz==z0 else -1.0
+				var ccx=cx+dx*R;var ccz=cz+dz*R
+				var p=Vector3(cx,TOP_Y,cz)
+				var prev=Vector3(cx,TOP_Y,cz+dz*R)
+				for k in range(1,seg+1):
+					var th=(float(k)/float(seg))*PI*0.5
+					var cur=Vector3(ccx-dx*R*cos(th),TOP_Y,ccz-dz*R*sin(th))
+					var a=p;var v1=prev;var v2=cur
+					var ny=(v1-a).cross(v2-a).y
+					if ny>0.0:
+						var tmp=v1;v1=v2;v2=tmp
+					for v in [a,v1,v2]:
+						st.set_normal(Vector3.UP)
+						st.set_uv(Vector2(8.0,1.0))
+						st.set_color(fill_col)
+						st.add_vertex(v)
+					tri_count+=1
+					prev=cur
+	if tri_count==0:return null
+	var mi=MeshInstance3D.new()
+	mi.name="AvenueCornerFill"
+	mi.mesh=st.commit()
+	mi.material_override=finish
+	mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi

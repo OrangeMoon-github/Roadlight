@@ -31,6 +31,8 @@ var fittings=[]
 var rig
 
 var speed := 0.0
+var steer_phi := 0.0
+var yaw_rate := 0.0
 var driver := 0
 var in_sand=false
 var obstacle_box:BoxShape3D
@@ -402,6 +404,8 @@ func reset_car():
 	refinery.opened=false
 	transform=Transform3D.IDENTITY
 	speed=0.
+	steer_phi=0.
+	yaw_rate=0.
 	driver=0
 	heave=0.
 	pitch_speed=0.
@@ -762,25 +766,61 @@ func drive(dt:float,axes:Vector2):
 		if absf(position.z-patch.y)<3.5 and absf(position.x-patch.x)<2.65:
 			in_sand=true
 			cap=minf(cap,5.5)
-	# Resolve gravity along the slope under power. Idle braking holds a slope.
+	# --- longitudinal motion: softer throttle, progressive braking, coast rolling drag ---
 	var grade=sin(rotation.x) if contacts>0 else 0.
-	var requested=-axes.y*(cap if axes.y<0 else 6.)-absf(axes.y)*grade*7.
-	if util.factor()<=0 or !all_wheels_installed() or !fuel_tank_installed or fuel_capacity()<=0.:requested=0.
-	var decel=20. if requested*speed<0 or !driver else 8.
+	var drive_in=clampf(-axes.y,-1.0,1.0)
+	var steer_in=clampf(-axes.x,-1.0,1.0)
+	var load_ratio=rig.mass/2640. if rig else 0.0
+	var mass_factor=1.0+maxf(0.0,load_ratio)*0.85
+	var no_power=util.factor()<=0 or !all_wheels_installed() or !fuel_tank_installed or fuel_capacity()<=0.
 	var previous=speed
-	if requested*speed>=0 and driver:
-		decel=maxf(.5,decel*maxf(.2,util.factor())-signf(requested)*grade*9.8)
-	if rig and rig.mass>0:decel/=1.+rig.mass/2640.
-	speed=move_toward(speed,requested,dt*decel)
-	# Integrated steering: holding A/D changes the actual heading smoothly and
-	# releasing keeps that heading instead of snapping back to straight ahead.
-	var steer_in=-axes.x
-	var speed_frac=clampf(absf(speed)/maxf(cap,1.),0.,1.)
+	if !driver or no_power or absf(drive_in)<0.02:
+		var coast:=8.0 if !driver else (1.05+0.022*speed*speed)*(0.6 if in_sand else 1.0)
+		if no_power and driver:coast=maxf(coast,3.0)
+		speed=move_toward(speed,0.0,dt*coast)
+	else:
+		var rev_cap=minf(6.0,cap*0.45)
+		var target_speed=drive_in*(cap if drive_in>0.0 else rev_cap)
+		target_speed-=absf(drive_in)*grade*6.5
+		if speed*target_speed<-0.02:
+			# pressing against current motion: progressive braking to a stop, then reverse
+			var brake_rate=(9.0 if absf(drive_in)>0.3 else 6.2)/mass_factor
+			if in_sand:brake_rate*=0.85
+			speed=move_toward(speed,0.0,dt*brake_rate)
+		else:
+			var want_away:=absf(target_speed)>absf(speed)
+			var rate:=0.0
+			if want_away:
+				rate=((4.4 if drive_in>0.0 else 3.4)*maxf(0.35,util.factor()))/mass_factor
+			else:
+				rate=1.6/(1.0+maxf(0.0,load_ratio)*0.35)
+			speed=move_toward(speed,target_speed,dt*rate)
+	# --- steering / yaw inertia ---
+	# cockpit wheel + front wheel visuals still follow input quickly (kept compatible with tests)
 	steer.rotation.z=move_toward(steer.rotation.z,-axes.x*.61,dt*5.)
-	var turn=steer_in*(1.35-.55*speed_frac)
-	if absf(speed)>.08:
-		var grip=clampf(absf(speed)/1.5,.12,1.)
-		rotation.y=wrapf(rotation.y+turn*signf(speed)*grip*dt,-PI,PI)
+	var speed_frac=clampf(absf(speed)/maxf(cap,1.0),0.0,1.0)
+	var steer_limit=lerpf(1.0,0.72,speed_frac)
+	var steer_target=steer_in*steer_limit
+	if !driver:
+		steer_target=0.0
+	var srate:=7.2 if (absf(steer_target)<0.02 or steer_target*steer_phi<0.0) else 3.7
+	if !driver:srate=8.0
+	steer_phi=move_toward(steer_phi,steer_target,dt*srate)
+	# low-speed yaw ramps in; high speed reduces yaw gain and clamps lateral acceleration
+	var grip_low=clampf(absf(speed)/0.85,0.0,1.0)
+	var yaw_gain=lerpf(1.04,0.36,speed_frac)
+	var yaw_target=steer_phi*yaw_gain*grip_low*signf(speed)
+	var max_lat=4.2 if !in_sand else 3.0
+	if absf(speed)>1.0:
+		var max_yaw=max_lat/absf(speed)
+		yaw_target=clampf(yaw_target,-max_yaw,max_yaw)
+	var yaw_accel=4.0*(1.0-maxf(0.0,load_ratio)*0.10)
+	if in_sand:yaw_accel*=0.80
+	if !driver:yaw_accel=9.0
+	yaw_rate=move_toward(yaw_rate,yaw_target,dt*yaw_accel)
+	if absf(speed)<0.04:yaw_rate=move_toward(yaw_rate,0.0,dt*10.0)
+	if absf(yaw_rate)>0.0001:
+		rotation.y=wrapf(rotation.y+yaw_rate*dt,-PI,PI)
 	var before=position
 	position+=Vector3.FORWARD.rotated(Vector3.UP,rotation.y)*speed*dt
 	# Open world 16 x 10 km: no road corridor clamp. Bound by map edges, deep water
@@ -800,12 +840,14 @@ func drive(dt:float,axes:Vector2):
 			if rig:rig.strike(signf(before.x),absf(speed)*.35)
 			shock(absf(speed)*.45)
 			speed=move_toward(speed,0.,dt*30.)
+		yaw_rate=move_toward(yaw_rate,0.0,dt*6.0)
 	if rig and speed!=0. and rig.obstacle(before):
 		position=before
 		shock(absf(speed))
 		speed=0.
-	roll_speed+=clampf(-clampf(turn,-.7,.7)*speed*.19,-1.5,1.5)*dt*(1.+(rig.moment.y/2050. if rig else 0.))
-	pitch_speed-=(speed-previous)*.023
+		yaw_rate=0.0
+	roll_speed+=clampf(-clampf(yaw_rate,-.55,.55)*speed*.22,-1.15,1.15)*dt*(1.+(rig.moment.y/2050. if rig else 0.))
+	pitch_speed-=(speed-previous)*.021
 	suspend(dt)
 	var distance=Vector2(position.x-before.x,position.z-before.z).length()
 	GameState.fuel=maxf(0.,GameState.fuel-GameState.fuel_cost(distance,rig.mass if rig else 0.))

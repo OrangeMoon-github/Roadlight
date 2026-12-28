@@ -10,6 +10,9 @@ const Bold=preload("res://assets/Roadlight.otf")
 var front
 var game
 var pause_layer
+var pause_dialog
+var view_panel
+var view_labels={}
 var address
 var status
 var message
@@ -28,6 +31,7 @@ var saved_button
 var host_continue
 var notes
 var haul_label
+var clock_label
 
 func layer():
 	var c=Control.new()
@@ -137,6 +141,8 @@ func _ready():
 	title=label(left,"",17,40,260,35,21)
 	var right=panel(game,-385,23,359,59,"102833eb",1)
 	stats=label(right,"",0,0,359,59,18,Cream,1)
+	var clock_panel=panel(game,-538,23,145,34,"102833cc",1,0,17)
+	clock_label=label(clock_panel,"09:00  白昼",0,0,145,34,14,Honey,1)
 	haul_label=label(game,"",-385,86,359,28,15,Honey,2,1)
 	haul_label.add_theme_color_override("font_outline_color",Color(Ink))
 	haul_label.add_theme_constant_override("outline_size",5)
@@ -159,17 +165,53 @@ func _ready():
 	pause_layer.add_child(veil)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.color=Color("07111cb7")
-	var dialog=panel(pause_layer,-201,-172,402,344,Ink,.5,.5,12)
+	pause_dialog=panel(pause_layer,-201,-205,402,410,Ink,.5,.5,12)
+	var dialog=pause_dialog
 	label(dialog,"余晖公路",0,17,402,65,33,Honey,1)
 	label(dialog,"联机时世界继续运行，旅途自动存档",0,85,402,33,16,Cream,1)
-	button(dialog,"返回公路",47,135,308,"resume",true)
-	button(dialog,"回到主菜单",47,196,308,"back")
-	button(dialog,"退出游戏",47,257,308,"quit")
+	button(dialog,"返回公路",47,130,308,"resume",true)
+	button(dialog,"视角设置",47,188,308,"view_open")
+	button(dialog,"回到主菜单",47,246,308,"back")
+	button(dialog,"退出游戏",47,304,308,"quit")
+	# First-person view settings overlay (opened from pause dialog)
+	view_panel=panel(pause_layer,-235,-252,470,504,Ink,.5,.5,12)
+	label(view_panel,"视角设置",0,16,470,58,30,Honey,1)
+	view_panel.hide()
+	var rows=[
+		["fov","视野 FOV",85],
+		["sens","鼠标灵敏度",137],
+		["bob","行走晃动",189],
+		["shake","落地震动",241],
+		["sway","工具晃动",293],
+	]
+	for r in rows:
+		var key=str(r[0]);var yy=int(r[2])
+		label(view_panel,str(r[1]),28,yy,205,48,18,Cream,0)
+		button(view_panel,"-",236,yy,54,"view_%s_dec"%key)
+		view_labels[key]=label(view_panel,"",294,yy,96,48,18,Honey,1)
+		button(view_panel,"+",398,yy,54,"view_%s_inc"%key)
+	label(view_panel,"Y轴反转",28,345,205,48,18,Cream,0)
+	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,345,216,"view_invert")
+	button(view_panel,"恢复默认",28,410,190,"view_reset")
+	button(view_panel,"返回",236,410,206,"view_close",true)
+
+func show_view_settings(on:bool):
+	view_panel.visible=on
+	pause_dialog.visible=!on
+
+func refresh_view_settings(fov:float,sens:float,invert:bool,bob:float,shake:float,sway:float):
+	view_labels["fov"].text="%d°"%roundi(fov)
+	view_labels["sens"].text="%d%%"%roundi(sens/0.0023*100.0)
+	view_labels["bob"].text="%d%%"%roundi(bob*100.0)
+	view_labels["shake"].text="%d%%"%roundi(shake*100.0)
+	view_labels["sway"].text="%d%%"%roundi(sway*100.0)
+	view_labels["invert"].text="开" if invert else "关"
 
 func title_mode():
 	inspector.clear()
 	game.hide()
 	pause_layer.hide()
+	show_view_settings(false)
 	front.show()
 	wait_cancel.hide()
 	for o in options:
@@ -181,6 +223,7 @@ func title_mode():
 func in_game():
 	front.hide()
 	pause_layer.hide()
+	show_view_settings(false)
 	game.show()
 
 func waiting():
@@ -213,6 +256,9 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		haul_label.visible=true
 	else:haul_label.visible=false
 	dot.show()
+	var mp=GameState.map_node
+	if mp!=null and clock_label!=null:
+		if mp.has_method("get_clock_text"):clock_label.text=mp.get_clock_text()
 	speed.visible=p.driving()
 	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
 	notes.text=("倒车" if car.speed<-.1 else "前进")+"   /   "+("灯亮" if car.headlights else "灯灭")+"   /   "+("门开" if true in car.opened else "门关")

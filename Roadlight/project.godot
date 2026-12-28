@@ -28,17 +28,48 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
-[rendering]
-
-textures/vram_compression/import_etc2_astc=true
-textures/default_filters/anisotropic_filtering_level=16
-anti_aliasing/quality/msaa_3d=2
-anti_aliasing/quality/use_debanding=true
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
-environment/screen_space_reflection/roughness_quality=3
-environment/volumetric_fog/volume_depth=128
-
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg")
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+textures/default_filters/anisotropic_filtering_level=16
+anti_aliasing/quality/msaa_3d=2
+environment/screen_space_reflection/roughness_quality=3
+environment/volumetric_fog/volume_depth=128
+environment/volumetric_fog/volume_size=128
+anti_aliasing/quality/use_debanding=true
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/16_bits=false
+environment/ssao/quality=3
+environment/ssao/half_size=false
+environment/ssao/blur_passes=3
+environment/ssil/quality=3
+environment/ssil/half_size=false
+
+[shader_globals]
+
+glass_sun_dir={
+"type": "vec3",
+"value": Vector3(0.4, 0.72, -0.5)
+}
+glass_sun_color={
+"type": "vec3",
+"value": Vector3(1, 0.95, 0.86)
+}
+glass_sun_power={
+"type": "float",
+"value": 1.0
+}
+glass_view_m={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+glass_proj_m={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}

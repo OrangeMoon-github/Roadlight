@@ -224,7 +224,7 @@ static func _build_lakeside(map:Node3D,t:Dictionary):
 	# Street trees frame the cross-streets, keeping the RV approaches clear.
 	for side in [-1,1]:
 		for z in [-89,-75,-59,-44,-33,-11,6,16,33,44]:
-			TownLife.tree(map,Vector3(side*6.45,.06,z),.86+.18*sin(z),absi(z)%2)
+			TownLife.tree(map,Vector3(side*6.12,.06,z),.86+.18*sin(z),absi(z)%2,true)
 		for z in [-51,-35,-8,11,40]:
 			TownLife.planter(map,Vector3(side*6.23,.06,z),PI*.5,1.84,"256462")
 		for z in [-41,-16,35]:
@@ -234,10 +234,6 @@ static func _build_lakeside(map:Node3D,t:Dictionary):
 			TownLife.tree(map,Vector3(side*(40.0+sin(z)*1.5),0,z),1.56+.46*cos(z),absi(z)%2)
 	for tp in [[42,220],[34,196],[120,232],[278,232],[300,176],[306,138],[270,236],[44,52],[84,40],[116,44],[128,232],[270,44],[300,108]]:
 		TownLife.tree(map,lp(t,tp[0],tp[1]),1.3+.25*sin(tp[0]*1.3+tp[1]))
-	# suspension test speed humps on the main street north of the town square
-	# (staggered left/right humps, matching the vehicle axle test)
-	_test_hump(map,Vector3(1.41,float(t.y),-11.0))
-	_test_hump(map,Vector3(-1.41,float(t.y),-15.0),-.153)
 	# lake jetty at actual Lake Waka shore (west of town)
 	_build_waka_jetty(map)
 
@@ -752,27 +748,4 @@ static func _enrich_southfield(map:Node3D,t:Dictionary)->void:
 	TownLife.lamp_post(map,lp(t,156,136),PI*0.5)
 	TownLife.bench(map,lp(t,96,120),PI*0.5)
 	TownLife.bench(map,lp(t,194,200),-PI*0.5)
-
-static func _test_hump(map:Node3D,at:Vector3,sign_:float=1.0):
-	var body=StaticBody3D.new();body.collision_layer=1;body.collision_mask=0;map.add_child(body);body.position=at
-	var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bands=[-.84,-.67,-.56,-.41,.41,.56,.67,.84]
-	var heights=[0.,1.,1.,1.,1.,1.,1.,0.]
-	for i in 24:
-		var a=-1.32+i*.11
-		var h0=.005+.153*pow(sin(PI*i/24.),2.)*sign_
-		var h1=.005+.153*pow(sin(PI*(i+1)/24.),2.)*sign_
-		for j in bands.size()-1:
-			var p=Vector3(bands[j],h0*heights[j],a)
-			var q=Vector3(bands[j+1],h0*heights[j+1],a)
-			var r=Vector3(bands[j],h1*heights[j],a+.11)
-			var s=Vector3(bands[j+1],h1*heights[j+1],a+.11)
-			var yellow=j in [1,5] or (j==3 and i in [3,4,19,20])
-			st.set_color(Color("ffc24f" if yellow else "303944"))
-			for v in [p,q,r,r,q,s]:st.add_vertex(v)
-	st.generate_normals()
-	var mesh=MeshInstance3D.new();mesh.mesh=st.commit()
-	var mat=StandardMaterial3D.new();mat.vertex_color_use_as_albedo=true;mat.roughness=.87
-	mesh.material_override=mat;body.add_child(mesh)
-	var shape=CollisionShape3D.new();shape.shape=mesh.mesh.create_trimesh_shape();body.add_child(shape)
 

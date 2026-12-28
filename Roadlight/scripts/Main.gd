@@ -4,6 +4,7 @@ const Gun = preload("res://scripts/GravityGun.gd")
 const Cargo = preload("res://scripts/CargoSystem.gd")
 const G = preload("res://scripts/Geo.gd")
 const Hud = preload("res://scripts/Hud.gd")
+const FirstPersonView = preload("res://scripts/FirstPersonView.gd")
 var car
 var rig
 var utility
@@ -42,6 +43,7 @@ var supplies=preload("res://scripts/Supplies.gd").new()
 var tablet
 var hammer
 var world_map
+var fps_view=FirstPersonView.new()
 
 func _ready():
 	desert=preload("res://scripts/MapNZ.gd").new()
@@ -62,6 +64,7 @@ func _ready():
 	add_child(flux)
 	hammer=preload("res://scripts/Fixtures.gd").hammer(camera)
 	welder=_make_welder(camera)
+	fps_view.setup(camera,gun,hammer,welder)
 	audio=preload("res://scripts/Sound.gd").new()
 	add_child(audio)
 	car.honked.connect(audio.horn)
@@ -76,6 +79,7 @@ func _ready():
 	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
+	_sync_view_ui()
 	editor=preload("res://scripts/BuildEditor.gd").new()
 	editor.world=self
 	add_child(editor)
@@ -131,6 +135,7 @@ func _make_welder(cam):
 func show_title():
 	if world_map:world_map.close()
 	ui.title_mode()
+	fps_view.mark_editor()
 	camera.fov=41
 	camera.position=Vector3(8.74,2.04,-10.14)
 	camera.look_at(Vector3(2.26,1.93,2.16))
@@ -157,6 +162,45 @@ func menu(mode):
 		"resume":
 			pause_game(false)
 			return
+		"view_open":
+			ui.show_view_settings(true)
+			return
+		"view_close":
+			ui.show_view_settings(false)
+			return
+		"view_reset":
+			fps_view.base_fov=76.0
+			fps_view.sensitivity=0.0023
+			fps_view.invert_y=false
+			fps_view.bob_scale=1.0
+			fps_view.shake_scale=1.0
+			fps_view.sway_scale=1.0
+			fps_view.save_settings()
+			_sync_view_ui()
+			return
+		"view_invert":
+			fps_view.invert_y=!fps_view.invert_y
+			fps_view.save_settings()
+			_sync_view_ui()
+			return
+		_:
+			if mode.begins_with("view_"):
+				var key=mode.substr(5,mode.length()-9)
+				var dir=-1.0 if mode.ends_with("_dec") else 1.0
+				match key:
+					"fov":
+						fps_view.base_fov=clampf(fps_view.base_fov+2.0*dir,62.0,96.0)
+					"sens":
+						fps_view.sensitivity=clampf(fps_view.sensitivity*(0.88 if dir<0.0 else 1.14),0.0008,0.006)
+					"bob":
+						fps_view.bob_scale=clampf(fps_view.bob_scale+0.1*dir,0.0,1.5)
+					"shake":
+						fps_view.shake_scale=clampf(fps_view.shake_scale+0.1*dir,0.0,1.5)
+					"sway":
+						fps_view.sway_scale=clampf(fps_view.sway_scale+0.1*dir,0.0,1.5)
+				fps_view.save_settings()
+				_sync_view_ui()
+				return
 		"quit":
 			if active:SaveSystem.save_station(grid,cargo)
 			get_tree().quit()
@@ -197,7 +241,8 @@ func play():
 	pending=false
 	active=true
 	paused=false
-	camera.fov=76
+	camera.fov=fps_view.base_fov
+	fps_view.reset_state(camera)
 	ui.in_game()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	look=Vector2(.48,-.53)
@@ -205,11 +250,16 @@ func play():
 	last_station=0
 	horn_seen=-1
 
+func _sync_view_ui()->void:
+	if ui!=null and ui.view_panel!=null:
+		ui.refresh_view_settings(fps_view.base_fov,fps_view.sensitivity,fps_view.invert_y,fps_view.bob_scale,fps_view.shake_scale,fps_view.sway_scale)
+
 func pause_game(value):
 	if value and world_map:world_map.close()
 	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
 	ui.pause_layer.visible=value
+	if !value and ui!=null:ui.show_view_settings(false)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
@@ -660,8 +710,7 @@ func _unhandled_input(e):
 	if !active or paused:
 		return
 	if e is InputEventMouseMotion:
-		look.x=wrapf(look.x-e.relative.x*.0023,-PI,PI)
-		look.y=clampf(look.y-e.relative.y*.0023,-1.45,1.45)
+		look=fps_view.look_input(look,e.relative)
 		return
 	var action=""
 	var me=players.get(multiplayer.get_unique_id())
@@ -697,6 +746,7 @@ func try_open_editor():
 	if editor:
 		if me.held>=0:Gun.release(me,cargo.goods,false)
 		me.hammer=false;me.plan=-1;me.wire_tool=false;me.gear=-1
+		fps_view.mark_editor()
 		var start_mode="furniture" if (me.inside or me.roof) else "vehicle"
 		editor.open(start_mode)
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -786,6 +836,7 @@ func _process(dt):
 	var p=players[multiplayer.get_unique_id()]
 	if editor and editor.active:
 		editor.update_camera(dt)
+		fps_view.mark_editor()
 		gun.visible=false
 		hammer.visible=false
 		welder.visible=false
@@ -796,24 +847,18 @@ func _process(dt):
 		kit.update(p,dt)
 		editor.update_editor(dt)
 		return
-	if transition or multiplayer.is_server() or camera.position.distance_to(p.eye())>1.8:
-		camera.position=p.eye()
+	if transition:
+		fps_view.snap_next()
 		transition=false
-	else:
-		camera.position=camera.position.lerp(p.eye(),1.0-exp(-dt*28.0))
-	camera.rotation=Vector3(look.y,look.x+(car.rotation.y if p.inside else 0),0)
-	if !editor or !editor.active:
-		_apply_land_shake(p)
-	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0)
 	hammer.visible=p.hammer and !tablet.opened
 	welder.visible=p.gear==rig.WELD and !tablet.opened
-	hammer.rotation.x=-sin(PI*p.strike/.32)*1.15
 	var rack=rig.active_grid(p)
+	var stow=Vector3(.453,-.386,-.508) if rack.area.visible else Vector3(.294,-.244,-.508)
+	fps_view.update(dt,self,p,stow)
+	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	grid.preview(p,cargo.goods)
 	for extra in rig.grids.values():extra.preview(p,cargo.goods)
-	var stow=Vector3(.453,-.386,-.508) if rack.area.visible else Vector3(.294,-.244,-.508)
-	gun.position=gun.position.lerp(stow,1.-exp(-dt*18.))
 	notice_timer-=dt
 	ui.message.visible=notice_timer>0
 	ui.update_game(p,car,rack,players.size(),cargo,camera,dt)

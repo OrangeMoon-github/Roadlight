@@ -329,7 +329,7 @@ func step(dt):
 			else:coyote=maxf(0.0,coyote-dt)
 			if jump_buffer>0.0 and coyote>0.0 and life.food>=1.5:
 				_do_jump()
-			var goal=direction*(7.5 if running and held<0 and life.food>0 else 4.75)
+			var goal=direction*(6.5 if running and held<0 and life.food>0 else 4.15)
 			var rate=dt*(42. if grounded else 15.)
 			velocity.x=move_toward(velocity.x,goal.x,rate)
 			velocity.z=move_toward(velocity.z,goal.z,rate)

@@ -70,6 +70,12 @@ var road_junctions=[]
 var pois=[]
 var road_points=[]
 var road_buckets={}
+var lakeside_paved_data:PackedByteArray=PackedByteArray()
+var lakeside_paved_x0:float=0.0
+var lakeside_paved_z0:float=0.0
+var lakeside_paved_cell:float=0.5
+var lakeside_paved_w:int=0
+var lakeside_paved_h:int=0
 var road_half_cache=[]
 var water_mats:Array[ShaderMaterial]=[]
 var water_surface_nodes:Array=[]
@@ -84,6 +90,21 @@ var cloud_tex:Texture2D
 var cloud_vol:Texture3D
 var cloud_detail_vol:Texture3D
 var day_hour:float=9.0
+var day_cycle_enabled:bool=true
+var day_length:float=720.0   # real seconds for a full 24h day/night cycle (12 min)
+var night_lights:Array=[]
+var volumetric_scale:float=1.0
+var lamp_glass_mat:ShaderMaterial
+var lamp_wick_mat:ShaderMaterial
+var ground_fog_mats:Array=[]
+var ground_fog_nodes:Array=[]
+var ground_fog_amount:float=0.0
+var ground_fog_strength:float=1.0
+var godray_layer:CanvasLayer
+var godray_rect:ColorRect
+var godray_mat:ShaderMaterial
+var godray_base_strength:float=0.0
+var sun_toward_dir=Vector3(.6,.7,-.5)
 var sky=ShaderMaterial.new()
 var env=Environment.new()
 var sun=DirectionalLight3D.new()
@@ -150,6 +171,7 @@ func _ready():
 	_build_water()
 	_build_roads()
 	TownBuilder.build(self)
+	_collect_lamp_materials()
 	_build_pois()
 	_build_vegetation()
 	# streaming hand-painted 3D field grass around the active camera
@@ -157,6 +179,7 @@ func _ready():
 	grass_field.name="GrassField"
 	add_child(grass_field)
 	grass_field.setup(self)
+	_collect_night_lights()
 	_built=true
 
 func _load_data():
@@ -190,6 +213,17 @@ func _load_data():
 			town_texs.append(load(DATA+gf))
 		else:
 			town_texs.append(null)
+	# physical pavement / road mask baked from the new Lakeside Quay ground meshes
+	var lp_meta_path=DATA+"lakeside_paved.json"
+	if FileAccess.file_exists(lp_meta_path):
+		var lp_meta=JSON.parse_string(FileAccess.get_file_as_string(lp_meta_path))
+		if lp_meta!=null:
+			lakeside_paved_x0=float(lp_meta.get("x0",-80.0));lakeside_paved_z0=float(lp_meta.get("z0",-140.0))
+			lakeside_paved_cell=float(lp_meta.get("cell",0.5))
+			lakeside_paved_w=int(lp_meta.get("w",0));lakeside_paved_h=int(lp_meta.get("h",0))
+			if lakeside_paved_w>0 and lakeside_paved_h>0:
+				var lpb=FileAccess.get_file_as_bytes(DATA+"lakeside_paved.bin")
+				if lpb.size()>=lakeside_paved_w*lakeside_paved_h:lakeside_paved_data=lpb
 	var w=meta.water
 	water_levels["sea"]=float(w.sea_level)
 	for l in w.lakes:
@@ -271,6 +305,18 @@ func near_town(x:float,z:float,pad:float=170.0)->bool:
 		if Vector2(x-float(t.x),z-float(t.z)).length()<pad:return true
 	return false
 
+func is_paved_ground(x:float,z:float)->bool:
+	# Grass is bound to the actual ground surface: paved / built ground from the new Quay
+	# town meshes (asphalt, service lanes, kerbs/pavement blocks, courtyards, floors) is masked out.
+	if not lakeside_paved_data.is_empty():
+		var gx=int(floor((x-lakeside_paved_x0)/lakeside_paved_cell))
+		var gz=int(floor((z-lakeside_paved_z0)/lakeside_paved_cell))
+		if gx>=0 and gz>=0 and gx<lakeside_paved_w and gz<lakeside_paved_h:
+			if lakeside_paved_data[gz*lakeside_paved_w+gx]!=0:return true
+	# physical Lakeside main-street ribbon (extends beyond the Quay asphalt to both gateways)
+	if absf(x)<=5.3 and z>=-168.8 and z<=88.8:return true
+	return false
+
 func near_road(x:float,z:float,extra:float=0.0)->bool:
 	var cx=floori(x/70.0);var cz=floori(z/70.0)
 	for dx in [-1,0,1]:
@@ -330,6 +376,81 @@ func _apply_cloud_state_to_sky():
 
 func set_time_of_day(hour:float)->void:
 	day_hour=fposmod(hour,24.0)
+	_light(day_hour,0.0)
+
+func set_day_cycle_enabled(enabled:bool)->void:
+	day_cycle_enabled=enabled
+
+func set_day_length(seconds:float)->void:
+	day_length=maxf(seconds,30.0)
+
+func get_day_phase()->String:
+	var h=day_hour
+	if h>=5.0 and h<7.5:return "清晨"
+	if h>=7.5 and h<17.5:return "白昼"
+	if h>=17.5 and h<20.0:return "黄昏"
+	return "夜晚"
+
+func get_clock_text()->String:
+	var hh=int(floor(day_hour))%24
+	var mm=int(floor(fposmod(day_hour,1.0)*60.0))
+	return "%02d:%02d  %s"%[hh,mm,get_day_phase()]
+
+func _collect_night_lights()->void:
+	night_lights.clear()
+	for n in find_children("*","OmniLight3D",true,false):
+		if n is OmniLight3D:
+			night_lights.append([n,float(n.light_energy),float(n.light_volumetric_fog_energy),float(n.omni_range)])
+
+func _collect_lamp_materials()->void:
+	var q=get_node_or_null("SouthernQuay")
+	if q!=null:
+		lamp_glass_mat=q.get_meta("lamp_glass_mat",null)
+		lamp_wick_mat=q.get_meta("lamp_wick_mat",null)
+
+func _build_ground_fog()->void:
+	ground_fog_mats.clear()
+	ground_fog_nodes.clear()
+	var corridors=[]
+	# Lakeside / South Quay street corridors (world coords, ground y≈0.04)
+	corridors.append({"c":Vector2(0.0,-38.0),"h":Vector2(8.5,97.0),"y":0.04})
+	for cz in [-66.0,-22.0,22.0]:
+		corridors.append({"c":Vector2(0.0,cz),"h":Vector2(38.0,8.5),"y":0.04})
+	for cx in [-33.0,33.0]:
+		corridors.append({"c":Vector2(cx,-22.0),"h":Vector2(5.5,50.0),"y":0.04})
+	# other towns main + cross streets (local offsets from TownBuilder ribbons)
+	for t in towns:
+		var id=str(t.get("id",""))
+		var tx=float(t.x);var tz=float(t.z);var ty=float(t.y)
+		if id=="tussock":
+			corridors.append({"c":Vector2(tx+151.0,tz+100.0),"h":Vector2(10.0,125.0),"y":ty+0.05})
+			corridors.append({"c":Vector2(tx+147.5,tz+122.0),"h":Vector2(60.0,7.0),"y":ty+0.04})
+		elif id=="southfield":
+			corridors.append({"c":Vector2(tx+150.0,tz+130.0),"h":Vector2(10.0,110.0),"y":ty+0.05})
+			corridors.append({"c":Vector2(tx+147.5,tz+130.0),"h":Vector2(60.0,7.0),"y":ty+0.04})
+	for def in corridors:
+		var mat=ShaderMaterial.new()
+		mat.shader=preload("res://shaders/ground_fog.gdshader")
+		mat.set_shader_parameter("noise_tex",cloud_tex)
+		mat.set_shader_parameter("center",def.c)
+		mat.set_shader_parameter("half_size",def.h)
+		mat.set_shader_parameter("ground_y",float(def.y))
+		mat.set_shader_parameter("density",0.22)
+		mat.set_shader_parameter("height_falloff",2.4)
+		mat.set_shader_parameter("fog_tint",Color("9fb4dc"))
+		mat.set_shader_parameter("amount",0.0)
+		mat.set_shader_parameter("drift",0.0)
+		mat.set_shader_parameter("wind",cloud_state.wind)
+		var fv=FogVolume.new()
+		fv.name="StreetGroundFog"
+		fv.shape=3  # box
+		fv.size=Vector3(float(def.h.x)*2.0,14.0,float(def.h.y)*2.0)
+		fv.position=Vector3(float(def.c.x),float(def.y)+7.0,float(def.c.y))
+		fv.material=mat
+		fv.visible=false
+		add_child(fv)
+		ground_fog_mats.append(mat)
+		ground_fog_nodes.append(fv)
 
 func set_cloud_preset(name:String,seconds:=8.0)->void:
 	if not CLOUD_PRESETS.has(name):
@@ -377,32 +498,33 @@ func _build_environment():
 	env.fog_height=1.5
 	env.fog_height_density=.002
 	env.volumetric_fog_enabled=true
-	env.volumetric_fog_length=3200.
-	env.volumetric_fog_detail_spread=1.35
-	env.volumetric_fog_anisotropy=.62
-	env.volumetric_fog_albedo=Color("f3f7ff")
-	env.volumetric_fog_ambient_inject=.76
-	env.volumetric_fog_sky_affect=.13
+	env.volumetric_fog_length=2800.
+	env.volumetric_fog_detail_spread=1.45
+	env.volumetric_fog_anisotropy=.74
+	env.volumetric_fog_albedo=Color("f1f6ff")
+	env.volumetric_fog_ambient_inject=.55
+	env.volumetric_fog_sky_affect=.12
 	env.volumetric_fog_temporal_reprojection_enabled=true
-	env.volumetric_fog_temporal_reprojection_amount=.93
+	env.volumetric_fog_temporal_reprojection_amount=.92
 	env.adjustment_enabled=true
 	env.adjustment_contrast=1.14
 	env.adjustment_saturation=1.18
+	_build_god_rays()
 	set_color_filter(color_filter_name)
 	env.tonemap_mode=Environment.TONE_MAPPER_ACES
 	env.tonemap_white=5.
 	env.glow_enabled=true
-	env.glow_intensity=.44
-	env.glow_hdr_threshold=1.02
-	env.glow_bloom=.045
+	env.glow_intensity=.30
+	env.glow_hdr_threshold=1.12
+	env.glow_bloom=.026
 	env.ssao_enabled=true
-	env.ssao_radius=1.2
-	env.ssao_intensity=1.8
-	env.ssao_power=2.
-	env.ssao_light_affect=.1
+	env.ssao_radius=1.65
+	env.ssao_intensity=2.7
+	env.ssao_power=2.1
+	env.ssao_light_affect=.34
 	env.ssil_enabled=true
-	env.ssil_radius=2.0
-	env.ssil_intensity=.65
+	env.ssil_radius=2.2
+	env.ssil_intensity=.78
 	env.ssil_sharpness=.98
 	env.ssil_normal_rejection=1.
 	env.ssr_enabled=true
@@ -413,15 +535,19 @@ func _build_environment():
 	var we=WorldEnvironment.new();we.environment=env;add_child(we)
 	add_child(sun)
 	sun.shadow_enabled=true
-	sun.directional_shadow_max_distance=260.
+	sun.directional_shadow_max_distance=190.
 	sun.directional_shadow_blend_splits=true
-	sun.directional_shadow_split_1=.085
-	sun.directional_shadow_split_2=.24
-	sun.directional_shadow_split_3=.52
-	sun.light_angular_distance=.65
+	sun.directional_shadow_split_1=.08
+	sun.directional_shadow_split_2=.22
+	sun.directional_shadow_split_3=.48
+	sun.shadow_bias=.12
+	sun.shadow_normal_bias=2.6
+	sun.light_angular_distance=.32
 	sun.shadow_blur=1.
+	sun.directional_shadow_fade_start=.85
 	sun.light_specular=1.5
 	_build_mountain_mist()
+	_build_ground_fog()
 	_light(9.0,0.)
 
 func _build_mountain_mist():
@@ -509,6 +635,52 @@ func _make_color_lut(file_name:String)->Texture3D:
 	tex.create(Image.FORMAT_RGBA8,33,33,33,false,imgs)
 	return tex
 
+func _build_god_rays():
+	godray_layer=CanvasLayer.new()
+	godray_layer.name="GodRaysLayer"
+	godray_layer.layer=0
+	add_child(godray_layer)
+	godray_rect=ColorRect.new()
+	godray_rect.name="GodRaysRect"
+	godray_rect.color=Color(1,1,1,1)
+	godray_rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	godray_rect.anchor_right=1.0
+	godray_rect.anchor_bottom=1.0
+	godray_rect.offset_left=0.0; godray_rect.offset_top=0.0; godray_rect.offset_right=0.0; godray_rect.offset_bottom=0.0
+	godray_mat=ShaderMaterial.new()
+	godray_mat.shader=preload("res://shaders/god_rays.gdshader")
+	godray_mat.set_shader_parameter("intensity",0.54)
+	godray_mat.set_shader_parameter("threshold",0.72)
+	godray_rect.material=godray_mat
+	godray_rect.visible=false
+	godray_layer.add_child(godray_rect)
+
+func _update_god_rays():
+	if godray_mat==null: return
+	var strength:=0.0
+	var sun_uv:=Vector2(0.5,0.25)
+	var vp=get_viewport()
+	if vp!=null and godray_base_strength>0.001:
+		var cam=vp.get_camera_3d()
+		if cam!=null:
+			var fwd=-cam.global_transform.basis.z
+			var ahead=fwd.dot(sun_toward_dir)
+			var ahead_fac=smoothstep(-0.05,0.35,ahead)
+			if ahead_fac>0.001:
+				var size=vp.get_visible_rect().size
+				if size.y>0.0:
+					var sp=cam.unproject_position(cam.global_position+sun_toward_dir*1000.0)
+					sun_uv=sp/size
+					var off=maxf(absf(sun_uv.x-0.5)*2.0,absf(sun_uv.y-0.5)*2.0)
+					var edge_fac=1.0-smoothstep(0.95,1.55,off)
+					strength=godray_base_strength*ahead_fac*edge_fac
+					godray_mat.set_shader_parameter("aspect",size.x/size.y)
+	godray_mat.set_shader_parameter("sun_uv",sun_uv)
+	godray_mat.set_shader_parameter("sun_strength",strength)
+	godray_mat.set_shader_parameter("time",weather_time)
+	if godray_rect!=null:
+		godray_rect.visible=strength>0.001
+
 func _build_color_tone_filter():
 	tone_layer=CanvasLayer.new()
 	tone_layer.name="ToneSeparationLayer"
@@ -571,55 +743,85 @@ func _light(hour:float,dt:float):
 	var twilight=1.-smoothstep(.05,.52,absf(h))
 	var amber=warm*f
 	var haze=.40+.42*warm+.15*twilight
-	var dir=Vector3(cos(t),maxf(.11,absf(h)*.78),-.49).normalized()
+	# night / lamp envelopes
+	var night_strength=1.-smoothstep(-.52,-.06,h)   # long dusk/blue hour; stars & moon fade in after sunset
+	var lamp_fac=1.-smoothstep(.0,.16,h)           # lamps off in day; start ~17:30, full at 18:00 dusk
+	var deep_night=1.-smoothstep(-.68,-.30,h)
+	var day_dir=Vector3(cos(t),maxf(.11,absf(h)*.78),-.49).normalized()
+	var moon_dir=Vector3(-.38,.58,-.58).normalized()
+	var light_mix=smoothstep(-.16,.08,h)
+	var dir=moon_dir.lerp(day_dir,light_mix).normalized()
 	sun.look_at(-dir)
-	sun.light_energy=.08+1.02*f
-	sun.light_color=Color("97baff").lerp(Color("fff5dc").lerp(Color("ff9c59"),warm),f)
-	sun.light_volumetric_fog_energy=1.0+.30*amber
-	env.ambient_light_color=Color("7488c8").lerp(Color("a8ceff"),f).lerp(Color("8796d6"),twilight*.45)
-	env.ambient_light_energy=.20+.07*f
-	env.fog_light_color=Color("243355").lerp(Color("b8d9e4"),f).lerp(Color("f7ad86"),twilight*.72)
-	env.fog_density=.000010+.000018*haze
-	env.volumetric_fog_density=.000018+.000026*haze
+	sun.light_energy=(.08+1.02*f)*(1.0-.45*night_strength)+.30*night_strength
+	var day_col=Color("97baff").lerp(Color("fff5dc").lerp(Color("ff9c59"),warm),f)
+	sun.light_color=day_col.lerp(Color("a9c1f2"),night_strength*.55)
+	# stronger forward-scattered sun shafts at golden hour; softer moon shafts at night
+	sun.light_volumetric_fog_energy=(.95+.34*amber+0.08*twilight*f)*lerpf(1.0,.55,night_strength)
+	env.ambient_light_color=Color("7488c8").lerp(Color("a8ceff"),f).lerp(Color("8796d6"),twilight*.45).lerp(Color("5268a4"),night_strength*.38)
+	env.ambient_light_energy=.205+.07*f+.005*night_strength
+	env.fog_light_color=Color("243355").lerp(Color("b8d9e4"),f).lerp(Color("f7ad86"),twilight*.72).lerp(Color("2b3d66"),night_strength*.40)
+	env.fog_density=(.000012+.000022*haze+.000010*amber)*lerpf(1.0,.85,night_strength)
+	# atmospheric volumetric haze: visible Tyndall shafts through buildings, awnings & trees
+	env.volumetric_fog_density=(.00038+.00032*haze+.00016*amber)*lerpf(1.0,.85,night_strength)*volumetric_scale
+	var vol_alb=Color("f1f6ff").lerp(Color("ffe9cf"),clampf(amber*.65+twilight*.18,0.0,0.75)).lerp(Color("c3d3f2"),night_strength*.75)
+	env.volumetric_fog_albedo=vol_alb
 	var mood=float(cloud_state.get("mood",0.0))
 	if mood>0.001:
 		sun.light_energy*=lerpf(1.0,0.70,mood)
 		env.ambient_light_color=env.ambient_light_color.lerp(Color("8795a8"),mood*0.35)
-	var zenith_col=Color("0d1732").lerp(Color("1173cb"),f).lerp(Color("7286a4"),mood*0.38)
+	var zenith_col=Color("070d22").lerp(Color("1173cb"),f).lerp(Color("7286a4"),mood*0.38)
 	var horizon_col=env.fog_light_color.lerp(Color("a7b6c4"),mood*0.30)
 	var cloud_col=horizon_col.lerp(sun.light_color,f*.97).lerp(Color("d9dee4"),mood*0.35)
+	cloud_col=cloud_col.lerp(Color("4c628c"),night_strength*.40)
 	var shade_col=horizon_col.lerp(env.ambient_light_color,.62).darkened(.28).lerp(Color("56657a"),mood*0.35)
-	var sun_dir=dir if h>0 else -dir
+	var sky_sun_dir=day_dir if h>0.0 else -day_dir
 	sky.set_shader_parameter("sun_tint",sun.light_color)
 	sky.set_shader_parameter("zenith",zenith_col)
 	sky.set_shader_parameter("horizon",horizon_col)
 	sky.set_shader_parameter("cloud",cloud_col)
 	sky.set_shader_parameter("shade",shade_col)
+	# direct sunlight reflections on glass (glossy sun glints/sheen; not object mirror reflections)
+	RenderingServer.global_shader_parameter_set(&"glass_sun_dir",day_dir)
+	RenderingServer.global_shader_parameter_set(&"glass_sun_color",Vector3(sun.light_color.r,sun.light_color.g,sun.light_color.b))
+	var glass_sun_pw=smoothstep(-.05,.12,h)*(0.38+0.92*f+amber*0.38)*lerpf(1.0,0.55,mood)
+	RenderingServer.global_shader_parameter_set(&"glass_sun_power",glass_sun_pw)
+	# screen-space Tyndall shafts: active while the daytime sun is above the horizon
+	sun_toward_dir=day_dir
+	godray_base_strength=clampf(smoothstep(-.08,.04,h)*lerpf(0.28,0.82,clampf(warm+twilight*0.35,0.0,1.0))*lerpf(1.0,0.45,mood),0.0,1.0)
+	if godray_mat!=null:
+		godray_mat.set_shader_parameter("ray_color",Color("fff2d8").lerp(Color("ffd39a"),clampf(amber+twilight*.3,0.0,0.8)))
+	sky.set_shader_parameter("night_factor",night_strength)
+	sky.set_shader_parameter("moon_dir",moon_dir)
+	sky.set_shader_parameter("moon_tint",Color("c5d6fa"))
 	if mountain_fog_mat!=null:
-		# L1 ambient mist: cool blue-grey ribbon
+		# L1 ambient mist: cool blue-grey ribbon (dimmed & cooled into night)
 		var mcol=horizon_col.lerp(Color("d1e0f2"),0.62).lerp(Color("f5f9fd"),f*0.24)
 		mcol=mcol.lerp(sun.light_color,clampf(amber*0.18+(1.0-f)*0.12+twilight*0.10,0.0,0.34))
 		mcol=mcol.lerp(Color("93a0b1"),mood*0.36)
+		mcol=mcol.lerp(Color("33466b"),night_strength*.72)
 		mountain_fog_mat.set_shader_parameter("mist_tint",mcol)
 		mountain_fog_mat.set_shader_parameter("drift",weather_time)
 		mountain_fog_mat.set_shader_parameter("wind",cloud_state.wind)
-		mountain_fog_mat.set_shader_parameter("base_strength",clampf(0.0056+0.0014*haze+0.0024*mood,0.0052,0.0100))
+		mountain_fog_mat.set_shader_parameter("base_strength",clampf((0.0056+0.0014*haze+0.0024*mood)*lerpf(1.0,0.82,night_strength),0.0045,0.0100))
+		mountain_fog_mat.set_shader_parameter("emission_strength",lerpf(0.03,0.012,night_strength))
 	if mountain_cloud_mat!=null:
-		# L2 raymarched mountain clouds: white sunlit cumulus with cool blue self-shadowed interiors
+		# L2 raymarched mountain clouds: sunlit cumulus by day, dark moonlit silhouettes at night
 		var ccolt=horizon_col.lerp(Color("ffffff"),0.86).lerp(sun.light_color,clampf(0.18+amber*0.34,0.0,0.58))
+		ccolt=ccolt.lerp(Color("6f84aa"),night_strength*.88)
 		var cshade=zenith_col.lerp(Color("7f9fca"),0.52).lerp(Color("4f688d"),mood*0.40).lightened(0.08)
+		cshade=cshade.lerp(Color("26395c"),night_strength*.78)
 		mountain_cloud_mat.set_shader_parameter("cloud_tint",ccolt)
 		mountain_cloud_mat.set_shader_parameter("cloud_shade",cshade)
 		mountain_cloud_mat.set_shader_parameter("sun_tint",sun.light_color.lerp(Color("fff6e6"),0.42))
-		mountain_cloud_mat.set_shader_parameter("horizon_tint",horizon_col.lerp(Color("d6e2ee"),0.5))
-		mountain_cloud_mat.set_shader_parameter("sun_dir",sun_dir)
+		mountain_cloud_mat.set_shader_parameter("horizon_tint",horizon_col.lerp(Color("d6e2ee"),0.5).lerp(Color("2a3d60"),night_strength*.85))
+		mountain_cloud_mat.set_shader_parameter("sun_dir",sky_sun_dir)
 		mountain_cloud_mat.set_shader_parameter("sun_power",f)
 		mountain_cloud_mat.set_shader_parameter("cloud_time",weather_time)
 		mountain_cloud_mat.set_shader_parameter("cloud_wind",cloud_state.wind)
 		var cov=clampf(0.52+0.14*haze+0.22*mood+(float(cloud_state.get("cover",0.42))-0.42)*0.40,0.40,0.86)
 		mountain_cloud_mat.set_shader_parameter("coverage",cov)
-		mountain_cloud_mat.set_shader_parameter("strength",clampf(1.15+0.20*haze+0.40*mood,1.0,1.8))
-	sky.set_shader_parameter("sun",sun_dir)
+		mountain_cloud_mat.set_shader_parameter("strength",clampf((1.15+0.20*haze+0.40*mood)*lerpf(1.0,0.64,night_strength),1.0,1.8))
+	sky.set_shader_parameter("sun",sky_sun_dir)
 	sky.set_shader_parameter("drift",weather_time*.013)
 	sky.set_shader_parameter("cloud_time",weather_time)
 	var cam=Vector3.ZERO
@@ -638,19 +840,64 @@ func _light(hour:float,dt:float):
 		wm.set_shader_parameter("sky_horizon",horizon_col)
 		wm.set_shader_parameter("sky_cloud",cloud_col)
 		wm.set_shader_parameter("sky_shade",shade_col)
-		wm.set_shader_parameter("sun_dir",sun_dir)
+		wm.set_shader_parameter("sun_dir",dir if night_strength<0.5 else sky_sun_dir)
 		wm.set_shader_parameter("sun_color",sun.light_color)
-		wm.set_shader_parameter("sun_power",f)
+		wm.set_shader_parameter("sun_power",maxf(f,0.22*night_strength))
 		var wspeed=Vector2(cloud_state.wind).length()
 		wm.set_shader_parameter("wind_wave",clampf(wspeed/13.04,0.65,1.65))
 		wm.set_shader_parameter("weather_scale",cloud_state.scale)
 		wm.set_shader_parameter("cloud_scales",Vector4(1.0/maxf(float(cloud_state.shape_scale),100.0),1.0/maxf(float(cloud_state.detail_scale),100.0),cloud_state.cov_var,cloud_state.type_var))
 		wm.set_shader_parameter("cloud_style",Vector4(cloud_state.density,cloud_state.erosion,cloud_state.type,cloud_state.evolution))
 		wm.set_shader_parameter("cloud_detail_ready",1.0)
+	# town / shop / street lamp lights: dimmed off by day, warm and glowing at night
+	if lamp_glass_mat!=null:lamp_glass_mat.set_shader_parameter("glow",lamp_fac)
+	if lamp_wick_mat!=null:lamp_wick_mat.set_shader_parameter("glow",lamp_fac)
+	var lamp_base=lerpf(0.04,5.4,lamp_fac)
+	for rec in night_lights:
+		var l=rec[0]
+		if is_instance_valid(l):
+			var be=float(rec[1]);var br=float(rec[3])
+			var lk=lamp_base
+			# small low-energy street-lamp fixtures reach further across the road at night
+			if be<=0.95 and br<=7.0:
+				lk=lamp_base*1.25
+				var nr=br*lerpf(1.0,1.85,lamp_fac)
+				if absf(l.omni_range-nr)>0.002:l.omni_range=nr
+				# strong volumetric scattering so street-lamp light diffuses through night mist
+				var nf=lerpf(0.0,1.6,lamp_fac)
+				if absf(l.light_volumetric_fog_energy-nf)>0.002:l.light_volumetric_fog_energy=nf
+			else:
+				if l.omni_range!=br:l.omni_range=br
+				var nf2=maxf(float(rec[2])*lerpf(0.12,2.0,lamp_fac),0.0)
+				if absf(l.light_volumetric_fog_energy-nf2)>0.002:l.light_volumetric_fog_energy=nf2
+			var ne=be*lk
+			if absf(l.light_energy-ne)>0.0005:l.light_energy=ne
+	# midnight / early-dawn street ground fog: full 00:00-06:00, fading in ~22:30, gone by ~08:30
+	var dh_dawn=absf(fposmod(hour-3.0+12.0,24.0)-12.0)
+	var fog_amt=(1.0-smoothstep(2.8,5.6,dh_dawn))*ground_fog_strength
+	ground_fog_amount=fog_amt
+	for m in ground_fog_mats:
+		m.set_shader_parameter("amount",fog_amt)
+		m.set_shader_parameter("drift",weather_time)
+		m.set_shader_parameter("wind",cloud_state.wind)
+	for fv in ground_fog_nodes:
+		fv.visible=fog_amt>0.002
+func _update_glass_camera()->void:
+	# glass SSR uses these view/projection matrices instead of inverting matrices per pixel
+	var vp=get_viewport()
+	if vp==null:return
+	var cam=vp.get_camera_3d()
+	if cam==null:return
+	RenderingServer.global_shader_parameter_set(&"glass_view_m",Projection(cam.global_transform.affine_inverse()))
+	RenderingServer.global_shader_parameter_set(&"glass_proj_m",Projection(cam.get_camera_projection()))
 
 func _process(dt):
+	if day_cycle_enabled and DisplayServer.get_name()!="headless":
+		day_hour=fposmod(day_hour+dt*24.0/day_length,24.0)
+	_update_glass_camera()
 	_update_water_surface()
 	_light(day_hour,dt)
+	_update_god_rays()
 	_update_mountain_cloud_overlay()
 	_update_terrain_lod(dt)
 
@@ -1018,10 +1265,9 @@ func _build_water():
 func _road_material(kind:String)->ShaderMaterial:
 	if !road_mats.has(kind):
 		var m=ShaderMaterial.new()
-		m.shader=preload("res://shaders/map_road.gdshader")
+		# current Quay-style procedural road material (old map_road shader/textures kept untouched)
+		m.shader=preload("res://shaders/road_current.gdshader")
 		m.set_shader_parameter("mode",int(ROAD_MODE.get(kind,0)))
-		m.set_shader_parameter("grain",G.grain())
-		PaintedGround.configure_road(m)
 		cloud_receiver(m)
 		road_mats[kind]=m
 	return road_mats[kind]
@@ -1168,12 +1414,10 @@ func _build_lakeside_main_street():
 	add_child(mi)
 
 func _junction_material()->ShaderMaterial:
-	if !road_mats.has("__junction"):
+	if not road_mats.has("__junction"):
 		var m=ShaderMaterial.new()
-		m.shader=preload("res://shaders/map_road.gdshader")
+		m.shader=preload("res://shaders/road_current.gdshader")
 		m.set_shader_parameter("mode",5)
-		m.set_shader_parameter("grain",G.grain())
-		PaintedGround.configure_road(m)
 		cloud_receiver(m)
 		road_mats["__junction"]=m
 	return road_mats["__junction"]

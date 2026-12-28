@@ -4,13 +4,13 @@ extends RefCounted
 ## and one parameter language: tint, clarity, fresnel edge, natural sky reflection and subtle refraction.
 const SHADER=preload("res://shaders/glass.gdshader")
 const DEFS={
-	"window":{"tint":Color(0.78,0.90,0.94),"tint_strength":0.38,"opacity":0.062,"edge_opacity":0.4,"fresnel_power":3.2,"roughness":0.045,"refraction":0.01,"reflection":2.5,"sky_variation":0.85},
-	"glass_room":{"tint":Color(0.86,0.95,0.96),"tint_strength":0.28,"opacity":0.044,"edge_opacity":0.36,"fresnel_power":3.2,"roughness":0.032,"refraction":0.008,"reflection":2.1,"sky_variation":0.85},
-	"clear":{"tint":Color(0.84,0.95,0.97),"tint_strength":0.26,"opacity":0.05,"edge_opacity":0.38,"fresnel_power":3.0,"roughness":0.032,"refraction":0.018,"reflection":1.45,"sky_variation":0.35},
-	"lantern":{"tint":Color(0.86,0.94,0.96),"tint_strength":0.25,"opacity":0.045,"edge_opacity":0.34,"fresnel_power":3.0,"roughness":0.038,"refraction":0.010,"reflection":1.15,"sky_variation":0.25},
-	"mug":{"tint":Color(0.74,0.92,0.94),"tint_strength":0.44,"opacity":0.095,"edge_opacity":0.50,"fresnel_power":2.8,"roughness":0.028,"refraction":0.026,"reflection":1.3,"sky_variation":0.25},
-	"mug_rim":{"tint":Color(0.82,0.95,0.96),"tint_strength":0.36,"opacity":0.16,"edge_opacity":0.58,"fresnel_power":2.8,"roughness":0.024,"refraction":0.020,"reflection":1.35,"sky_variation":0.25},
-	"mug_handle":{"tint":Color(0.74,0.92,0.94),"tint_strength":0.44,"opacity":0.11,"edge_opacity":0.52,"fresnel_power":2.8,"roughness":0.028,"refraction":0.024,"reflection":1.25,"sky_variation":0.25},
+	"window":{"tint":Color(0.78,0.90,0.94),"tint_strength":0.38,"opacity":0.062,"edge_opacity":0.4,"fresnel_power":3.2,"roughness":0.045,"refraction":0.01,"reflection":2.7,"sky_variation":0.85},
+	"glass_room":{"tint":Color(0.86,0.95,0.96),"tint_strength":0.28,"opacity":0.044,"edge_opacity":0.36,"fresnel_power":3.2,"roughness":0.032,"refraction":0.008,"reflection":2.35,"sky_variation":0.85},
+	"clear":{"tint":Color(0.84,0.95,0.97),"tint_strength":0.26,"opacity":0.05,"edge_opacity":0.38,"fresnel_power":3.0,"roughness":0.032,"refraction":0.018,"reflection":1.85,"sky_variation":0.35},
+	"lantern":{"tint":Color(0.86,0.94,0.96),"tint_strength":0.25,"opacity":0.045,"edge_opacity":0.34,"fresnel_power":3.0,"roughness":0.038,"refraction":0.010,"reflection":1.55,"sky_variation":0.25},
+	"mug":{"tint":Color(0.74,0.92,0.94),"tint_strength":0.44,"opacity":0.095,"edge_opacity":0.50,"fresnel_power":2.8,"roughness":0.028,"refraction":0.026,"reflection":1.6,"sky_variation":0.25},
+	"mug_rim":{"tint":Color(0.82,0.95,0.96),"tint_strength":0.36,"opacity":0.16,"edge_opacity":0.58,"fresnel_power":2.8,"roughness":0.024,"refraction":0.020,"reflection":1.65,"sky_variation":0.25},
+	"mug_handle":{"tint":Color(0.74,0.92,0.94),"tint_strength":0.44,"opacity":0.11,"edge_opacity":0.52,"fresnel_power":2.8,"roughness":0.028,"refraction":0.024,"reflection":1.55,"sky_variation":0.25},
 }
 const ALIAS={
 	"glass":"window","window":"window","glass_clear":"glass_room","glass_room":"glass_room",

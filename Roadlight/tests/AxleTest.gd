@@ -8,6 +8,29 @@ func check(ok,description):
 	if !ok:failed=true
 	print("PASS " if ok else "FAIL ",description)
 
+
+func _test_hump(at:Vector3,sign_:float=1.0):
+	var body=StaticBody3D.new();body.collision_layer=1;body.collision_mask=0
+	add_child(body);body.position=at
+	var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bands=[-.84,-.67,-.56,-.41,.41,.56,.67,.84]
+	var heights=[0.,1.,1.,1.,1.,1.,1.,0.]
+	for i in 24:
+		var a=-1.32+i*.11
+		var h0=.005+.153*pow(sin(PI*i/24.),2.)*sign_
+		var h1=.005+.153*pow(sin(PI*(i+1)/24.),2.)*sign_
+		for j in bands.size()-1:
+			var p=Vector3(bands[j],h0*heights[j],a)
+			var q=Vector3(bands[j+1],h0*heights[j+1],a)
+			var r=Vector3(bands[j],h1*heights[j],a+.11)
+			var s=Vector3(bands[j+1],h1*heights[j+1],a+.11)
+			for v in [p,q,r,r,q,s]:st.add_vertex(v)
+	st.generate_normals()
+	var mesh=MeshInstance3D.new();mesh.mesh=st.commit()
+	var mat=StandardMaterial3D.new();mat.roughness=.87;mat.albedo_color=Color("303944")
+	mesh.material_override=mat;body.add_child(mesh)
+	var shape=CollisionShape3D.new();shape.shape=mesh.mesh.create_trimesh_shape();body.add_child(shape)
+
 func ticks(n):
 	for i in n:await get_tree().physics_frame
 
@@ -24,6 +47,9 @@ func _ready():
 	add_child(w)
 	w.auto_test=true
 	w.menu("solo")
+	# test-only humps (kept out of the game world; old Lakeside leftover was removed)
+	_test_hump(Vector3(1.41,0.,-11.))
+	_test_hump(Vector3(-1.41,0.,-15.),-.153)
 	car=w.car
 	p=w.players[1]
 	await ticks(25)

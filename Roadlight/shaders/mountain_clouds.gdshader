@@ -54,9 +54,12 @@ float height_gradient(float hf) {
 float cloud_density(vec3 p, bool detailed, float evo, vec3 woff) {
 	float hf = (p.y - cloud_base) / cloud_thick;
 	if (hf <= 0.0 || hf >= 1.0) { return 0.0; }
-	vec3 pd = p + woff;
-	float prox = soft_mountain(pd.xz);
+	// IMPORTANT: the mountain-proximity mask must stay anchored to real world space.
+	// Only the 3D noise fields drift with wind; otherwise the whole cloud layer slides
+	// off the mountains and grows toward the camera as cloud_time accumulates.
+	float prox = soft_mountain(p.xz);
 	if (prox <= 0.02) { return 0.0; }
+	vec3 pd = p + woff;
 	// 2D weather map: builds and gaps of cloud banks along the ranges
 	vec2 wq = pd.xz * weather_scale + vec2(cloud_time * 0.0014, cloud_time * 0.0007);
 	float n1 = texture(cloud_noise, wq).r;

@@ -279,36 +279,51 @@ func _alpha_at(mask:Dictionary,x:float,z:float)->int:
 	return int(data[(py*w+px)*4+3])
 
 func _allowed(x:float,z:float)->bool:
-	# explicit geometry-only decks
+	# 1) Bind grass to the actual ground material everywhere (town + countryside):
+	#    Terrain3D material mask only allows tea pasture / tussock / soil layers;
+	#    rock, snow, scree, shingle beaches and lake beds never grow 3D grass.
+	if not grass_mask.is_empty():
+		if not _grass_mask_ok(x,z):return false
+	# 2) water
+	if map.is_water_any(x,z):return false
+	# 3) physical paved/built ground (new Lakeside Quay meshes: asphalt, service lanes,
+	#    pavement blocks, courtyards, floors; plus physical main-street ribbon)
+	if map.has_method("is_paved_ground"):
+		if map.is_paved_ground(x,z):return false
+	# 4) explicit geometry-only decks/yards
 	for r in exclude_rects:
 		if r.has_point(Vector2(x,z)):return false
-	# water & mapped roads
-	if map.is_water_any(x,z):return false
+	# 5) mapped road network (highways / sealed / gravel / 4wd / trails)
 	if map.near_road(x,z,2.6):return false
-	# town ground decal: baked built surfaces (roads/plaza/RV pads/aprons/fields) carry alpha
-	var in_town:=false
+	# 6) town ground decals (Tussock/Southfield): built surfaces carry alpha>26
 	for i in map.towns.size():
 		var t=map.towns[i]
 		var dx=absf(x-float(t.x));var dz=absf(z-float(t.z))
 		if dx<181.0 and dz<151.0:
-			in_town=true
 			if i<town_masks.size() and town_masks[i]!=null:
 				var m:Dictionary=town_masks[i]
 				# dilate built-surface mask a little so blades never sprout on painted curb edges
-				for o in [Vector2.ZERO,Vector2(0.42,0),Vector2(-0.42,0),Vector2(0,0.42),Vector2(0,-0.42)]:
+				for o in [Vector2.ZERO,Vector2(0.55,0),Vector2(-0.55,0),Vector2(0,0.55),Vector2(0,-0.55),Vector2(0.4,0.4),Vector2(-0.4,0.4),Vector2(0.4,-0.4),Vector2(-0.4,-0.4)]:
 					if _alpha_at(m,x+o.x,z+o.y)>26:return false
-	if in_town:return true
-	# open countryside: follow the actual terrain material (tea grass / tussock / soil), not a height ring,
-	# so 3D grass ends naturally where the ground blends into scree / rock / snow.
-	if not grass_mask.is_empty():
-		if not _grass_mask_ok(x,z):return false
-	else:
+	if grass_mask.is_empty():
 		var hy=map.height_at(x,z)
 		if hy>150.0:return false
-	var y=map.height_at(x,z)
 	var sx=map.height_at(x+1.2,z)-map.height_at(x-1.2,z)
 	var sz=map.height_at(x,z+1.2)-map.height_at(x,z-1.2)
 	if sx*sx+sz*sz>2.3:return false
+	return true
+
+# conservative spot test on the fine per-chunk occupancy grid: cells touching a disallowed
+# neighbour (road/pavement/lake edge) are re-validated at the exact spot so no blade/card
+# can ever cross onto a road or pavement.
+func _spot_ok(ag:PackedByteArray,gs:int,x0:float,z0:float,csz:float,x:float,z:float)->bool:
+	var gx=clampi(int((x-x0)/csz),0,gs-1);var gz=clampi(int((z-z0)/csz),0,gs-1)
+	var gi=gz*gs+gx
+	if ag[gi]==0:return false
+	var edge:bool=(gx==0 or gz==0 or gx==gs-1 or gz==gs-1)
+	if not edge:
+		if ag[gi-1]==0 or ag[gi+1]==0 or ag[gi-gs]==0 or ag[gi+gs]==0:edge=true
+	if edge:return _allowed(x,z)
 	return true
 
 func _tint_for(x:float,z:float,rng:RandomNumberGenerator)->Color:
@@ -506,7 +521,7 @@ func _build_chunk(key:Vector2i, near:bool):
 	var x0=float(key.x)*CHUNK;var z0=float(key.y)*CHUNK
 	var cx=x0+CHUNK*0.5;var cz=z0+CHUNK*0.5
 	# pre-sample the placement mask on a coarse grid once per chunk (avoids thousands of per-tuft terrain/road/water lookups)
-	var gs:int=10 if near else 8
+	var gs:int=16 if near else 12
 	var csz:=CHUNK/float(gs)
 	var ag:=PackedByteArray()
 	ag.resize(gs*gs)
@@ -525,7 +540,7 @@ func _build_chunk(key:Vector2i, near:bool):
 		for i in count:
 			var x=x0+rng.randf()*CHUNK
 			var z=z0+rng.randf()*CHUNK
-			if ag[clampi(int((z-z0)/csz),0,gs-1)*gs+clampi(int((x-x0)/csz),0,gs-1)]==0:continue
+			if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
 			# natural clumping: denser, taller tufts in drifts with softer thinner pockets between them
 			var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 			var clump2=sin(x*0.47-z*0.39+1.1)*0.5+0.5
@@ -549,7 +564,7 @@ func _build_chunk(key:Vector2i, near:bool):
 	for i in ncard:
 		var x=x0+rng_c.randf()*CHUNK
 		var z=z0+rng_c.randf()*CHUNK
-		if ag[clampi(int((z-z0)/csz),0,gs-1)*gs+clampi(int((x-x0)/csz),0,gs-1)]==0:continue
+		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng_c.randf_range(0.94,1.24)*(0.90+0.20*clump)
@@ -618,7 +633,7 @@ func _build_chunk(key:Vector2i, near:bool):
 func _build_far_chunk(key:Vector2i):
 	var x0=float(key.x)*FAR_CHUNK;var z0=float(key.y)*FAR_CHUNK
 	var cx=x0+FAR_CHUNK*0.5;var cz=z0+FAR_CHUNK*0.5
-	var gs:=10
+	var gs:=20
 	var csz:=FAR_CHUNK/float(gs)
 	var ag:=PackedByteArray()
 	ag.resize(gs*gs)
@@ -634,7 +649,7 @@ func _build_far_chunk(key:Vector2i):
 	for i in ncard:
 		var x=x0+rng.randf()*FAR_CHUNK
 		var z=z0+rng.randf()*FAR_CHUNK
-		if ag[clampi(int((z-z0)/csz),0,gs-1)*gs+clampi(int((x-x0)/csz),0,gs-1)]==0:continue
+		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng.randf_range(0.78,1.04)*(0.90+0.20*clump)
@@ -670,7 +685,7 @@ func _build_far_chunk(key:Vector2i):
 func _build_horizon_chunk(key:Vector2i):
 	var x0=float(key.x)*HORIZON_CHUNK;var z0=float(key.y)*HORIZON_CHUNK
 	var cx=x0+HORIZON_CHUNK*0.5;var cz=z0+HORIZON_CHUNK*0.5
-	var gs:=8
+	var gs:=30
 	var csz:=HORIZON_CHUNK/float(gs)
 	var ag:=PackedByteArray()
 	ag.resize(gs*gs)
@@ -686,7 +701,7 @@ func _build_horizon_chunk(key:Vector2i):
 	for i in ncard:
 		var x=x0+rng.randf()*HORIZON_CHUNK
 		var z=z0+rng.randf()*HORIZON_CHUNK
-		if ag[clampi(int((z-z0)/csz),0,gs-1)*gs+clampi(int((x-x0)/csz),0,gs-1)]==0:continue
+		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng.randf_range(1.04,1.34)*(0.92+0.16*clump)

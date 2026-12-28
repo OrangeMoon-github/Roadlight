@@ -12,6 +12,9 @@ uniform vec3 cloud : source_color = vec3(1.0);
 uniform vec3 shade : source_color = vec3(0.65, 0.82, 0.91);
 uniform vec3 sun;
 uniform vec3 sun_tint : source_color = vec3(1.0);
+uniform float night_factor = 0.0;
+uniform vec3 moon_dir = vec3(-0.38, 0.58, -0.58);
+uniform vec3 moon_tint : source_color = vec3(0.78, 0.86, 1.0);
 uniform float drift;
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler3D cloud_volume : repeat_enable, filter_linear;
@@ -100,13 +103,42 @@ float cloud_light_tau(vec3 pd, float hf, float coverage, float ctype, float evo,
 	return od * BASE_EXTINCTION;
 }
 
+float sky_hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
 void sky() {
 	vec3 v = normalize(EYEDIR);
 	float t = max(v.y, 0.0);
 	vec3 c = mix(horizon, zenith, smoothstep(-0.06, 0.72, pow(t, 0.60)));
 	float sd = max(dot(v, sun), 0.0);
 	// Sun halo: wide warm scatter + tight glow + crisp disk.
-	c += sun_tint * (0.22 * pow(sd, 5.0) + 0.55 * pow(sd, 28.0) + 0.50 * pow(sd, 140.0) + 0.55 * pow(sd, 900.0) + 7.8 * smoothstep(0.99958, 0.99986, sd));
+	c += sun_tint * (0.035 * pow(sd, 14.0) + 0.10 * pow(sd, 62.0) + 0.22 * pow(sd, 220.0) + 0.38 * pow(sd, 1200.0) + 7.8 * smoothstep(0.99958, 0.99986, sd));
+
+	// ---------- night sky: hand-painted starfield + moon ----------
+	if (night_factor > 0.001) {
+		vec2 azel = vec2(atan(v.x, v.z), asin(clamp(v.y, -1.0, 1.0)));
+		float hfade = smoothstep(0.015, 0.24, v.y);
+		float stars = 0.0;
+		for (int layer = 0; layer < 2; layer++) {
+			float sc = layer == 0 ? 92.0 : 178.0;
+			vec2 sg = azel * vec2(sc, sc * 1.22) + vec2(float(layer) * 17.3, float(layer) * 9.1);
+			vec2 cell = floor(sg);
+			vec2 f = fract(sg);
+			float h = sky_hash12(cell + vec2(float(layer) * 3.7, 1.9));
+			vec2 sp = vec2(sky_hash12(cell + vec2(1.3, 7.1)), sky_hash12(cell + vec2(5.7, 2.3))) * 0.68 + 0.16;
+			float d = length(f - sp);
+			float present = step(layer == 0 ? 0.88 : 0.80, h);
+			float rad = layer == 0 ? 0.080 : 0.060;
+			float star = smoothstep(rad, 0.0, d) * present;
+			float tw = 0.72 + 0.28 * sin(TIME * (1.1 + h * 2.8) + h * 37.0);
+			float b = 0.42 + 0.58 * sky_hash12(cell + vec2(8.1, 4.4));
+			stars += star * tw * b * (layer == 0 ? 1.0 : 0.58);
+		}
+		c += vec3(0.84, 0.90, 1.0) * stars * night_factor * hfade * 1.25;
+	}
 
 	// High wispy cirrus veil (stretched 2D weather noise, sun-lit edges).
 	vec2 cp = v.xz / (t + 0.06) * 0.78 + vec2(drift, 2.0);
@@ -173,6 +205,19 @@ void sky() {
 			acc *= exp(-t0 * 0.00007);
 			c = c * (1.0 - acc.a) + acc.rgb;
 		}
+	}
+	// ---------- painted moon & tight cool halo (over clouds for a clean stylised sky) ----------
+	if (night_factor > 0.001) {
+		vec3 mdir = normalize(moon_dir);
+		float md = dot(v, mdir);
+		float disc = smoothstep(0.99972, 0.99988, md);
+		vec3 mright = normalize(cross(vec3(0.0, 1.0, 0.0), mdir));
+		vec2 muv = vec2(dot(v, mright), dot(v, vec3(0.0, 1.0, 0.0))) * 5.0;
+		float maria = textureLod(cloud_noise, muv * 0.16 + vec2(0.31, 0.62), 2.0).r;
+		vec3 moon_col = moon_tint * (0.88 + 0.24 * maria);
+		float mvis = smoothstep(-0.01, 0.06, v.y);
+		c += moon_tint * (0.030 * pow(max(md, 0.0), 140.0) + 0.010 * pow(max(md, 0.0), 42.0)) * night_factor * mvis;
+		c += moon_col * disc * 2.1 * night_factor * mvis;
 	}
 	COLOR = c;
 }
