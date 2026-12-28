@@ -142,6 +142,12 @@ const FURNITURE = [
 		"desc":"开放式壁挂置物架，可收纳物品。","kg":10,"hp":80,"crate":1,
 		"size":Vector3(1.10,.62,.26),"mount":["wall"],"locker":"shelf",
 		"tags":["壁挂"],"color":"c08b5c"
+	},
+	{
+		"id":"launcher_bench","name":"枪械改造台","roles":["制作"],"category":"制作",
+		"desc":"手动台钳与配件匣。按 E 调整土豆发射器。","kg":27,"hp":115,"crate":2,
+		"size":Vector3(1.08,1.19,.56),"mount":["floor","exterior_floor"],"interact":"gunsmith",
+		"color":"4b9991"
 	}
 ]
 

@@ -9,6 +9,21 @@ var last_pos=Vector3.ZERO
 var hit_guard=0.0
 var mesh:MeshInstance3D
 var damage_scale=0.058
+var payload_id="plain"
+var tint=Color("d6a35e")
+var incoming=Vector3.ZERO
+
+func set_payload(payload:Dictionary):
+	payload_id=payload.id
+	tint=Color(payload.color)
+	mesh.material_override.albedo_color=tint
+	physics_material_override.bounce=payload.bounce
+	if payload_id=="heavy":mesh.scale=Vector3.ONE*1.14
+	if payload_id=="rubber":mesh.scale=Vector3.ONE*.9
+
+func _integrate_forces(state:PhysicsDirectBodyState3D):
+	if state.get_contact_count()==0:incoming=state.linear_velocity
+
 
 func setup(w,p_mass:=0.8,p_gravity:=1.0,p_damage_scale:=0.058):
 	world=w
@@ -56,7 +71,6 @@ func _potato_mesh()->ArrayMesh:
 	var st=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var su=12;var sv=8
-	var rng=RandomNumberGenerator.new();rng.seed=hash(name)
 	var seed:=float(randi()%1000)
 	var verts:Array=[]
 	var grid:Array=[]
@@ -88,6 +102,7 @@ func _potato_mesh()->ArrayMesh:
 	return st.commit()
 
 func _physics_process(dt:float):
+	if world and world.paused and !NetworkManager.online:return
 	life+=dt
 	if splatted:return
 	if life>8.0 or global_position.y<GameState.height_at(global_position.x,global_position.z)-12.0:
@@ -116,8 +131,11 @@ func _physics_process(dt:float):
 
 func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 	if splatted:return
-	var speed:=linear_velocity.length()
+	var speed:=maxf(linear_velocity.length(),incoming.length())
 	if body!=null and body.has_method("take_hit"):
+		if body.dead:
+			_splat(point,true)
+			return
 		# ---- damage is decided purely by THIS projectile's own kinetic energy E = 1/2 m v^2 ----
 		var speed_now:float=linear_velocity.length()
 		var dir:Vector3=linear_velocity.normalized() if speed_now>.1 else -global_transform.basis.z
@@ -125,11 +143,15 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 		var damage:float=clampf(kinetic*damage_scale,3.0,140.0)
 		# momentum transfer follows the projectile's own momentum (mass * velocity)
 		var impulse:Vector3=linear_velocity*mass*.94
-		var rel:Vector3=point-body.global_position
+		var rel:Vector3=body.to_local(point)
 		var headshot:bool=rel.y>.30
 		body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
+		if payload_id=="mash" and !body.dead and body.has_method("gum_up"):body.gum_up(point)
 		if world and world.combat:
-			world.combat.register_hit(body,point,damage,headshot,body.dead,"body")
+			var zone="head" if headshot else ("leg" if rel.y<-.31 else "body")
+			world.combat.register_hit(body,point,damage,headshot,body.dead,zone)
+			world.combat.impact_fx(point,speed_now,false,normal)
+
 		_splat(point,true)
 		return
 	if hit_guard>0.0:return
@@ -149,13 +171,13 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 		if world and world.combat:world.combat.impact_fx(point,speed,false,normal)
 		if world and world.audio and world.audio.has_method("cannon_bounce"):world.audio.cannon_bounce(clampf(speed/40.0,.25,1.0))
 		# lose some energy for heavier physical feel
-		linear_velocity*=.84
-		if bounces>=3 or speed<7.0:
+		linear_velocity*=.99 if payload_id=="rubber" else .84
+		if payload_id=="mash" or bounces>=(6 if payload_id=="rubber" else 3) or speed<7.0:
 			_splat(point,false)
 
 func _splat(point:Vector3,mashed:bool):
 	if splatted:return
 	splatted=true
-	if world and world.combat:
-		world.combat.impact_fx(point,linear_velocity.length(),mashed,Vector3.UP)
+	if mashed and world and world.combat:
+		world.combat.impact_fx(point,linear_velocity.length(),true,Vector3.UP,tint)
 	queue_free()

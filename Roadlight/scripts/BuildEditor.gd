@@ -60,7 +60,7 @@ var _orbit={}
 var _rmb={}
 var _mouse_pos=Vector2.ZERO
 var _tabs=[["base","基础"],["main","主车厢"],["open","门窗"],["struct","结构"],["attach","外挂"]]
-const FURN_TABS=[["stor","储物"],["appl","电器"],["life","生活"],["deco","装饰"]]
+const FURN_TABS=[["stor","储物"],["appl","电器"],["life","生活 / 制作"],["deco","装饰"]]
 var _cut_nodes=[]
 var _cut_art_id=0
 var _cut_facing=""
@@ -1348,7 +1348,7 @@ func _kin_pending_begin():
 const FURN_GROUPS={
 	"stor":[0,6,7,8,9,19],
 	"appl":[3,10,11,12,14,16,17],
-	"life":[1,2,4,5,18],
+	"life":[1,2,4,5,18,20],
 	"deco":[13,15]
 }
 

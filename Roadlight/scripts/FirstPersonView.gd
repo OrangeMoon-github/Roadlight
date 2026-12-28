@@ -31,6 +31,7 @@ var _eye_init:=false
 var _snap:=false
 var eye_pos:=Vector3.ZERO
 var fov_cur:=76.0
+var ads_zoom=.76
 var ads_blend:=0.0
 var bob_phase:=0.0
 var bob_amp:=0.0
@@ -82,8 +83,9 @@ func save_settings()->void:
 	cf.save(CFG_PATH)
 
 func look_input(angles:Vector2,rel:Vector2)->Vector2:
-	var sy=rel.y*sensitivity*(-1.0 if invert_y else 1.0)
-	return Vector2(wrapf(angles.x-rel.x*sensitivity,-PI,PI),clampf(angles.y-sy,-1.45,1.45))
+	var gain=sensitivity*lerpf(1.,ads_zoom,ads_blend)
+	var sy=rel.y*gain*(-1.0 if invert_y else 1.0)
+	return Vector2(wrapf(angles.x-rel.x*gain,-PI,PI),clampf(angles.y-sy,-1.45,1.45))
 
 func reset_state(cam:Camera3D=null)->void:
 	if cam:camera=cam
@@ -220,8 +222,11 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	var target_fov:=base_fov
 	if !driving and p.running and move_speed>4.6 and !p.inside:target_fov+=2.3
 	if driving:target_fov+=speedf*2.0
-	if ads_blend>0.001:target_fov*=lerpf(1.0,0.76,clampf(ads_blend,0.0,1.0))
-	fov_cur=lerpf(fov_cur,target_fov,1.0-exp(-dt*4.2))
+	# Scale the projected image by the displayed magnification at any base FOV.
+	var ratio=lerpf(1.,ads_zoom,clampf(ads_blend,0.,1.))
+	target_fov=rad_to_deg(2.*atan(tan(deg_to_rad(target_fov)*.5)*ratio))
+	var rate=16. if ads_blend>0. or fov_cur<base_fov-1. else 4.2
+	fov_cur=lerpf(fov_cur,target_fov,1.0-exp(-dt*rate))
 	camera.fov=fov_cur
 
 	# ---- look delta sway (viewmodel lag) ----

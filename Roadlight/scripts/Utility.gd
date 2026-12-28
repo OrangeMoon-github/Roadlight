@@ -434,8 +434,8 @@ func action(p,key,value):
 	if p.gear>=0:return false
 	if p.hammer and key=="use" and p.plan<0:
 		var body=cargo_target(p)
-		if body and body.get_meta("kind") in range(3,3+DB.furniture_count()):
-			var k=body.get_meta("kind")-3
+		if body and Packing.is_package(body.get_meta("kind")):
+			var k=Packing.piece_id(body.get_meta("kind"))
 			w.cargo.remove(body.get_meta("cid"))
 			p.plan=k
 			w.note(p,room.LABEL[k]+" · 已收纳，选择位置后按 E")

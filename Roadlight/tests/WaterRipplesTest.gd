@@ -65,10 +65,11 @@ func _ready():
 	check(r.waves.size()==1,"landing generates one pulse")
 	step(150)
 	check(r.waves.is_empty() and lake.mat.get_shader_parameter("wake_count")==0,"standing is silent and old shader data expires")
-	for i in 28:
+	for i in 36:
 		actor.position.x+=.05
 		step()
-	check(r.waves.size()==2 and (r.waves[0].p.y-c.y)*(r.waves[1].p.y-c.y)<0,"alternating footsteps")
+	check(r.waves.size()==2 and r.tracks[actor].wake_len>1.7,"walking creates small step rings plus a growing V wake")
+	check(lake.mat.get_shader_parameter("trail_count")==1 and r.tracks[actor].wake_dir.x>.99,"V is aligned with travel")
 	check(lake.mat.get_shader_parameter("wake_count")==2 and m.water_mats[0].get_shader_parameter("wake_count")==0,"disturbance stays on its own water body")
 	paused=true
 	var age=r.waves[0].age
@@ -97,7 +98,7 @@ func _ready():
 	for i in 15:
 		box.position.z+=.05
 		step()
-	check(r.waves.size()>1,"dragging cargo leaves a wake")
+	check(r.waves.size()==1 and r.tracks[box].wake_dir.y>.99 and lake.mat.get_shader_parameter("trail_count")==1,"dragging cargo leaves a V wake without duplicate rings")
 	box.position=p+Vector3.UP
 	step(150)
 	box.position=p-Vector3.UP

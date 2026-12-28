@@ -116,7 +116,7 @@ func update(p,dt):
 		hud.bottom.text="E 连接或断开    R 切换线路    Q 取消    C 收起"
 	elif p.hammer and p.plan<0:
 		var b=u.cargo_target(p)
-		if b and b.get_meta("kind") in range(3,3+DB.furniture_count()):hud.bottom.text="E 拆开家具箱并收纳"
+		if b and preload("res://scripts/Packing.gd").is_package(b.get_meta("kind")):hud.bottom.text="E 拆开家具箱并收纳"
 	elif p.gear<0 and !p.hammer:
 		if u.hood_aim(p):
 			hud.detail.text="%s  ·  %d kg 载重  /  %.1f °C  /  耐久 %d%%"%["旅行引擎" if u.engine_type==1 else "重载引擎",u.rated,u.engine_temp,u.wear[u.engine_type-1]]

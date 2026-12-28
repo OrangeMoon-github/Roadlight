@@ -34,6 +34,34 @@ static func build(k:int,parent:Node3D,d:Dictionary,normal:=Vector3.ZERO):
 				orient(inst,d,normal)
 			return parent
 	match d.id:
+		"launcher_bench":
+			for side in [-1.,1.]:
+				for z in [-.206,.206]:
+					G.part(parent,Vector3(side*.448,-.218,z),Vector3(.07,.754,.07),"234452","steel",.01)
+					G.part(parent,Vector3(side*.448,-.564,z),Vector3(.085,.059,.085),"c49454","alloy",.01)
+				G.part(parent,Vector3(side*.445,-.402,0),Vector3(.058,.046,.42),"388782","enamel")
+			G.part(parent,Vector3(0,-.374,0),Vector3(.9,.042,.42),"986444","oak")
+			G.part(parent,Vector3(0,.086,0),Vector3(1.01,.13,.474),"24625f","enamel")
+			for x in [-.241,.241]:
+				G.part(parent,Vector3(x,.086,.242),Vector3(.458,.101,.024),"32837e","enamel")
+				G.part(parent,Vector3(x,.09,.263),Vector3(.144,.018,.026),"daa15c","alloy",.006)
+			G.part(parent,Vector3(0,.187,0),Vector3(1.08,.072,.56),"b57a4a","oak",.018)
+			G.part(parent,Vector3(.054,.226,.03),Vector3(.634,.009,.374),"213943","rubber",.004)
+			G.part(parent,Vector3(0,.406,-.247),Vector3(.997,.375,.044),"243f47","steel")
+			for i in 12:
+				G.part(parent,Vector3(-.447+i*.081,.409,-.217),Vector3(.013,.302,.014),"486161","alloy",.004)
+			for i in 4:
+				var x=-.338+i*.192
+				G.cyl(parent,Vector3(x,.43,-.19),.019,.168,"bec6bd")
+				G.part(parent,Vector3(x,.36,-.19),Vector3(.044,.106,.046),"e0ab59" if i%2 else "429c91","enamel")
+			G.part(parent,Vector3(0,.57,-.19),Vector3(.995,.04,.138),"347872","enamel")
+			G.part(parent,Vector3(0,.548,-.154),Vector3(.88,.012,.035),"ffdc94","enamel")
+			G.cyl(parent,Vector3(-.365,.246,.145),.089,.046,"3a545a")
+			for x in [-.4,-.316]:
+				G.part(parent,Vector3(x,.31,.145),Vector3(.058,.117,.126),"327a76","enamel")
+				G.part(parent,Vector3(x,.37,.145),Vector3(.065,.018,.143),"c5c7b8","alloy")
+			G.cyl(parent,Vector3(-.372,.3,.145),.019,.254,"d8ae62").rotation.z=PI*.5
+			for i in 3:G.cyl(parent,Vector3(.417,.265,i*.085-.077),.035,.084,"c28745")
 		"island":
 			G.part(parent,Vector3(0,-.04,0),Vector3(s.x-.04,s.y-.12,s.z-.04),"865837","oak",.025)
 			G.part(parent,Vector3(0,hy-.045,0),Vector3(s.x+.03,.07,s.z+.03),"d5a066","oak",.02)

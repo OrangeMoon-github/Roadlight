@@ -45,7 +45,6 @@ var hip_radius=26.0
 var hip_kick=0.0
 var weapon_panel
 var weapon_button
-var weapon_labels={}
 var hit_damage
 var sleep_layer
 var sleep_bg
@@ -256,7 +255,8 @@ func _ready():
 	label(dialog,"联机时世界继续运行，旅途自动存档",0,66,402,28,15,Cream,1)
 	button(dialog,"返回公路",47,100,308,"resume",true)
 	button(dialog,"视角设置",47,155,308,"view_open")
-	weapon_button=button(dialog,"武器组装",47,210,308,"weapon_open")
+	weapon_button=button(dialog,"改造请使用车内改造台",47,210,308,"weapon_open",false,16)
+	weapon_button.disabled=true
 	arena_button=button(dialog,"战斗测试场",47,265,308,"arena")
 	button(dialog,"回到主菜单",47,320,308,"back")
 	button(dialog,"退出游戏",47,375,308,"quit")
@@ -281,22 +281,11 @@ func _ready():
 	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,345,216,"view_invert")
 	button(view_panel,"恢复默认",28,410,190,"view_reset")
 	button(view_panel,"返回",236,410,206,"view_close",true)
-	# Modular weapon assembly panel (barrel / body / magazine)
-	weapon_panel=panel(pause_layer,-310,-231,620,462,Ink,.5,.5,12)
-	label(weapon_panel,"武器组装",0,8,620,54,30,Honey,1)
-	var wrows=[["barrel","枪管",54],["body","枪身",132],["mag","发射物仓",210]]
-	for r in wrows:
-		var slot=str(r[0]);var yy=int(r[2])
-		label(weapon_panel,str(r[1]),28,yy+4,90,38,18,Cream,0)
-		button(weapon_panel,"<",120,yy,44,"weapon_%s_prev"%slot)
-		weapon_labels[slot+"_name"]=label(weapon_panel,"",168,yy,260,40,19,Honey,1)
-		button(weapon_panel,">",430,yy,44,"weapon_%s_next"%slot)
-		weapon_labels[slot+"_desc"]=label(weapon_panel,"",28,yy+42,562,26,14,Cream,0)
-	weapon_labels["stat1"]=label(weapon_panel,"",28,282,584,28,15,Honey,1)
-	weapon_labels["stat2"]=label(weapon_panel,"",28,310,584,28,14,Cream,1)
-	button(weapon_panel,"恢复默认",70,380,220,"weapon_reset")
-	button(weapon_panel,"返回",330,380,220,"weapon_close",true)
-	weapon_panel.hide()
+	weapon_panel=preload("res://scripts/LauncherBench.gd").new()
+	pause_layer.add_child(weapon_panel)
+	place(weapon_panel,-560,-317,1120,634,.5,.5)
+	weapon_panel.confirmed.connect(func():chosen.emit("weapon_apply"))
+	weapon_panel.canceled.connect(func():chosen.emit("weapon_close"))
 
 func show_view_settings(on:bool):
 	view_panel.visible=on
@@ -312,14 +301,6 @@ func show_weapon_panel(on:bool):
 	else:
 		pause_dialog.visible=true
 
-func refresh_weapon_panel(data:Dictionary):
-	if weapon_labels.is_empty():return
-	for slot in ["barrel","body","mag"]:
-		if weapon_labels.has(slot+"_name"):weapon_labels[slot+"_name"].text=str(data.get(slot+"_name",""))
-		if weapon_labels.has(slot+"_desc"):weapon_labels[slot+"_desc"].text=str(data.get(slot+"_desc",""))
-	if weapon_labels.has("stat1"):weapon_labels["stat1"].text=str(data.get("stat1",""))
-	if weapon_labels.has("stat2"):weapon_labels["stat2"].text=str(data.get("stat2",""))
-
 func set_sleep_overlay(alpha:float,clock_text:String):
 	if sleep_layer==null:return
 	sleep_layer.visible=alpha>0.004
@@ -334,6 +315,8 @@ func set_sleep_overlay(alpha:float,clock_text:String):
 	sleep_sub.text=clock_text
 
 func set_arena_mode(on:bool):
+	weapon_button.disabled=!on
+	weapon_button.text="试验场临时改造" if on else "请在枪械改造台改造"
 	if arena_button!=null:arena_button.text="返回房车" if on else "战斗测试场"
 
 func set_cannon_mode(on:bool):
@@ -369,7 +352,7 @@ func combat_hit(kill:bool,headshot:bool,damage:float=0.0,zone:String="body"):
 	hitmarker.scale=Vector2(1.25,1.25) if kill else Vector2.ONE
 	hitmarker.modulate.a=1.0
 	if hit_damage!=null:
-		hit_damage.text=("%d"%roundi(damage)) if damage>0.0 else ""
+		hit_damage.text=("%d"%roundi(damage))+("  击倒" if kill else ("  踉跄" if zone=="leg" else "  硬直" if headshot else ""))
 		hit_damage.add_theme_color_override("font_color",col)
 		hit_damage.visible=true
 		hit_damage.modulate.a=1.0

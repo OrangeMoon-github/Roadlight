@@ -197,8 +197,8 @@ func update_view(camera,p,cargo,grid,control,dt):
 			var footprint=grid.size_of(k,turn)
 			var extra=Array(d.traits)
 			if Cargo.Packing.is_package(k):
-				var part=p.car.cabin.pieces[k-3]
-				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.def_of(k-3).hp])
+				var part=p.car.cabin.pieces[Cargo.Packing.piece_id(k)]
+				extra.push_front("家具耐久  %d / %d"%[part.hp,p.car.cabin.def_of(Cargo.Packing.piece_id(k)).hp])
 			else:extra.push_front(preload("res://scripts/Furnishing.gd").temperature_label(d.temperature))
 			var h=110+extra.size()*21
 			var center=clampf(pt.x,142.,size.x-142.)

@@ -52,8 +52,8 @@ func _play_sfx(kind:String,pitch:=1.0,vol:=0.0):
 	pl.volume_db=-9.0+vol
 	pl.play()
 
-func cannon_fire():
-	_play_sfx("fire",randf_range(.95,1.05),1.0)
+func cannon_fire(tone:=1.):
+	_play_sfx("fire",tone*randf_range(.97,1.03),1.0)
 
 func cannon_hit(kill:=false,pitch:=1.0):
 	_play_sfx("hit",(.72 if kill else 1.0)*pitch,2.0)

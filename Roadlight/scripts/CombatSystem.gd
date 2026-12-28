@@ -1,5 +1,5 @@
 extends Node
-## Physics-driven potato launcher combat + modular weapon assembly (barrel / body / magazine).
+## Physics-driven potato launcher and workbench loadout.
 ## Default build: China-Lake-inspired single-shot launcher, transparent plastic barrel, short lobbed arc.
 const G=preload("res://scripts/Geo.gd")
 const EnemyBody=preload("res://scripts/EnemyBody.gd")
@@ -9,7 +9,7 @@ const Parts=preload("res://scripts/WeaponParts.gd")
 const WeaponModel=preload("res://scripts/WeaponModel.gd")
 const MAX_ENEMIES=4
 const PUMP_TIME=0.34
-const CONFIG_PATH="user://weapon_config.cfg"
+var config_path="user://weapon_config.cfg"
 var w
 var cannon:Node3D
 var cannon_base_pos=Vector3(.285,-.245,-.50)
@@ -39,7 +39,14 @@ var arena_active=false
 var arena_return={}
 var arena_respawn_timer=0.0
 # modular build & ammo
-var parts={"barrel":"barrel_single","body":"body_single","mag":"mag_single"}
+var parts=Parts.DEFAULTS.duplicate()
+var rig={}
+var recoil_speed=0.
+var bloom=0.
+var queue_time=0.
+var drum_phase=0.
+var drum_goal=0.
+var was_down=false
 var _stats={}
 var ammo_in_mag=1
 var reloading=false
@@ -50,7 +57,7 @@ func setup(main_node):
 	w=main_node
 	rng.randomize()
 	_load_config()
-	_stats=Parts.stats(parts.barrel,parts.body,parts.mag)
+	_stats=Parts.assemble(parts)
 	ammo_in_mag=int(_stats.capacity)
 	_build_cannon()
 	_sync_reticle_radius()
@@ -63,36 +70,31 @@ func setup(main_node):
 # ---------------------------------------------------------------------------
 func _load_config():
 	var cf=ConfigFile.new()
-	if cf.load(CONFIG_PATH)!=OK:return
+	if cf.load(config_path)!=OK:return
 	for slot in Parts.SLOTS:
 		var id=str(cf.get_value("weapon",slot,Parts.DEFAULTS[slot]))
 		if id in Parts.ids(slot):parts[slot]=id
 
-func _save_config():
-	var cf=ConfigFile.new()
-	for slot in Parts.SLOTS:cf.set_value("weapon",slot,parts[slot])
-	cf.save(CONFIG_PATH)
+func fit_parts(raw:Dictionary)->bool:
+	if !w.paused or !w.ui.weapon_panel.visible or !w.bench_access(local_player(),w.bench_id):return false
+	var next=Parts.normalize(raw)
+	if !arena_active:
+		var cf=ConfigFile.new()
+		for slot in Parts.SLOTS:cf.set_value("weapon",slot,next[slot])
+		if cf.save(config_path)!=OK:return false
+	parts=next
+	_on_parts_changed()
+	return true
 
 func stats()->Dictionary:
 	return _stats
 
-func cycle_part(slot:String,direction:int):
-	if !Parts.SLOTS.has(slot):return
-	var ids=Parts.ids(slot)
-	if ids.is_empty():return
-	var i=ids.find(parts[slot])
-	if i<0:i=0
-	parts[slot]=ids[posmod(i+direction,ids.size())]
-	_save_config()
-	_on_parts_changed()
-
-func reset_parts():
-	for slot in Parts.SLOTS:parts[slot]=Parts.DEFAULTS[slot]
-	_save_config()
-	_on_parts_changed()
-
 func _on_parts_changed():
-	_stats=Parts.stats(parts.barrel,parts.body,parts.mag)
+	aiming=false
+	ads_blend=0.
+	flash_t=0.
+	was_down=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	_stats=Parts.assemble(parts)
 	ammo_in_mag=int(_stats.capacity)
 	reloading=false
 	reload_t=0.0
@@ -103,34 +105,18 @@ func _on_parts_changed():
 	_sync_aim_ui(false)
 	if w!=null and w.ui!=null and w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(cannon_active)
 
-func ui_data()->Dictionary:
-	var st=_stats
-	var mode="连发" if st.full_auto else ("泵动" if st.pump else "单发")
-	if int(st.pellets)>1:mode="%d管齐射"%int(st.pellets)
-	return {
-		"barrel_name":st.barrel_name,"barrel_desc":st.barrel_desc,
-		"body_name":st.body_name,"body_desc":st.body_desc,
-		"mag_name":st.mag_name,"mag_desc":st.mag_desc,
-		"stat1":"初速 %.0f m/s  ·  单发动能 %.0f J  ·  单发伤害 ≈ %.0f  ·  %s"%[float(st.velocity),float(st.kinetic),float(st.damage),mode],
-		"stat2":"投射物 %d 粒/发  ·  弹容 %d  ·  换弹 %.2fs  ·  重力下坠 ×%.1f"%[int(st.pellets),int(st.capacity),float(st.reload),float(st.gravity)],
-	}
-
 func _mode_text()->String:
-	var st=_stats
-	if int(st.pellets)>1:return "%d管齐射"%int(st.pellets)
-	if st.full_auto:return "连发"
-	if st.pump:return "泵动"
-	return "单发"
+	return _stats.mode
 
 func hud_status()->String:
 	var st=_stats
 	if reloading:return "%s  ·  装填中 %.1fs  ·  %s"%[st.barrel_name,maxf(reload_t,0.0),_mode_text()]
-	var stt="就绪" if (cooldown<=0.0 and ammo_in_mag>0) else "冷却"
+	var stt=st.payload.name if (cooldown<=0.0 and ammo_in_mag>0) else "冷却"
 	return "%s  ·  %d/%d  ·  %s  ·  %s"%[st.barrel_name,ammo_in_mag,int(st.capacity),_mode_text(),stt]
 
 func hud_controls(arena_mode:=false)->String:
 	var s="左键 开火（%s）  右键 机瞄  R 换弹  X 收炮"%_mode_text()
-	if arena_mode:s+="  P 返回"
+	if arena_mode:s+="  Esc 试装  P 返回"
 	return s
 
 # ---------------------------------------------------------------------------
@@ -145,7 +131,14 @@ func _build_cannon():
 	pump_node=null
 	pump_base_z=0.0
 	muzzle_z=-.675
-	var info=WeaponModel.build(cannon,str(parts.barrel),str(parts.body),str(parts.mag))
+	rig=WeaponModel.build(cannon,parts.barrel,parts.body,parts.mag,parts)
+	var info=rig
+	drum_phase=0.
+	drum_goal=0.
+	bloom=0.
+	recoil=0.
+	recoil_speed=0.
+	queue_time=0.
 	muzzle_z=float(info.get("muzzle_z",-.675))
 	pump_node=info.get("pump_node",null)
 	pump_base_z=float(info.get("pump_base_z",0.0))
@@ -208,14 +201,13 @@ func set_cannon(on:bool):
 		p.plan=-1
 		p.wire_tool=false
 		p.cook=[]
-		cooldown=0.0
-		reloading=false
-		reload_t=0.0
-		pump_t=0.0
-		ammo_in_mag=int(_stats.get("capacity",1))
+		was_down=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	cannon_active=on
 	if cannon!=null:cannon.visible=on
+	if on and ammo_in_mag==0:start_reload()
 	if on==false:
+		recoil_speed=0.
+		queue_time=0.
 		recoil=0.0
 		flash_t=0.0
 		aiming=false
@@ -259,6 +251,9 @@ func clear_world():
 	enemies.clear()
 
 func reset():
+	if arena_active and arena_return.has("parts"):
+		parts=arena_return.parts
+		_on_parts_changed()
 	clear_world()
 	set_cannon(false)
 	if arena!=null and arena.has_method("exit_space"):arena.exit_space()
@@ -295,9 +290,16 @@ func _sync_aim_ui(on:bool):
 	if w.ui.has_method("set_aim_mode"):w.ui.set_aim_mode(on)
 
 func update(dt:float):
-	if w==null:return
+	if w==null or (w.paused and !NetworkManager.online):return
 	cooldown=maxf(0.0,cooldown-dt)
-	recoil=lerpf(recoil,0.0,1.0-exp(-dt*10.0))
+	# Exact damped slide response, stable across frame rates.
+	var omega=22.*_stats.recovery
+	var v=recoil_speed+omega*recoil
+	var decay=exp(-omega*dt)
+	recoil=(recoil+v*dt)*decay
+	recoil_speed=(recoil_speed-v*omega*dt)*decay
+	bloom=maxf(0.,bloom-dt*1.85*_stats.recovery)
+	queue_time=maxf(0.,queue_time-dt)
 	if reloading:
 		reload_t=maxf(0.0,reload_t-dt)
 		if reload_t<=0.0:
@@ -331,8 +333,10 @@ func update(dt:float):
 	if want_aim!=aiming:
 		aiming=want_aim
 		_sync_aim_ui(aiming)
-	ads_blend=move_toward(ads_blend,1.0 if aiming else 0.0,dt*(6.5 if aiming else 9.0))
-	if w.fps_view!=null:w.fps_view.ads_blend=ads_blend if cannon_active else 0.0
+	ads_blend=move_toward(ads_blend,1.0 if aiming else 0.0,dt*(1./_stats.ads_time if aiming else 9.))
+	if w.fps_view!=null:
+		w.fps_view.ads_blend=ads_blend if cannon_active else 0.0
+		w.fps_view.ads_zoom=_stats.zoom
 	# viewmodel recoil / bob / reload dip / pump rack / ADS pose blend
 	if cannon!=null and cannon.visible and p!=null:
 		var aim_ease:float=ads_blend*ads_blend*(3.0-2.0*ads_blend)
@@ -342,15 +346,24 @@ func update(dt:float):
 		var bob:Vector3=Vector3(sin(bob_t*.5)*.0045*amp,absf(sin(bob_t))*.0050*amp,0.0)*(1.0-aim_ease*.78)
 		bob+=Vector3(0.0,sin(bob_t*.35)*.0012*(1.0-aim_ease*.7),0.0)
 		var k:float=recoil
+		drum_phase=lerpf(drum_phase,drum_goal,1.-exp(-dt*24.))
+		rig.rotor.rotation.x=drum_phase
+		rig.needle.rotation.z=lerpf(rig.needle.rotation.z,1.9-3.8*ammo_in_mag/float(_stats.capacity),1.-exp(-dt*18.))
+		for i in rig.rounds.size():rig.rounds[i].visible=i<ammo_in_mag
+		for i in rig.feeds.size():rig.feeds[i].visible=i<ammo_in_mag
+		w.ui.set_hip_reticle_radius(clampf(22.+float(_stats.spread)*240.+10.*bloom+speed*.9,22.,52.))
 		var reload_arc:float=0.0
 		if reloading:
 			var rr:float=reload_t/maxf(float(_stats.reload),.01)
 			reload_arc=clampf(sin(clampf(rr,0.0,1.0)*PI),0.0,1.0)
+		rig.mag.position.y=-.088*reload_arc if parts.mag!="mag_single" else 0.
+		rig.mag.rotation.x=reload_arc*.23
+		rig.stock.position.z=-k*.035 if parts.stock=="spring" else 0.
 		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(-reload_arc*.022,k*.030-reload_arc*.11,k*.115)
-		var hip_rot:Vector3=cannon_base_rot+Vector3(-k*.21-reload_arc*.42,k*.035-reload_arc*.16,k*.075+reload_arc*.28)
+		var hip_rot:Vector3=cannon_base_rot+Vector3(k*.17-reload_arc*.42,k*.035-reload_arc*.16,k*.075+reload_arc*.28)
 		var ads_bob:Vector3=Vector3(sin(bob_t*.5)*.0010*amp,absf(sin(bob_t))*.0012*amp,0.0)*(1.0-aim_ease*.5)
 		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,k*.012-reload_arc*.10,k*.052)
-		var ads_r:Vector3=ads_rot+Vector3(-k*.12-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
+		var ads_r:Vector3=ads_rot+Vector3(k*.075-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
 		cannon.position=hip_pos.lerp(ads_p,aim_ease)
 		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)
 		if pump_node!=null:
@@ -359,7 +372,9 @@ func update(dt:float):
 			pump_node.position.z=pump_base_z+pa*.105
 	# hold-to-fire only when a full-auto receiver is installed
 	if cannon_active and p!=null and !w.paused and !w.auto_test and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-		if _stats.get("full_auto",false) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and !w.tablet.opened and !(w.kit and w.kit.radial) and !p.cook:
+		var held=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		if !held:was_down=false
+		if (queue_time>0. or (_stats.full_auto and held and !was_down)) and !w.tablet.opened and !(w.kit and w.kit.radial) and !p.cook and ready():
 			fire(p)
 	projectiles=projectiles.filter(func(x):return is_instance_valid(x))
 	enemies=enemies.filter(func(x):return is_instance_valid(x))
@@ -368,7 +383,10 @@ func update(dt:float):
 
 func fire(p) -> bool:
 	if !cannon_active or p==null or w==null or !w.active or w.paused:return false
-	if cooldown>0.0 or reloading:return false
+	if cooldown>0.0 or reloading:
+		if maxf(cooldown,reload_t)<.115:queue_time=.12
+		return false
+	queue_time=0.
 	if ammo_in_mag<=0:
 		start_reload()
 		return false
@@ -376,12 +394,14 @@ func fire(p) -> bool:
 	var st=_stats
 	var volley:=mini(int(st.pellets),ammo_in_mag)
 	cooldown=float(st.fire_delay)
-	recoil=clampf(1.0+float(volley-1)*.22+(.22 if st.pump else 0.0),.8,1.8)
+	var kick=st.kick*(1.+.18*(volley-1))
+	recoil_speed+=minf(100.,52.*st.recovery*kick)
+	drum_goal+=TAU*volley/6.
 	flash_t=.07
 	if st.pump:pump_t=PUMP_TIME
 	if volley>=1:ammo_in_mag-=volley
 	if w.fps_view!=null and w.fps_view.has_method("kick"):
-		w.fps_view.kick(0.018+0.012*float(volley-1),rng.randf_range(-.006,.006))
+		w.fps_view.kick(.019*kick*w.fps_view.shake_scale,rng.randf_range(-.005,.005)*kick*w.fps_view.shake_scale)
 	var cam=w.camera
 	if cam==null:return false
 	var basis:Basis=cam.global_basis
@@ -390,33 +410,38 @@ func fire(p) -> bool:
 	var world3d:World3D=w.get_world_3d()
 	var pv:Vector3=p.velocity if p is CharacterBody3D else Vector3.ZERO
 	# muzzle offsets in camera space (viewmodel right/up)
-	var spawn_base:Vector3=origin+basis.x*.115-basis.y*.075+base_dir*.62
+	var muzzle_offset:Vector3=(basis.x*.115-basis.y*.075)*(1.-ads_blend)
+	var spawn_base:Vector3=origin+muzzle_offset+base_dir*.62
 	if world3d!=null:
-		var q:=PhysicsRayQueryParameters3D.create(origin,origin+base_dir*.85,1|2|32)
+		var q:=PhysicsRayQueryParameters3D.create(origin,spawn_base+base_dir*.11,1|2|4|32|64)
 		var hit=world3d.direct_space_state.intersect_ray(q)
 		if !hit.is_empty():
 			var hd:float=origin.distance_to(hit.position as Vector3)
-			if hd<.62:spawn_base=origin+basis.x*.08-basis.y*.06+base_dir*maxf(.16,hd-.10)
+			spawn_base=origin+origin.direction_to(hit.position)*maxf(0.,hd-.11)
+	var scatter=st.spread*lerpf(1.,st.precision,ads_blend)*(1.+bloom*.63+minf(.44,pv.length()*.04))
+	bloom=minf(1.6,bloom+kick*.62)
 	for i in volley:
 		var spread_x:float=0.0
 		var spread_y:float=0.0
 		if volley>1:
-			spread_x=(float(i)-float(volley-1)*.5)*2.0*float(st.spread)
-			spread_y=((float(i%2)*2.0-1.0)*0.5)*float(st.spread)
+			spread_x=(float(i)-float(volley-1)*.5)*2.0*float(scatter)
+			spread_y=((float(i%2)*2.0-1.0)*0.5)*float(scatter)
 		else:
-			spread_x=rng.randf_range(-1.0,1.0)*float(st.spread)
-			spread_y=rng.randf_range(-.7,.7)*float(st.spread)
+			spread_x=rng.randf_range(-1.0,1.0)*float(scatter)
+			spread_y=rng.randf_range(-.7,.7)*float(scatter)
 		var dir:Vector3=(base_dir+basis.x*spread_x+basis.y*spread_y).normalized()
 		var vel:Vector3=dir*float(st.velocity)+Vector3(pv.x,0.0,pv.z)*.25
 		var potato=PotatoProjectile.new()
 		potato.setup(w,float(st.mass),float(st.gravity),float(st.damage_coeff))
+		potato.set_payload(st.payload)
 		w.add_child(potato)
 		var lateral:Vector3=basis.x*(float(i)-float(volley-1)*.5)*.11
 		potato.global_position=spawn_base+lateral
+		potato.last_pos=origin
 		potato.linear_velocity=vel
 		potato.angular_velocity=Vector3(rng.randf_range(-9,9),rng.randf_range(-6,6),rng.randf_range(-9,9))
 		projectiles.append(potato)
-	if w.audio and w.audio.has_method("cannon_fire"):w.audio.cannon_fire()
+	if w.audio and w.audio.has_method("cannon_fire"):w.audio.cannon_fire(clampf(1.0/sqrt(st.mass/.8),.75,1.23))
 	if w.ui and w.ui.has_method("cannon_fire_pulse"):w.ui.cannon_fire_pulse()
 	if p is CharacterBody3D and !p.inside:
 		p.velocity -= base_dir*(0.45+0.12*float(volley))
@@ -426,7 +451,8 @@ func fire(p) -> bool:
 func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:String="body"):
 	if w==null:return
 	if w.ui and w.ui.has_method("combat_hit"):w.ui.combat_hit(killed,headshot,damage,zone)
-	impact_fx(pos,12.0,true,Vector3.UP)
+	if w.fps_view and cannon_active:
+		w.fps_view.kick((.007 if killed else .0025)*w.fps_view.shake_scale,0.)
 	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(killed)
 	if killed and w.has_method("note"):
 		var p=local_player()
@@ -440,26 +466,32 @@ func enemy_attacked(enemy,target,damage:float=4.0):
 	if w.ui and w.ui.has_method("player_hit"):w.ui.player_hit()
 	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(false,.55)
 
-func impact_fx(pos:Vector3,speed:float,mashed:bool,dir:=Vector3.UP):
+func impact_fx(pos:Vector3,speed:float,mashed:bool,dir:=Vector3.UP,tint:=Color("e8bf6b")):
 	if w==null or !w.is_inside_tree():return
 	var p=CPUParticles3D.new()
 	p.one_shot=true
 	p.amount=12 if mashed else 8
-	p.lifetime=.55
+	p.lifetime=.46 if mashed else .205
 	p.explosiveness=.95
 	p.randomness=.45
 	p.gravity=Vector3(0,-9.8,0)
 	p.direction=dir.normalized() if dir.length_squared()>.05 else Vector3.UP
-	p.spread=68.0
+	p.spread=65. if mashed else 38.
 	p.initial_velocity_min=1.6+minf(speed,45.0)*.05
 	p.initial_velocity_max=3.4+minf(speed,45.0)*.11
 	p.scale_amount_min=.6
 	p.scale_amount_max=1.45
 	var m=SphereMesh.new()
-	m.radius=.026;m.height=.052;m.radial_segments=5;m.rings=2
+	m.radius=.024 if mashed else .008
+	m.height=.048 if mashed else .054
+	m.radial_segments=6;m.rings=3
+	p.particle_flag_align_y=!mashed
 	var mat=StandardMaterial3D.new()
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color=Color("e8bf6b") if mashed else Color("ffb56a")
+	mat.albedo_color=tint.lightened(.22) if mashed else Color("ffcf73")
+	mat.emission_enabled=!mashed
+	mat.emission=Color("ff9737")
+	mat.emission_energy_multiplier=2.1
 	m.material=mat
 	p.mesh=m
 	w.add_child(p)
@@ -534,12 +566,13 @@ func enter_arena(p):
 		if w.has_method("note"):w.note(p,"请先放下手中物品")
 		return
 	if arena==null:return
-	arena_return={"inside":p.inside,"offset":p.offset,"pos":p.position,"yaw":p.yaw,"pitch":p.pitch,"roof":p.roof,"climb":p.climb}
+	arena_return={"parts":parts.duplicate(),"ammo":ammo_in_mag,"inside":p.inside,"offset":p.offset,"pos":p.position,"yaw":p.yaw,"pitch":p.pitch,"roof":p.roof,"climb":p.climb}
 	if w.car and w.car.cabin:w.car.cabin.work.cancel(p)
 	p.hammer=false;p.plan=-1;p.wire_tool=false;p.cook=[]
 	clear_world()
 	set_cannon(false)
 	arena_active=true
+	_on_parts_changed()
 	if arena.has_method("enter_space"):arena.enter_space(w)
 	p.inside=false
 	p.roof=false
@@ -562,6 +595,10 @@ func enter_arena(p):
 func exit_arena(restore=true):
 	if !arena_active:return
 	var ret=arena_return
+	if ret.has("parts"):
+		parts=ret.parts
+		_on_parts_changed()
+		ammo_in_mag=clampi(ret.ammo,0,int(_stats.capacity))
 	clear_world()
 	set_cannon(false)
 	arena_active=false

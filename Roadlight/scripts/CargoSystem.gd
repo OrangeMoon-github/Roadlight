@@ -23,8 +23,8 @@ static func model(parent,k):
 
 static func weight(k):
 	if k<3:return [3.5,2.1,8.][k]
-	if k>=Packing.ENGINE:return [92.,138.,13.][k-Packing.ENGINE]
-	var def=preload("res://scripts/Installables.gd").furniture_def(k-3)
+	if k>=Packing.ENGINE and k<=Packing.CELL:return [92.,138.,13.][k-Packing.ENGINE]
+	var def=preload("res://scripts/Installables.gd").furniture_def(Packing.piece_id(k))
 	return def.kg+[.5,1.,2.][int(def.crate)]
 
 func populate(station):

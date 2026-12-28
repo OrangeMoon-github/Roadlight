@@ -8,6 +8,14 @@ var max_hp=90.0
 var hp=90.0
 var dead=false
 var stagger=0.0
+var sticky=0.
+var flinch=Vector3.ZERO
+var flinch_rate=Vector3.ZERO
+var gum:Node3D
+var guard_time=0.
+var trail_bar:MeshInstance3D
+var delayed_hp=1.
+
 var attack_cd=0.0
 var flash_t=0.0
 var spawn_pos=Vector3.ZERO
@@ -126,12 +134,29 @@ func _build_bar():
 	bar_fill.material_override=bar_fill_mat
 	bar_root.add_child(bar_fill)
 
+	trail_bar=bar_fill.duplicate()
+	trail_bar.material_override=bar_fill_mat.duplicate()
+	trail_bar.material_override.albedo_color=Color("fff4db")
+	trail_bar.material_override.render_priority=1
+	bar_fill_mat.render_priority=2
+	bar_root.add_child(trail_bar)
+
+func gum_up(at:Vector3):
+	sticky=2.6
+	if !is_instance_valid(gum):
+		gum=G.group(visual)
+		for i in 6:
+			var phi=TAU*i/6.
+			G.oval(gum,Vector3(cos(phi)*.064,sin(phi)*.057,0),Vector3(.094,.13,.105),"ffedc1")
+	gum.position=visual.to_local(at)
+	gum.show()
+
 func _integrate_forces(state:PhysicsDirectBodyState3D):
-	if dead:return
 	if !pending_impulses.is_empty():
 		for row in pending_impulses:
 			state.apply_impulse(row[0],row[1])
 		pending_impulses.clear()
+	if dead:return
 	if stagger<=0.0:
 		var up:=global_transform.basis.y.normalized()
 		var ang:float=acos(clampf(up.dot(Vector3.UP),-1.0,1.0))
@@ -147,6 +172,13 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 	hp=maxf(0.0,hp-damage)
 	var rel:Vector3=hit_pos-global_position
 	pending_impulses.append([impulse,rel])
+	sleeping=false
+	guard_time=.15
+	attack_anim=0.
+	attack_cd=maxf(attack_cd,.44)
+	var torque=rel.cross(impulse)
+	flinch_rate+=(global_basis.inverse()*torque*.64).limit_length(11.)
+	if to_local(hit_pos).y<-.31:stagger=maxf(stagger,.84)
 	last_hit_impulse=impulse.length()
 	# real momentum drives stagger duration: heavier / faster hits disable upright spring longer
 	var imp_v:float=impulse.length()/maxf(mass,1.0)
@@ -170,6 +202,12 @@ func _die():
 	else:queue_free()
 
 func _physics_process(dt:float):
+	if world and world.paused and !NetworkManager.online:return
+	if flash_t>0.0:
+		flash_t-=dt
+		if flash_t<=0.0:
+			for mi in flash_parts:
+				if is_instance_valid(mi):mi.material_overlay=null
 	if dead:
 		death_timer-=dt
 		if is_instance_valid(bar_root):bar_root.visible=false
@@ -178,15 +216,19 @@ func _physics_process(dt:float):
 	stagger=maxf(0.0,stagger-dt)
 	attack_cd=maxf(0.0,attack_cd-dt)
 	attack_anim=maxf(0.0,attack_anim-dt)
-	if flash_t>0.0:
-		flash_t-=dt
-		if flash_t<=0.0:
-			for mi in flash_parts:
-				if is_instance_valid(mi):mi.material_overlay=null
+	var a=exp(-dt*15.)
+	var v=flinch_rate+15.*flinch
+	flinch=(flinch+v*dt)*a
+	flinch_rate=(flinch_rate-v*15.*dt)*a
+	guard_time=maxf(guard_time-dt,0.)
+	sticky=maxf(sticky-dt,0.)
+	if gum and sticky<=0.:gum.hide()
 	# health bar follows the body
 	if is_instance_valid(bar_root):
 		bar_root.global_position=global_position+Vector3.UP*1.18
 		var ratio:=clampf(hp/max_hp,0.001,1.0)
+		if guard_time<=0.:delayed_hp=move_toward(delayed_hp,ratio,dt*1.36)
+		trail_bar.scale.x=delayed_hp
 		bar_fill.scale.x=ratio
 		if ratio>.5:bar_fill_mat.albedo_color=Color("ffbc52")
 		elif ratio>.25:bar_fill_mat.albedo_color=Color("ff9a4d")
@@ -201,7 +243,7 @@ func _physics_process(dt:float):
 	move_anim=lerpf(move_anim,1.0 if moving else 0.0,1.0-exp(-dt*7.0))
 	walk_phase+=dt*(4.4+spd*2.2)
 	_animate_visual()
-	if stagger>0.03:return
+	if stagger>0.03 or global_basis.y.y<.62:return
 	# pick nearest available player (not inside RV / sleeping)
 	var target:Node3D=null
 	var best:=1e9
@@ -255,7 +297,7 @@ func _animate_visual():
 		root.rotation.z=sgn*(.10+.34*swing)
 	var bob:float=absf(sin(walk_phase))*.050*move_anim
 	visual.position=Vector3(0.0,bob,-0.20*swing)
-	visual.rotation=Vector3(-0.24*swing,visual_yaw,sin(walk_phase)*.045*move_anim)
+	visual.rotation=Vector3(-0.24*swing,visual_yaw,sin(walk_phase)*.045*move_anim)+flinch
 
 func _face(dir:Vector3,dt:float):
 	if dir.length_squared()<.001:return
@@ -264,7 +306,7 @@ func _face(dir:Vector3,dt:float):
 
 func _move(dir:Vector3,_dt:float,scale:float):
 	# velocity-error force controller: strong enough to overcome ground friction and reach chase speed
-	var want:Vector3=dir*move_speed_max*scale
+	var want:Vector3=dir*move_speed_max*scale*(.32 if sticky>0. else 1.)
 	var hv:Vector3=Vector3(linear_velocity.x,0.0,linear_velocity.z)
 	var force:Vector3=(want-hv)*mass*11.0
 	var max_force:float=mass*24.0*scale

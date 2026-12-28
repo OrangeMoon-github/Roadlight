@@ -78,7 +78,7 @@ static func pull(player,goods,dt):
 	# Fuel staging and general carry: let the build system decide if the parcel
 	# is crossing an open door opening; all other cases follow the reticle.
 	var local=player.car.to_local(player.eye())
-	var parcel=cargo and body.get_meta("kind") in range(3,3+preload("res://scripts/Installables.gd").furniture_count())
+	var parcel=cargo and preload("res://scripts/Packing.gd").is_package(body.get_meta("kind"))
 	var fuel=cargo and player.car.refinery.opened and player.car.refinery.aimed(player)
 	if cargo and !player.manual_reach:desired.y-=.16
 	if fuel:

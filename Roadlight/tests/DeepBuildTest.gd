@@ -63,7 +63,7 @@ func _ready():
 	get_tree().quit(1 if failed else 0)
 
 func test_catalog_and_defaults():
-	check(DB.furniture_count()==20,"20 redesigned furniture definitions")
+	check(DB.furniture_count()==21 and DB.furniture_index("launcher_bench")==20,"21 furniture definitions including the workshop")
 	check(DB.furniture_index("cooler")==16 and DB.furniture_index("solar_array")==17,"cooler and pv array moved into furniture catalog")
 	check(DB.furniture_def(16).name=="薄型冷机" and DB.furniture_def(17).name=="光伏阵列","reclassified names")
 	check(DB.extension("cooler").is_empty() and DB.extension("solar_array").is_empty(),"cooler / pv are no longer extension definitions")
@@ -345,7 +345,7 @@ func test_cabin_replacement():
 	check(res.get("ok",false) and build.main_id=="cabin_compact","main cabin template replaced")
 	check(build.stock("cabin_compact")==compact_before-1 and build.stock("cabin_standard")==1,"old cabin returned to inventory, new consumed")
 	check(room.lockers[11].items.size()==1,"locker contents preserved across shell replacement")
-	check(room.pieces.size()==20,"all furniture serials retained")
+	check(room.pieces.size()==DB.furniture_count(),"all furniture serials retained")
 	var lost=0
 	var adapted=0
 	var all_valid=true

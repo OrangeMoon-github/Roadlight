@@ -10,13 +10,13 @@ const Packing=preload("res://scripts/Packing.gd")
 const FWork=preload("res://scripts/FurnitureWork.gd")
 const G=preload("res://scripts/Geo.gd")
 
-const LABEL=["木质岛台","单人床","暖光顶灯","循环风扇","电子温度计","折叠矮凳","短壁挂吊柜","长条吊柜","立式储物边柜","抽屉地柜","集成灶台","车载冰箱","简易太阳能板","布面遮阳篷","恒温风扇","装饰挂画","薄型冷机","光伏阵列","折叠靠椅","开放置物架"]
+const LABEL=["木质岛台","单人床","暖光顶灯","循环风扇","电子温度计","折叠矮凳","短壁挂吊柜","长条吊柜","立式储物边柜","抽屉地柜","集成灶台","车载冰箱","简易太阳能板","布面遮阳篷","恒温风扇","装饰挂画","薄型冷机","光伏阵列","折叠靠椅","开放置物架","枪械改造台"]
 const QUALITY=DB.QUALITY
 const SIZE=[Vector3(.72,.92,1.62),Vector3(.92,.54,2.06),Vector3(.46,.15,.46),Vector3(.54,.26,.54),
 	Vector3(.30,.22,.07),Vector3(.42,.44,.42),Vector3(1.34,.35,.46),Vector3(2.28,.35,.46),
 	Vector3(.42,.50,.59),Vector3(1.03,.60,.44),Vector3(.72,.92,.64),Vector3(.58,.86,.53),
 	Vector3(.74,.085,1.16),Vector3(2.19,.15,.13),Vector3(.54,.26,.54),Vector3(.63,.45,.05),
-	Vector3(.72,.54,.25),Vector3(1.42,.095,1.06),Vector3(.46,.78,.50),Vector3(1.10,.62,.26)]
+	Vector3(.72,.54,.25),Vector3(1.42,.095,1.06),Vector3(.46,.78,.50),Vector3(1.10,.62,.26),Vector3(1.08,1.19,.56)]
 const ROT_STEP=TAU/24. # 15 degree steps: 24 positions cover 360 degrees
 
 var car
@@ -487,6 +487,7 @@ func interaction(p,k:int) -> String:
 		"sleep":return "睡觉"
 		"lamp":return "关灯" if pieces[k].on else "开灯"
 		"fan":return "关风扇" if pieces[k].on else "开风扇"
+		"gunsmith":return "改造土豆发射器"
 		"cook":return "烹饪"
 		"thermometer":return "读取温度"
 		"cooler":return "关冷机" if pieces[k].on else "开冷机"
@@ -523,7 +524,7 @@ func inspect_piece(k:int) -> Dictionary:
 # ---------------------------------------------------------------------------
 func cycle(p,direction=1):
 	for j in DB.furniture_count():
-		p.plan=posmod(p.plan+1+direction,DB.furniture_count())
+		p.plan=posmod(p.plan+direction,DB.furniture_count())
 		if p.plan<0:continue
 		var q=pieces[p.plan]
 		if !q.placed and !q.sold and !q.get("grounded",false) and !Packing.boxed(self,p.plan):return
@@ -572,6 +573,8 @@ func action(p,act):
 	match d.get("interact",""):
 		"sleep":
 			pass
+		"gunsmith":
+			if act=="use" and p.peer==multiplayer.get_unique_id():world.open_bench(p,k)
 		"thermometer":
 			world.note(p,reading(k))
 		"awn":

@@ -47,6 +47,7 @@ var hammer
 var world_map
 var fps_view=FirstPersonView.new()
 var combat
+var bench_id=-1
 var sleep_skip_active=false
 var sleep_skip_t=0.0
 var sleep_skip_duration=1.8
@@ -98,7 +99,6 @@ func _ready():
 	combat=CombatSystem.new()
 	add_child(combat)
 	combat.setup(self)
-	_sync_weapon_ui()
 	editor=preload("res://scripts/BuildEditor.gd").new()
 	editor.world=self
 	add_child(editor)
@@ -197,15 +197,10 @@ func menu(mode):
 			if combat!=null:combat.toggle_arena(players.get(multiplayer.get_unique_id()))
 			return
 		"weapon_open":
-			ui.show_weapon_panel(true)
-			_sync_weapon_ui()
+			if paused and combat.arena_active:open_bench(combat.local_player(),-1)
 			return
-		"weapon_close":
-			ui.show_weapon_panel(false)
-			return
-		"weapon_reset":
-			if combat!=null:combat.reset_parts()
-			_sync_weapon_ui()
+		"weapon_close","weapon_apply":
+			close_bench(mode=="weapon_apply")
 			return
 		"view_open":
 			ui.show_view_settings(true)
@@ -229,14 +224,6 @@ func menu(mode):
 			_sync_view_ui()
 			return
 		_:
-			if mode.begins_with("weapon_"):
-				var rest=mode.substr(7)
-				var slot=rest.substr(0,rest.length()-5)
-				var wdir=-1 if rest.ends_with("_prev") else 1
-				if combat!=null and slot in ["barrel","body","mag"]:
-					combat.cycle_part(slot,wdir)
-					_sync_weapon_ui()
-				return
 			if mode.begins_with("view_"):
 				var key=mode.substr(5,mode.length()-9)
 				var dir=-1.0 if mode.ends_with("_dec") else 1.0
@@ -311,9 +298,33 @@ func _sync_view_ui()->void:
 	if ui!=null and ui.view_panel!=null:
 		ui.refresh_view_settings(fps_view.base_fov,fps_view.sensitivity,fps_view.invert_y,fps_view.bob_scale,fps_view.shake_scale,fps_view.sway_scale)
 
-func _sync_weapon_ui()->void:
-	if ui!=null and combat!=null and ui.weapon_panel!=null:
-		ui.refresh_weapon_panel(combat.ui_data())
+func bench_access(p,k:int)->bool:
+	if !active or p==null or p!=combat.local_player() or p.sleeping or p.driving() or p.held>=0 or p.climb!=0.:return false
+	if combat.arena_active:return k==-1
+	if k<0 or k>=car.cabin.pieces.size() or car.cabin.def_of(k).id!="launcher_bench":return false
+	var item=car.cabin.pieces[k]
+	return item.placed and item.hp>0 and car.cabin.hit(p)==k and car.target(p)==""
+
+func open_bench(p,k:int):
+	if !bench_access(p,k):return
+	bench_id=k
+	car.cabin.work.cancel(p)
+	pause_game(true)
+	ui.show_weapon_panel(true)
+	ui.weapon_panel.begin(combat.parts,combat.arena_active)
+
+func close_bench(apply:bool):
+	if !ui.weapon_panel.visible:return
+	if apply:
+		if !bench_access(combat.local_player(),bench_id):
+			ui.weapon_panel.status.text="改造台已不可用，请取消并重新靠近"
+			return
+		if !combat.fit_parts(ui.weapon_panel.draft):
+			ui.weapon_panel.status.text="未能保存配置，请检查存档目录"
+			return
+	bench_id=-1
+	ui.show_weapon_panel(false)
+	pause_game(false)
 
 func pause_game(value):
 	if value and world_map:world_map.close()
@@ -762,6 +773,11 @@ func issue(action,cell):
 	else:request.rpc_id(1,action,cell,look)
 
 func _unhandled_input(e):
+	if paused and ui.weapon_panel.visible:
+		if e is InputEventKey and e.pressed and !e.echo:
+			if e.keycode==KEY_ESCAPE:close_bench(false)
+			elif e.keycode==KEY_ENTER:close_bench(true)
+		return
 	if world_map and world_map.opened:
 		return
 	if editor and editor.active:
@@ -801,6 +817,11 @@ func _unhandled_input(e):
 	var me=players.get(multiplayer.get_unique_id())
 	if !me:return
 	if e is InputEventKey and e.pressed and !e.echo:
+		if e.keycode==KEY_E and !me.hammer and !me.wire_tool and !me.cook and !combat.arena_active:
+			var k=car.cabin.hit(me)
+			if bench_access(me,k):
+				open_bench(me,k)
+				return
 		if e.keycode==KEY_P:
 			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
 				combat.toggle_arena(me)

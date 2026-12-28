@@ -84,8 +84,8 @@ static func _ring(parent:Node3D,pos:Vector3,inner:float,outer:float,mat:String,r
 	var tm=TorusMesh.new()
 	tm.inner_radius=inner
 	tm.outer_radius=outer
-	tm.rings=28
-	tm.ring_segments=8
+	tm.rings=40
+	tm.ring_segments=12
 	mi.mesh=tm
 	mi.material_override=mats[mat]
 	mi.layers=2
@@ -95,7 +95,7 @@ static func _ring(parent:Node3D,pos:Vector3,inner:float,outer:float,mat:String,r
 
 ## Clear project-glass tube with dark steel chamber at the breech, metallic lip rings and a visible potato.
 static func _glass_tube(parent:Node3D,pos:Vector3,r:float,length:float,bore_r:float,potato:=true):
-	var outer=G.cyl(parent,pos,r,length,"ffffff",1.0,32)
+	var outer=G.cyl(parent,pos,r,length,"ffffff",1.0,40)
 	outer.rotation.x=PI*.5
 	outer.material_override=mats["glass"]
 	outer.layers=2
@@ -107,7 +107,31 @@ static func _glass_tube(parent:Node3D,pos:Vector3,r:float,length:float,bore_r:fl
 	_cyl(parent,pos+Vector3(0,0,length*.5-.016-ch_len*.5),bore_r,ch_len,"bore",Vector3(PI*.5,0,0),20)
 	_ring(parent,pos+Vector3(0,0,ch_front),bore_r-.006,bore_r+.003,"steel")
 	if potato:
-		_oval(parent,pos+Vector3(0,0,ch_front-bore_r*1.15),Vector3(bore_r*1.42,bore_r*1.04,bore_r*1.55),"potato")
+		var round_mesh=_oval(parent,pos+Vector3(0,0,ch_front-bore_r*1.15),Vector3(bore_r*1.42,bore_r*1.04,bore_r*1.55),"potato")
+		round_mesh.name="Chamber%d"%parent.get_child_count()
+
+# Open-ended lathed sleeves keep the bore visible from either end.
+static func _sleeve(parent,at,r,h,mat):
+	var mesh=CylinderMesh.new()
+	mesh.top_radius=r
+	mesh.bottom_radius=r
+	mesh.height=h
+	mesh.radial_segments=40
+	mesh.cap_top=false
+	mesh.cap_bottom=false
+	var wall=MeshInstance3D.new()
+	parent.add_child(wall)
+	wall.mesh=mesh
+	wall.material_override=mats[mat]
+	wall.position=at
+	wall.rotation.x=PI*.5
+	wall.layers=2
+
+static func _crown(parent,x,y,z,r):
+	var center=Vector3(x,y,z)
+	_cyl(parent,center,.84*r,.004,"bore")
+	_ring(parent,center+Vector3.FORWARD*.003,.74*r,.87*r,"steel")
+	_ring(parent,center+Vector3.FORWARD*.004,.52*r,.57*r,"gunmetal_dark")
 
 static func _front_sight(parent:Node3D,z:float,mount_top_y:float):
 	# compact base block + slim post + honey glowing bead, all aligned to SIGHT_Y
@@ -124,15 +148,25 @@ static func _rear_sight(parent:Node3D):
 	_ring(parent,Vector3(0,SIGHT_Y,.10),.0105,.0155,"steel")
 	_cyl(parent,Vector3(-.027,.160,.10),.011,.012,"brass",Vector3(0,0,PI*.5),16)
 
-static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String)->Dictionary:
+static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dictionary={})->Dictionary:
 	_ensure_mats()
+	var db=preload("res://scripts/WeaponParts.gd")
+	var kit=db.normalize(config)
+	var finish=db.part("finish",kit.finish)
+	# Never recolour a live gun when building a different preview.
+	mats["gunmetal"]=G.finish(finish.shell,"enamel")
+	mats["cream"]=G.finish(finish.trim,"enamel")
+	mats["brass"]=_std(finish.metal,.84,.24,.30,.17)
+	mats["wood"]=G.finish("ac6340","oak")
+	mats["polymer_soft"]=G.finish("28373a","hide")
+	mats["potato"]=_std(db.part("payload",kit.payload).color,.02,.68)
 	var pump_node:Node3D=null
 	var pump_base_z:=0.0
 	var muzzle_z:=-.675
 	# ================= common chassis =================
 	# slim trigger guard & trigger
-	_part(parent,Vector3(0,-.176,.070),Vector3(.022,.013,.125),"steel",.0055)
-	_part(parent,Vector3(0,-.132,-.020),Vector3(.016,.088,.014),"steel",.006)
+	_part(parent,Vector3(0,-.176,.048),Vector3(.022,.013,.146),"steel",.0055)
+	_part(parent,Vector3(0,-.132,-.020),Vector3(.016,.098,.014),"steel",.006)
 	_part(parent,Vector3(0,-.122,.008),Vector3(.011,.052,.011),"gunmetal_dark",.004,Vector3(-.28,0,0))
 	# sculpted pistol grip (no long stock, China-Lake style)
 	_part(parent,Vector3(0,-.160,.135),Vector3(.078,.185,.098),"polymer_soft",.028,Vector3(-.26,0,0))
@@ -162,27 +196,33 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String)->Dictionar
 	for zz in [.115,.050,-.015,-.080,-.130]:
 		_part(parent,Vector3(0,.134,zz),Vector3(.038,.010,.012),"steel",.003)
 	# rear iron sight (ghost ring)
-	_rear_sight(parent)
+	var optic=G.group(parent)
+	optic.name="Sight"
+	if kit.sight=="iron":_rear_sight(optic)
+	else:_optic(optic,kit.sight)
+	var barrel=G.group(parent)
+	barrel.name="Barrel"
 	# ================= barrel variants =================
 	if b_id=="barrel_multi":
 		muzzle_z=-.535
 		# compact brace linking three glass tubes
-		_part(parent,Vector3(0,.028,-.195),Vector3(.175,.155,.030),"gunmetal_dark",.012)
+		_part(barrel,Vector3(0,.028,-.195),Vector3(.175,.155,.030),"gunmetal_dark",.012)
 		var offs=[Vector2(0,.066),Vector2(-.058,-.026),Vector2(.058,-.026)]
 		for o in offs:
 			var cpos=Vector3(o.x,.028+o.y,-.35)
-			_glass_tube(parent,cpos,.044,.34,.030,true)
-			_cyl(parent,Vector3(o.x,.028+o.y,-.515),.049,.020,"brass",Vector3(PI*.5,0,0),24)
-			_cyl(parent,Vector3(o.x,.028+o.y,-.200),.048,.016,"steel",Vector3(PI*.5,0,0),24)
-		_cyl(parent,Vector3(0,.028+.066,-.42),.048,.030,"gunmetal_dark",Vector3(PI*.5,0,0),24)
-		_front_sight(parent,-.455,.157)
+			_glass_tube(barrel,cpos,.044,.34,.030,true)
+			_cyl(barrel,Vector3(o.x,.028+o.y,-.515),.049,.020,"brass",Vector3(PI*.5,0,0),24)
+			_cyl(barrel,Vector3(o.x,.028+o.y,-.200),.048,.016,"steel",Vector3(PI*.5,0,0),24)
+		_cyl(barrel,Vector3(0,.028+.066,-.42),.048,.030,"gunmetal_dark",Vector3(PI*.5,0,0),24)
+		for o in offs:_crown(barrel,o.x,.028+o.y,-.526,.049)
+		if kit.sight=="iron":_front_sight(barrel,-.42,.157)
 	elif b_id=="barrel_pump":
 		muzzle_z=-.805
-		_glass_tube(parent,Vector3(0,.028,-.49),.066,.62,.044,true)
-		_cyl(parent,Vector3(0,.028,-.790),.075,.026,"brass",Vector3(PI*.5,0,0),28)
-		_cyl(parent,Vector3(0,.028,-.770),.072,.012,"steel",Vector3(PI*.5,0,0),28)
+		_glass_tube(barrel,Vector3(0,.028,-.49),.066,.62,.044,true)
+		_cyl(barrel,Vector3(0,.028,-.790),.075,.026,"brass",Vector3(PI*.5,0,0),28)
+		_cyl(barrel,Vector3(0,.028,-.770),.072,.012,"steel",Vector3(PI*.5,0,0),28)
 		# sliding pump sleeve: under-barrel grip + two slim collar bands (no clutter)
-		pump_node=G.group(parent,Vector3(0,0,-.40))
+		pump_node=G.group(barrel,Vector3(0,0,-.40))
 		pump_base_z=-.40
 		_part(pump_node,Vector3(0,-.078,0),Vector3(.094,.060,.205),"polymer",.020)
 		for zz in [-.066,-.022,.022,.066]:
@@ -193,22 +233,24 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String)->Dictionar
 		_cyl(pump_node,Vector3(0,.028,-.092),.086,.008,"steel",Vector3(PI*.5,0,0),28)
 		_cyl(pump_node,Vector3(0,.028,.092),.086,.008,"brass",Vector3(PI*.5,0,0),28)
 		# front sight clamped near the muzzle
-		_cyl(parent,Vector3(0,.028,-.725),.072,.028,"gunmetal_dark",Vector3(PI*.5,0,0),28)
-		_front_sight(parent,-.725,.128)
+		_cyl(barrel,Vector3(0,.028,-.725),.072,.028,"gunmetal_dark",Vector3(PI*.5,0,0),28)
+		_crown(barrel,0.,.028,-.804,.075)
+		if kit.sight=="iron":_front_sight(barrel,-.725,.115)
 	else:
 		muzzle_z=-.675
-		_glass_tube(parent,Vector3(0,.028,-.43),.068,.48,.046,true)
-		_cyl(parent,Vector3(0,.028,-.660),.077,.028,"brass",Vector3(PI*.5,0,0),28)
-		_cyl(parent,Vector3(0,.028,-.640),.072,.012,"steel",Vector3(PI*.5,0,0),28)
-		_cyl(parent,Vector3(0,.028,-.285),.071,.012,"chrome",Vector3(PI*.5,0,0),28)
+		_glass_tube(barrel,Vector3(0,.028,-.43),.068,.48,.046,true)
+		_cyl(barrel,Vector3(0,.028,-.660),.077,.028,"brass",Vector3(PI*.5,0,0),28)
+		_cyl(barrel,Vector3(0,.028,-.640),.072,.012,"steel",Vector3(PI*.5,0,0),28)
+		_cyl(barrel,Vector3(0,.028,-.285),.071,.012,"chrome",Vector3(PI*.5,0,0),28)
 		# minimalist slim polymer foregrip with brass end trim (skipped when a tube mag replaces it)
 		if m_id!="mag_tube":
-			_part(parent,Vector3(0,-.088,-.31),Vector3(.090,.062,.215),"polymer",.022)
-			_part(parent,Vector3(0,-.120,-.398),Vector3(.086,.012,.024),"brass",.004)
-			_part(parent,Vector3(0,-.120,-.300),Vector3(.086,.010,.014),"gunmetal_dark",.003)
+			_part(barrel,Vector3(0,-.088,-.31),Vector3(.090,.062,.215),"polymer",.022)
+			_part(barrel,Vector3(0,-.120,-.398),Vector3(.086,.012,.024),"brass",.004)
+			_part(barrel,Vector3(0,-.120,-.300),Vector3(.086,.010,.014),"gunmetal_dark",.003)
 		# front sight clamp near the muzzle
-		_cyl(parent,Vector3(0,.028,-.595),.073,.026,"gunmetal_dark",Vector3(PI*.5,0,0),28)
-		_front_sight(parent,-.595,.128)
+		_cyl(barrel,Vector3(0,.028,-.595),.073,.026,"gunmetal_dark",Vector3(PI*.5,0,0),28)
+		_crown(barrel,0.,.028,-.675,.077)
+		if kit.sight=="iron":_front_sight(barrel,-.595,.115)
 	# ================= body variants =================
 	if bo_id=="body_auto":
 		# compact side feed housing + brass selector + slim vent slots
@@ -231,33 +273,124 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String)->Dictionar
 		_cyl(parent,Vector3(-.066,.184,.038),.016,.020,"brass",Vector3(0,0,0),16)
 		_cyl(parent,Vector3(-.066,.190,.038),.022,.008,"steel",Vector3(0,0,0),16)
 	# ================= magazine variants =================
+	var mag=G.group(parent)
+	mag.name="Magazine"
 	if m_id=="mag_tube":
 		# slim armoured glass tube magazine under the barrel, four visible potatoes
-		_part(parent,Vector3(0,-.074,-.19),Vector3(.078,.055,.080),"gunmetal_dark",.014)
-		_glass_tube(parent,Vector3(0,-.128,-.35),.044,.40,.028,false)
+		_part(mag,Vector3(0,-.074,-.19),Vector3(.078,.055,.080),"gunmetal_dark",.014)
+		_glass_tube(mag,Vector3(0,-.128,-.35),.044,.40,.028,false)
 		for i in 4:
-			_oval(parent,Vector3(0,-.128,-.215-float(i)*.080),Vector3(.060,.060,.060),"potato")
-		_cyl(parent,Vector3(0,-.128,-.555),.050,.026,"brass",Vector3(PI*.5,0,0),24)
+			_oval(mag,Vector3(0,-.128,-.215-float(i)*.080),Vector3(.060,.060,.060),"potato").name="Round%d"%i
+		_cyl(mag,Vector3(0,-.128,-.555),.050,.026,"brass",Vector3(PI*.5,0,0),24)
 		for zz in [-.235,-.430]:
-			_part(parent,Vector3(0,-.088,zz),Vector3(.060,.050,.030),"steel",.008)
-			_cyl(parent,Vector3(0,-.128,zz),.048,.012,"steel",Vector3(PI*.5,0,0),24)
+			_part(mag,Vector3(0,-.088,zz),Vector3(.060,.050,.030),"steel",.008)
+			_cyl(mag,Vector3(0,-.128,zz),.048,.012,"steel",Vector3(PI*.5,0,0),24)
 	elif m_id=="mag_drum":
 		# clean rotary drum (China-Lake cue): gunmetal body, brass rims, steel hub, 6 dark chambers
-		_part(parent,Vector3(0,-.028,-.135),Vector3(.080,.060,.155),"gunmetal_dark",.012)
-		_cyl(parent,Vector3(0,-.105,-.135),.100,.132,"gunmetal",Vector3(0,0,PI*.5),32)
+		_part(mag,Vector3(0,-.028,-.135),Vector3(.080,.060,.155),"gunmetal_dark",.012)
+		_cyl(mag,Vector3(0,-.105,-.135),.100,.132,"gunmetal",Vector3(0,0,PI*.5),32)
 		for sx in [-1,1]:
-			_ring(parent,Vector3(.066*sx,-.105,-.135),.096,.109,"brass",Vector3(0,0,PI*.5))
-			_ring(parent,Vector3(.067*sx,-.105,-.135),.062,.068,"steel",Vector3(0,0,PI*.5))
-			_cyl(parent,Vector3(.072*sx,-.105,-.135),.026,.014,"steel",Vector3(0,0,PI*.5),20)
+			_ring(mag,Vector3(.066*sx,-.105,-.135),.096,.109,"brass",Vector3(0,0,PI*.5))
+			_ring(mag,Vector3(.067*sx,-.105,-.135),.062,.068,"steel",Vector3(0,0,PI*.5))
+			_cyl(mag,Vector3(.072*sx,-.105,-.135),.026,.014,"steel",Vector3(0,0,PI*.5),20)
 			for k in 6:
 				var a:=TAU*float(k)/6.0
-				_cyl(parent,Vector3(.072*sx,-.105+cos(a)*.061,-.135+sin(a)*.061),.019,.010,"bore",Vector3(0,0,PI*.5),16)
+				_cyl(mag,Vector3(.072*sx,-.105+cos(a)*.061,-.135+sin(a)*.061),.019,.010,"bore",Vector3(0,0,PI*.5),16)
 		for zz in [-.028,.028]:
-			_ring(parent,Vector3(0,-.105,-.135+zz),.101,.107,"steel",Vector3(0,0,0))
+			_ring(mag,Vector3(zz,-.105,-.135),.098,.104,"steel",Vector3(0,0,PI*.5))
 	else:
 		# single-shot breech loader: flush dark plate + round brass loading cap
-		_part(parent,Vector3(.092,.030,-.085),Vector3(.010,.072,.105),"gunmetal_dark",.006)
-		_cyl(parent,Vector3(.098,.030,-.085),.025,.010,"brass",Vector3(0,0,PI*.5),24)
-		_cyl(parent,Vector3(.103,.030,-.085),.012,.008,"steel",Vector3(0,0,PI*.5),16)
-		_part(parent,Vector3(.098,.078,-.085),Vector3(.008,.012,.032),"brass",.003)
-	return {"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
+		_part(mag,Vector3(.092,.030,-.085),Vector3(.010,.072,.105),"gunmetal_dark",.006)
+		_cyl(mag,Vector3(.098,.030,-.085),.025,.010,"brass",Vector3(0,0,PI*.5),24)
+		_cyl(mag,Vector3(.103,.030,-.085),.012,.008,"steel",Vector3(0,0,PI*.5),16)
+		_part(mag,Vector3(.098,.078,-.085),Vector3(.008,.012,.032),"brass",.003)
+	var stock=G.group(parent)
+	stock.name="Stock"
+	_finish_stock(stock,kit.stock)
+	var needle=_instrument(parent,finish.metal)
+	# Reparent around the drum axis for physical indexing between shots.
+	var rotor=G.group(mag,Vector3(0,-.105,-.135))
+	if m_id=="mag_drum":
+		for mi in mag.get_children():
+			if mi!=rotor and mi is MeshInstance3D and absf(mi.position.x)>.05:
+				mi.reparent(rotor,false)
+				mi.position-=rotor.position
+	var rounds=barrel.get_children().filter(func(n):return str(n.name).begins_with("Chamber"))
+	var feeds=mag.get_children().filter(func(n):return str(n.name).begins_with("Round"))
+	return {"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
+
+static func _optic(p:Node3D,id:String):
+	var survey=id=="survey"
+	var r=.049 if survey else .043
+	var depth=.184 if survey else .028
+	var center=Vector3(0,SIGHT_Y,.004)
+	_part(p,Vector3(0,.148,0),Vector3(.054,.038,.119),"gunmetal_dark")
+	# Open bore. A solid cylinder here would obscure the point of aim.
+	if survey:_sleeve(p,center,r,depth,"gunmetal")
+	for i in (5 if survey else 1):
+		var z=depth*(i*.25-.5) if survey else 0.
+		_ring(p,center+Vector3(0,0,z),r-.009,r+.006,"gunmetal_dark")
+	for z in [-depth*.54,depth*.54]:
+		_ring(p,center+Vector3(0,0,z),r-.005,r+.002,"brass")
+	if survey:
+		_cyl(p,center+Vector3.UP*.058,.022,.024,"steel",Vector3.ZERO)
+		_cyl(p,center+Vector3.UP*.071,.025,.005,"brass",Vector3.ZERO)
+		for side in [-1.,1.]:
+			_part(p,center+Vector3(.023*side,0,.075),Vector3(.029,.0012,.0012),"bore")
+			_part(p,center+Vector3(0,.023*side,.075),Vector3(.0012,.029,.0012),"bore")
+	else:
+		_oval(p,center,Vector3(.077,.077,.003),"glass")
+	_oval(p,center+Vector3(0,0,.015),Vector3.ONE*.0028,"glow")
+
+static func _finish_stock(p:Node3D,id:String):
+	_part(p,Vector3(0,.026,.209),Vector3(.155,.127,.025),"gunmetal_dark",.012)
+	_part(p,Vector3(0,.026,.223),Vector3(.13,.098,.009),"brass",.004)
+	_part(p,Vector3(0,.026,.229),Vector3(.12,.088,.008),"gunmetal",.003)
+	if id=="bare":return
+	var timber=id=="walnut"
+	if timber:
+		_part(p,Vector3(0,-.005,.281),Vector3(.092,.096,.138),"wood",.026,Vector3(.26,0,0))
+		_part(p,Vector3(0,-.046,.36),Vector3(.097,.164,.094),"wood",.032)
+		_part(p,Vector3(0,.027,.337),Vector3(.099,.035,.122),"polymer_soft")
+	else:
+		for x in [-.041,.041]:
+			_cyl(p,Vector3(x,.012,.306),.011,.17,"steel")
+			_cyl(p,Vector3(x,.012,.27),.017,.077,"gunmetal_dark")
+		for i in 8:_ring(p,Vector3(0,.011,.25+i*.017),.019,.024,"brass")
+		_part(p,Vector3(0,-.035,.387),Vector3(.106,.168,.032),"gunmetal")
+	_part(p,Vector3(0,-.039,.411),Vector3(.099,.167,.014),"brass",.006)
+	_part(p,Vector3(0,-.039,.426),Vector3(.106,.174,.022),"polymer_soft",.01)
+
+static func _instrument(p:Node3D,accent:String):
+	# Side-mounted enamel load gauge faces the player; a separate needle moves
+	# with the live magazine. Inlaid ribs catch the grazing viewmodel light.
+	var dial=G.group(p,Vector3(-.107,.022,.138))
+	dial.rotation.y=-.54
+	_cyl(dial,Vector3.ZERO,.044,.03,"gunmetal_dark")
+	_cyl(dial,Vector3(0,0,.016),.038,.006,"cream")
+	_ring(dial,Vector3(0,0,.019),.036,.043,"brass")
+	for j in 11:
+		var a=lerpf(-1.95,1.95,j*.1)
+		_part(dial,Vector3(sin(a)*.03,cos(a)*.03,.020),Vector3(.002,.008 if j%5==0 else .004,.002),"bore",.0006,Vector3(0,0,-a))
+	var needle=G.group(dial,Vector3(0,0,.022))
+	_part(needle,Vector3(0,.012,0),Vector3(.003,.028,.002),"bore",.0007)
+	_cyl(needle,Vector3.ZERO,.005,.005,"brass")
+	_oval(dial,Vector3(0,0,.026),Vector3(.076,.076,.009),"glass")
+	for i in 6:
+		_part(p,Vector3(0,.001+i*.01,.235),Vector3(.069,.004,.006),"gunmetal_dark",.0018)
+	for side in [-1.,1.]:
+		for i in 5:
+			_part(p,Vector3(side*.04,-.121-i*.024,.122+i*.006),Vector3(.005,.005,.083),"wood",.002,Vector3(-.26,0,0))
+		for x in [-.053,.053]:
+			_cyl(p,Vector3(x,.026+.032*side,.235),.005,.006,"steel",Vector3(PI*.5,0,0),8)
+	for side in [-1.,1.]:
+		_part(p,Vector3(side*.099,.032,.046),Vector3(.005,.046,.124),"gunmetal_dark",.002)
+		var badge=G.sign_text(p,Vector3(side*.103,.032,.046),"RL   /   07",accent,.024,side*PI*.5)
+		badge.layers=2
+		badge.shaded=false
+		for z in [.151,-.097]:
+			_cyl(p,Vector3(side*.09,.022,z),.012,.008,"brass",Vector3(0,0,PI*.5),12)
+			_cyl(p,Vector3(side*.095,.022,z),.006,.003,"bore",Vector3(0,0,PI*.5),6)
+		for i in 5:
+			_part(p,Vector3(.074*side,-.055,.068-i*.026),Vector3(.009,.036,.011),"gunmetal_dark",.003,Vector3(.24,0,0))
+	return needle
