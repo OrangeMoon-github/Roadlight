@@ -78,11 +78,35 @@ func spray(kind:int):
 			if kind!=5:blade(p+d*.35,p+d*.78-Vector2(0,47),kind,tone+.12)
 	blade(tip+Vector2(0,61),tip-Vector2(0,67),kind,.81)
 
+# Small overlapping strokes, with gaps at the edges. Keep all ink inside
+# the cell so lower mips never borrow from a neighbouring species.
+func bough(kind:int):
+	var root=Vector2(256,452)
+	for j in 17:
+		var angle=2.4*j+kind*.77
+		var hub=Vector2(252,258)+Vector2(cos(angle),sin(angle))*sqrt(j/16.)*146.
+		var slope=(hub-Vector2(256,329)).normalized()
+		stroke(root,hub,3.4,Color("415539"))
+		for k in 12:
+			var ray=slope.rotated(rng.randf_range(-2.15,2.15))
+			var p=hub+ray*rng.randf_range(0.,35.)
+			var tip=p+ray*rng.randf_range(36.,68.)-Vector2(0,9)
+			if tip.x<30 or tip.y<30 or tip.x>482 or tip.y>482:continue
+			blade(p,tip,kind,.13+.54*(1.-tip.y/512.)+sin(angle*5.)*.085)
+	for j in 18:
+		var a=j*2.4
+		var p=Vector2(256,238)+Vector2(cos(a),sin(a))*rng.randf_range(91,189)
+		var d=Vector2.RIGHT.rotated(a-.64)
+		blade(p,p+d*43.,kind,.82)
+
 func paint():
 	rng.seed=72904
 	for i in 6:
 		brush.draw_set_transform(Vector2(i%2,i/2)*CELL)
-		if i!=4:
+		if i<4:
+			bough(i)
+			continue
+		if i==5:
 			spray(i)
 			continue
 		for side in [-1.,1.]:

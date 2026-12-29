@@ -6,15 +6,16 @@ extends RefCounted
 const BASE="res://assets/vegetation/polyhaven/"
 const FIR_TEX="res://assets/textures/vegetation/slender_spray_atlas.png"
 const GARDEN_TEX="res://assets/textures/vegetation/garden_foliage_atlas.png"
-const DECI_LEAF_TEX="res://assets/textures/vegetation/deciduous_leaf_atlas.png"
+const DECI_LEAF_TEX="res://assets/textures/vegetation/orchard_sprays.png"
+const FIR_LOD_TEX="res://assets/textures/vegetation/conifer_lod_atlas.png"
 const DECI_LOD_TEX="res://assets/textures/vegetation/deciduous_lod_atlas.png"
 const DECI_BARK={"birch":"res://assets/textures/vegetation/bark_birch.png","aspen":"res://assets/textures/vegetation/bark_aspen.png","linden":"res://assets/textures/vegetation/bark_linden.png","rowan":"res://assets/textures/vegetation/bark_rowan.png"}
 const UP=Vector3.UP
 
 static var _fir_cache={}
 static var _deci_cache={}
-static var _deci_lod_mat:ShaderMaterial
-static var _deci_lod_cache={}
+static var _lod_materials={}
+static var _tree_lod_cache={}
 static var _deci_bark_mats={}
 static var _deci_leaf_mats={}
 static var _shrub_cache={}
@@ -101,11 +102,17 @@ static func _add_tube(v:Array,n:Array,c:Array,u:Array,idx:Array,pts:Array,radii:
 			var ang=TAU*float(j)/float(sides)
 			var d=fn*cos(ang)+bn*sin(ang)
 			var rr=r
+			var normal=d
 			if lobe>0.0:
-				if i==0:rr*=1.0+lobe*cos(ang*5.0+0.6)
-				elif i==1:rr*=1.0+lobe*0.38*cos(ang*5.0+0.6)
+				var phi=ang*5.0+0.6+vd*0.81
+				var strength=lobe*(0.13+0.87*exp(-vd*2.4))
+				rr*=1.0+strength*cos(phi)+0.026*sin(3.0*ang-vd)
+				normal+=(-fn*sin(ang)+bn*cos(ang))*strength*3.1*sin(phi)
+			var lo=maxi(0,i-1);var hi=mini(rings-1,i+1)
+			var tangent:Vector3=pts[hi]-pts[lo]
+			normal+=tangent*((radii[lo]-radii[hi])/maxf(0.0001,tangent.length_squared()))
 			v.append(pts[i]+d*rr)
-			n.append(d)
+			n.append(normal.normalized())
 			c.append(col)
 			u.append(Vector2(float(j)/float(sides),vd*uv_scale))
 	for i in rings-1:
@@ -264,7 +271,7 @@ static func _build_fir(variant:int)->Dictionary:
 	if species=="cypress":rb=0.074*(H/6.0)
 	elif species=="juniper":rb=0.068*(H/5.8)
 	elif species=="pine":rb=0.116*(H/6.2)
-	# ---- slender bending trunk with subtle root flare ----
+	rb*=1.30
 	var tpts=[];var trads=[]
 	var t_ys=[0.0,0.12,0.34,0.78,1.38,2.08,2.86,3.66,4.46,5.25,5.95,H*0.984]
 	for y in t_ys:
@@ -274,15 +281,8 @@ static func _build_fir(variant:int)->Dictionary:
 		if y<=0.001:rr*=1.14
 		elif y<0.16:rr*=1.01
 		trads.append(maxf(rr,0.016))
-	_add_tube(bv,bn,bc,bu,bi,tpts,trads,8,white,0.50,0.24)
-	# ---- small buttress roots ----
-	for ri in 4:
-		var a=float(ri)*TAU/4.0+0.55+float(variant)*0.35
-		var d=Vector3(cos(a),0,sin(a))
-		var p0=_trunk_center(0.15,H,sv,lean,amp)+d*rb*0.60
-		var p1=p0+d*0.16+Vector3(0,-0.045,0)
-		var p2=p0+d*0.30+Vector3(0,-0.10,0)
-		_add_tube(bv,bn,bc,bu,bi,[p0,p1,p2],[rb*0.28,rb*0.17,rb*0.04],5,white,0.6,0.0)
+	_add_tube(bv,bn,bc,bu,bi,tpts,trads,14,white,0.50,0.20)
+	_buttresses(bv,bn,bc,bu,bi,tpts[0],rb,sv)
 	# ---- graceful spiralled branches (not rigid whorls) ----
 	var count=int(cfg.count)
 	var cells:Array=cfg.cells
@@ -308,7 +308,8 @@ static func _build_fir(variant:int)->Dictionary:
 			L=R*(0.42+0.58*sin(t*PI*0.92))*rng.randf_range(0.55,1.15)*(1.0-0.28*t)
 		else:
 			L=R*(0.78*pow(1.0-t,0.72)+0.16*sin(pow(t,0.70)*PI))*rng.randf_range(0.82,1.16)
-		if L<0.14:continue
+		L*=1.10 if cypress_like else 1.25
+		if L<0.13:continue
 		var p0=ctr+dir*(trr*0.55)
 		var nseg=5
 		var pts=[];var rads=[]
@@ -349,7 +350,7 @@ static func _build_fir(variant:int)->Dictionary:
 			else:
 				tdir=btan.rotated(UP,sgn*rng.randf_range(0.55,0.95)).normalized()
 				tdir=(tdir+Vector3(0,-rng.randf_range(float(cfg.twig_droop)*0.55,float(cfg.twig_droop)),0)).normalized()
-			var tl=maxf(L*rng.randf_range(0.22,0.38),0.16)
+			var tl=maxf(L*rng.randf_range(0.28,0.46),0.21)
 			var tp=[];var trad=[]
 			for k in range(4):
 				var f=float(k)/3.0
@@ -374,7 +375,7 @@ static func _build_fir(variant:int)->Dictionary:
 					var ax=lat.rotated(tan2,roll).normalized()
 					var ay=((tan2+Vector3(0,0.06,0)) if cypress_like else (tan2+Vector3(0,-0.10,0))).normalized()
 					var clen=clampf(tl*rng.randf_range(0.72,1.04),0.24,0.58) if not cypress_like else clampf(tl*rng.randf_range(0.82,1.06),0.28,0.66)
-					var cw=clen*rng.randf_range(0.72,0.94)
+					var cw=clen*rng.randf_range(0.94,1.22)
 					var cell=int(cells[rng.randi_range(0,cells.size()-1)])
 					var ao=lerpf(0.64,1.0,clampf(ff*0.55+t*0.45,0.0,1.0))
 					var blue=float(cfg.get("blue",0.0))
@@ -413,7 +414,7 @@ static func _build_fir(variant:int)->Dictionary:
 					clen=clampf(L*rng.randf_range(0.78,1.06),0.36,0.82)
 				else:
 					clen=clampf(L*rng.randf_range(0.46,0.72),0.30,0.78)
-				var cw=clen*rng.randf_range(0.72,0.94)
+				var cw=clen*rng.randf_range(0.94,1.22)
 				var cell=int(cells[rng.randi_range(0,cells.size()-1)])
 				var ao=lerpf(0.66,1.0,clampf(fpos*0.62+t*0.42,0.0,1.0))
 				var blue=float(cfg.get("blue",0.0))
@@ -482,7 +483,7 @@ static func _build_fir(variant:int)->Dictionary:
 	return {"mesh":mesh,"height":H}
 
 static func conifer(map:Node3D,pos:Vector3,target_height:float,variant:int=0)->MeshInstance3D:
-	var var_i=posmod(variant,4)
+	var var_i=posmod(variant,6)
 	var entry=_get_fir(var_i)
 	var sc=maxf(target_height/float(entry.height),0.15)
 	var yaw=fposmod(pos.x*1.73+pos.z*0.91,TAU)
@@ -492,10 +493,7 @@ static func conifer(map:Node3D,pos:Vector3,target_height:float,variant:int=0)->M
 	mi.transform=Transform3D(Basis(UP,yaw)*Basis.from_scale(Vector3(sc,sc,sc)),pos)
 	mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	mi.layers=1
-	mi.visibility_range_end=320.0
-	mi.visibility_range_end_margin=12.0
-	mi.extra_cull_margin=1.5
-	map.add_child(mi)
+	_attach_tree_lod(map,mi,var_i,true)
 	return mi
 
 static func pine(map:Node3D,pos:Vector3,target_height:float,variant:int=0)->MeshInstance3D:
@@ -521,7 +519,7 @@ static func _deci_bark_material(species:String)->ShaderMaterial:
 		"rowan":
 			rough=0.85;nscale=1.55;moss=0.48;tint=Color(1.0,0.96,0.92)
 	m.set_shader_parameter("bark_roughness",rough)
-	m.set_shader_parameter("normal_scale",nscale)
+	m.set_shader_parameter("normal_scale",nscale*.26)
 	m.set_shader_parameter("base_moss",moss)
 	m.set_shader_parameter("bark_tint",tint)
 	_deci_bark_mats[species]=m
@@ -536,18 +534,16 @@ static func _deci_leaf_material(species:String)->ShaderMaterial:
 	var fl:=1.0
 	var bt:=Color(0.86,1.0,0.72)
 	var lt:=Color(1.0,1.0,0.96)
-	var lop:=0.86
 	match species:
 		"birch":
-			fl=1.45;lt=Color(0.90,0.94,0.85);bt=Color(0.84,0.98,0.66);lop=0.86
+			fl=1.45;lt=Color(0.90,0.94,0.85);bt=Color(0.84,0.98,0.66)
 		"aspen":
-			fl=1.85;lt=Color(0.88,0.93,0.86);bt=Color(0.80,0.96,0.72);lop=0.85
+			fl=1.85;lt=Color(0.88,0.93,0.86);bt=Color(0.80,0.96,0.72)
 		"linden":
-			fl=1.0;lt=Color(0.90,0.94,0.83);bt=Color(0.88,0.98,0.66);lop=0.88
+			fl=1.0;lt=Color(0.90,0.94,0.83);bt=Color(0.88,0.98,0.66)
 		"rowan":
-			fl=1.1;lt=Color(0.89,0.94,0.85);bt=Color(0.86,0.96,0.70);lop=0.88
+			fl=1.1;lt=Color(0.89,0.94,0.85);bt=Color(0.86,0.96,0.70)
 	m.set_shader_parameter("flutter",fl)
-	m.set_shader_parameter("leaf_opacity",lop)
 	m.set_shader_parameter("leaf_tint",lt)
 	m.set_shader_parameter("backlight_tint",bt)
 	_deci_leaf_mats[species]=m
@@ -557,15 +553,14 @@ static func _deci_config(variant:int)->Dictionary:
 	var base=int(posmod(variant,4))
 	var cfg={}
 	match base:
-		0:cfg={"species":"birch","h":6.8,"r":1.22,"top":0.88,"first":0.30,"n":18,"el0":56.0,"el1":33.0,"bend":0.34,"tip_drop":0.10,"twigs":4,"cells":[0,0,0,5],"leaf_size":0.80,"lean":0.16,"amp":1.35,"kink":0.95,"berry":0.0}
-		1:cfg={"species":"aspen","h":6.4,"r":1.02,"top":0.92,"first":0.31,"n":16,"el0":26.0,"el1":15.0,"bend":0.08,"tip_drop":0.0,"twigs":4,"cells":[1,1,1,5],"leaf_size":0.69,"lean":0.09,"amp":0.95,"kink":0.70,"berry":0.0}
-		2:cfg={"species":"linden","h":6.4,"r":1.40,"top":0.78,"first":0.30,"n":15,"el0":48.0,"el1":34.0,"bend":0.18,"tip_drop":0.02,"twigs":5,"cells":[2,2,2,5],"leaf_size":0.96,"lean":0.11,"amp":1.15,"kink":0.85,"berry":0.0}
-		_:cfg={"species":"rowan","h":5.9,"r":1.10,"top":0.62,"first":0.30,"n":15,"el0":44.0,"el1":24.0,"bend":0.10,"tip_drop":0.0,"twigs":4,"cells":[3,3,3,5],"leaf_size":0.84,"lean":0.14,"amp":1.22,"kink":0.88,"berry":1.0}
+		0:cfg={"species":"birch","h":6.8,"r":1.22,"first":0.30,"n":18,"twigs":4,"leaf_size":0.80,"lean":0.16,"amp":1.35}
+		1:cfg={"species":"aspen","h":6.4,"r":1.02,"first":0.31,"n":16,"twigs":4,"leaf_size":0.69,"lean":0.09,"amp":0.95}
+		2:cfg={"species":"linden","h":6.4,"r":1.40,"first":0.30,"n":15,"twigs":5,"leaf_size":0.96,"lean":0.11,"amp":1.15}
+		_:cfg={"species":"rowan","h":5.9,"r":1.10,"first":0.30,"n":15,"twigs":4,"leaf_size":0.84,"lean":0.14,"amp":1.22}
 	if variant>=4:
 		# second silhouette seed per species: modestly stronger lean / crook
 		cfg["lean"]=float(cfg.lean)*1.22+0.03
 		cfg["amp"]=float(cfg.amp)*1.12
-		cfg["kink"]=float(cfg.kink)*1.10
 		cfg["n"]=int(cfg.n)+1
 	return cfg
 
@@ -699,244 +694,141 @@ static func _get_deciduous(variant:int,with_planter:bool=true)->Dictionary:
 	_deci_cache[key]=entry
 	return entry
 
+# Root flutes continue below the soil. Street trees keep the flare inside their pot.
+static func _buttresses(v:Array,n:Array,c:Array,u:Array,idx:Array,foot:Vector3,r:float,phase:float)->void:
+	for i in 5:
+		var a=TAU*i/5.0-0.12+0.08*sin(phase+4.0*i)
+		var d=Vector3(cos(a),0,sin(a))
+		var turn=Vector3(-d.z,0,d.x)*sin(phase+i)*r
+		var tip=d*r*(3.45+0.66*sin(a+phase))
+		var pts=[foot+d*r*0.45+UP*r*2.44,foot+d*r*0.94+UP*r*1.36,
+			foot+d*r*1.53+UP*r*0.55+turn*0.14,foot+tip*0.74+turn*0.44,foot+tip+turn-UP*0.105]
+		_add_tube(v,n,c,u,idx,pts,[r*0.32,r*0.47,r*0.44,r*0.26,0.012],7,Color.WHITE,0.81)
+
+# Two hinged sections per spray; the spine rises through the middle and falls at the tip.
+static func _spray(v:Array,n:Array,c:Array,u:Array,idx:Array,p:Vector3,axis:Vector3,across:Vector3,
+		size:float,cell:int,tone:Color)->void:
+	var b=v.size()
+	var bow=across.cross(axis).normalized()
+	if bow.y<0:bow=-bow
+	var half=across*(size*0.43)
+	for k in 3:
+		var t=k*0.5
+		var spine=p+axis*(t*size)+bow*(0.078*size if k==1 else 0.0)
+		var shade=tone.lerp(Color.WHITE,0.38*t)
+		for sign_x in [-1,1]:
+			var twist=(0.075-t*0.17)*sign_x
+			v.append(spine+half*sign_x+bow*size*twist)
+			n.append(UP)
+			c.append(shade)
+			u.append(Vector2((cell%2+0.5+0.492*sign_x)*0.5,(floorf(cell*0.5)+0.992-0.984*t)/3.0))
+	# A raised midrib splits the blade into two cupped halves.
+	v.append(p+(axis*0.5+bow*0.124)*size)
+	n.append(UP)
+	c.append(tone.lerp(Color.WHITE,0.36))
+	u.append(Vector2((cell%2+0.5)*0.5,(floorf(cell*0.5)+0.5)/3.0))
+	idx.append_array([b,b+2,b+6,b,b+6,b+1,b+1,b+6,b+3,b+3,b+6,b+5,b+5,b+6,b+4,b+4,b+6,b+2])
+
+# Cover a curved branch end with overlapping painted boughs. The normals
+# describe the whole mass, including at the open edge of each little spray.
+static func _crown(v:Array,n:Array,c:Array,u:Array,idx:Array,center:Vector3,r:Vector3,
+		kind:int,phase:float,count:int,tone:Color,outer:Vector3)->void:
+	for i in count:
+		var a=phase+2.39996*i
+		var y=1.-2.*(i+.5)/count
+		var radial=Vector3(cos(a),0,sin(a))
+		var ray=radial*sqrt(1.-y*y)+UP*y
+		var axis=radial.cross(UP).rotated(ray,a*.68+phase)
+		var across=axis.cross(ray)
+		var start=v.size()
+		var size=r.x*(1.14+.2*sin(phase+4.2*i))
+		var thin=i%4==2
+		if thin:
+			# Tips extend beyond the main dome on a mix of rising and pendant twigs.
+			axis=(ray+UP*(.28 if kind!=0 else -.48)).normalized()
+			across=axis.cross(UP).normalized().rotated(axis,a)
+			size*=.52
+		else:
+			axis=axis.rotated(across,.67*sin(3.71*i+phase))
+		var pos=center+ray*r*(.73 if thin else .66)-axis*size*(.15 if thin else .46)
+		_spray(v,n,c,u,idx,pos,axis,across,size,5 if thin else kind,tone)
+		for k in range(start,v.size()):
+			var local=(v[k]-center)/r
+			var lift=smoothstep(-.75,.95,local.y)
+			var tint=tone.lerp(Color(.24,.56,.78),.62*(1.-lift))
+			c[k]=tint.lerp(Color(1.,1.,.69),lift*.43+(.18 if thin else 0.))
+			n[k]=(local.normalized()+outer*.42+UP*.34).normalized()
+
 static func _build_deciduous(variant:int,with_planter:bool=true)->Dictionary:
 	var cfg=_deci_config(variant)
 	var species=str(cfg.species)
 	var H=float(cfg.h);var R=float(cfg.r)
 	var rng=RandomNumberGenerator.new();rng.seed=15700+variant*191
 	var sv=float(variant)*1.9+0.7
-	var lean=float(cfg.lean);var amp=0.092*(H/6.4)*float(cfg.amp)
+	var lean=float(cfg.lean);var amp=0.149*(H/6.4)*float(cfg.amp)
 	var bv=[];var bn=[];var bc=[];var bu=[];var bi=[]
 	var nv=[];var nn=[];var nc=[];var nu=[];var ni=[]
 	var white=Color(1,1,1,1)
-	var rb=0.100*(H/6.4)
-	if species=="linden":rb=0.122*(H/6.4)
-	elif species=="rowan":rb=0.098*(H/6.4)
-	elif species=="aspen":rb=0.086*(H/6.4)
-	var top_y=H*float(cfg.top)
-	# ---- crooked, knot-bent trunk (rings alternate sideways so the trunk visibly bends) ----
+	var kind=posmod(variant,4)
+	var rb:float=[0.194,0.17,0.26,0.201][kind]
 	var tpts=[];var trads=[];var t_ys=[]
-	var n_rings=12
-	for k in n_rings:
-		var f=float(k)/float(n_rings-1)
-		t_ys.append(H*0.972*pow(f,0.96))
-	var knot_ph=rng.randf_range(0.0,TAU)
-	var kink=float(cfg.get("kink",0.75))
-	for k in n_rings:
-		var y=t_ys[k]
-		var c=_trunk_center(y,H,sv,lean,amp)
-		# gentle irregular bends/knuckles along the whole trunk (visible lower part included),
-		# keeping natural tree curves instead of exaggerated zig-zag elbows
-		var ff=clampf(y/H,0.0,1.0)
-		var rise=pow(ff,0.76)*(H/6.4)*kink
-		var sgn=1.0 if (k%2==0) else -1.0
-		var kx=(sin(float(k)*1.95+knot_ph)*0.068+sgn*0.028)*rise
-		var kz=(cos(float(k)*1.55+knot_ph*0.8)*0.056+sgn*cos(knot_ph*1.3)*0.022)*rise
-		c+=Vector3(kx,0.0,kz)
-		c.y=y
-		if k==0:c=Vector3(0,0,0)
-		tpts.append(c)
-		var rr=_trunk_radius(y,H,rb*1.15)
-		if k==0:rr*=1.20
-		elif k==1:rr*=1.04
-		trads.append(maxf(rr,0.022))
-	_add_tube(bv,bn,bc,bu,bi,tpts,trads,8,white,0.52,0.22)
-	# ---- scaffold branches ----
-	var n_scaff=int(cfg.n)
-	var cells:Array=cfg.cells
-	var leaf_size=float(cfg.leaf_size)
-	var tint:Color=Color(0.96,1.0,0.90)
-	if species=="birch":tint=Color(0.97,1.0,0.86)
-	elif species=="aspen":tint=Color(0.92,1.0,0.90)
-	elif species=="linden":tint=Color(0.93,1.0,0.86)
-	elif species=="rowan":tint=Color(0.92,1.0,0.90)
-	var tray=[]
-	var leaf_clusters=[]
-	for idx in n_scaff:
-		var t=float(idx)/float(maxi(n_scaff-1,1))
-		var yfrac=clampf(lerpf(float(cfg.first),0.93,pow(t,0.92))+rng.randf_range(-0.022,0.022),0.06,0.955)
-		var y0=yfrac*H
-		var ctr=_trunk_at(y0,tpts,t_ys)
-		var trr=_trunk_radius(y0,H,rb*1.15)
-		var ang=float(idx)*2.39996+float(variant)*0.8+rng.randf_range(-0.24,0.24)
-		var dir=Vector3(cos(ang),0,sin(ang));var side=Vector3(-dir.z,0,dir.x)
-		var prof=R*(0.34+0.66*sin(pow(t,0.80)*PI*0.96))*(1.0-t*0.22)
-		if species=="rowan":prof=R*(0.45+0.55*sin(pow(t,0.85)*PI))*(1.0-t*0.10)
-		var L=prof*rng.randf_range(0.84,1.14)
-		if L<0.18:continue
-		var cl_start=nv.size()
-		var el=deg_to_rad(lerpf(float(cfg.el0),float(cfg.el1),pow(t,0.9))+rng.randf_range(-7.0,7.0))
-		var bend=float(cfg.bend);var tip_drop=float(cfg.tip_drop)
-		var p0=ctr+dir*(trr*0.62)
-		var nseg=6;var pts=[p0];var rads=[lerpf(0.032,0.0048,0.0)*(H/6.4)*lerpf(1.0,0.68,t)]
-		var cur_dir=(dir*sin(el)+UP*cos(el)).normalized()
-		var seg_len=L/float(nseg)
-		for k in range(nseg):
-			var f=float(k+1)/float(nseg)
-			# alternating side / up-down crooks create angular, hand-drawn limbs (not smooth arcs)
-			var sgn=1.0 if (k%2==0) else -1.0
-			var kink_s=rng.randf_range(0.16,0.40)*sgn*rng.randf_range(0.65,1.10)
-			var kink_u=rng.randf_range(-0.28,0.24)
-			cur_dir=(cur_dir+side*kink_s+UP*kink_u+dir*0.07).normalized()
-			# gravity arch + species droop / upsweep
-			cur_dir=(cur_dir+UP*(-bend*0.20-tip_drop*0.40*f*f)+dir*0.055).normalized()
-			if cur_dir.y<-0.48:
-				cur_dir.y=-0.48
-				cur_dir=cur_dir.normalized()
-			var pn=pts[k]+cur_dir*seg_len*rng.randf_range(0.86,1.18)
-			pts.append(pn)
-			rads.append(lerpf(0.032,0.0048,pow(f,0.80))*(H/6.4)*lerpf(1.0,0.68,t))
-		_add_tube(bv,bn,bc,bu,bi,pts,rads,5,white,0.68,0.0)
-		tray.append([pts,L,t,el])
-		# secondary twigs
-		var ntw=int(cfg.twigs)
-		var tw_pos=[]
-		for wi in ntw:
-			tw_pos.append(lerpf(0.16,0.88,float(wi)/float(maxi(ntw-1,1)))+rng.randf_range(-0.035,0.035))
-		var outer_tips=[]
-		for twi in ntw:
-			var ft=float(tw_pos[twi])+rng.randf_range(-0.05,0.05)
-			var bp=_polyline_point(pts,ft)
-			var btan=_polyline_tangent(pts,ft)
-			var sgn=1.0 if (twi%2==0) else -1.0
-			var tdir=btan.rotated(UP,sgn*rng.randf_range(0.50,0.95)).normalized()
-			if species=="birch":
-				tdir=(tdir+Vector3(0,-rng.randf_range(0.18,0.48),0)).normalized()
-			elif species=="aspen":
-				tdir=(tdir+Vector3(0,rng.randf_range(0.10,0.34),0)).normalized()
-			elif species=="linden":
-				tdir=(tdir+Vector3(0,rng.randf_range(-0.10,0.16),0)).normalized()
-			else:
-				tdir=(tdir+Vector3(0,rng.randf_range(0.02,0.24),0)).normalized()
-			var tl=L*rng.randf_range(0.28,0.48)
-			var tp=[bp];var trad=[maxf(0.0072*(H/6.4),0.0015)]
-			var td=tdir
-			var tseg=tl/3.0
-			for k in range(3):
-				var f=float(k+1)/3.0
-				var sgn2=1.0 if (k%2==0) else -1.0
-				var latv=td.cross(UP)
-				if latv.length()<0.05:latv=Vector3.RIGHT
-				latv=latv.normalized()
-				td=(td+latv*rng.randf_range(0.18,0.44)*sgn2+UP*rng.randf_range(-0.20,0.20)).normalized()
-				if species=="birch":td=(td+UP*(-0.15-0.12*f)).normalized()
-				elif species=="linden":td=(td+UP*rng.randf_range(-0.06,0.08)).normalized()
-				else:td=(td+UP*rng.randf_range(-0.03,0.10)).normalized()
-				tp.append(tp[k]+td*tseg*rng.randf_range(0.86,1.20))
-				trad.append(maxf(lerpf(0.0070,0.0016,f)*(H/6.4),0.0014))
-			_add_tube(bv,bn,bc,bu,bi,tp,trad,3,white,0.9,0.0)
-			outer_tips.append([tp,ft])
-			# leaf cards on twig
-			for ci in 4:
-				var ff=0.20+0.225*float(ci)+rng.randf_range(-0.035,0.035)
-				var bp2=_polyline_point(tp,ff)
-				var tan2=_polyline_tangent(tp,ff)
-				var rolls_t=[-1.0,1.0]
-				if ci==1 or ci==2 or (ci==3 and rng.randf()<0.72):rolls_t.append(0.12)
-				for roll_i in rolls_t:
-					var roll=float(roll_i)*rng.randf_range(0.38,0.82)+rng.randf_range(-0.14,0.14)
-					var lat=tan2.cross(UP)
-					if lat.length()<0.05:lat=tan2.cross(Vector3.RIGHT)
-					lat=lat.normalized()
-					var ax=lat.rotated(tan2,roll).normalized()
-					var ay=(tan2+Vector3(0,-0.14 if species=="birch" else -0.04,0)).normalized()
-					var clen=clampf(leaf_size*rng.randf_range(0.64,0.92),0.30,0.72)
-					var cw=clen*rng.randf_range(0.84,1.02)
-					var cell=int(cells[rng.randi_range(0,cells.size()-1)])
-					var col=Color(1,1,1,1)
-					var nh=Vector3(bp2.x*1.25,(bp2.y-H*0.48)*0.62+H*0.40,bp2.z*1.25)
-					if nh.length()<0.05:nh=UP
-					_add_card(nv,nn,nc,nu,ni,bp2,ax,ay,cw,clen,cell%2,int(cell/2),2,3,col,nh)
-			# rowan berry cluster near twig tip
-			if float(cfg.berry)>0.5 and rng.randf()<0.42:
-				var bp3=_polyline_point(tp,0.92)
-				var btan3=_polyline_tangent(tp,0.92)
-				var axb=btan3.cross(UP)
-				if axb.length()<0.05:axb=Vector3.RIGHT
-				axb=axb.normalized().rotated(btan3,rng.randf_range(-0.6,0.6))
-				var ayb=(btan3*0.4+Vector3(0,-0.5,0)).normalized()
-				var blen=rng.randf_range(0.26,0.38)
-				var bcol=Color(1,1,1,1)
-				_add_card(nv,nn,nc,nu,ni,bp3,axb,ayb,blen*0.92,blen,0,2,2,3,bcol,Vector3(bp3.x,0.3,bp3.z).normalized())
-		# weeping birch: a few dangling leaf sprays at the outer twigs
-		if species=="birch" and outer_tips.size()>0:
-			for wt in 2:
-				var wtp:Array=outer_tips[rng.randi_range(0,outer_tips.size()-1)][0]
-				for j in 2:
-					var bpw=_polyline_point(wtp,rng.randf_range(0.55,0.98))
-					var angw=rng.randf_range(0.0,TAU)
-					var outw=Vector3(cos(angw),0,sin(angw))
-					var ayw=(outw*rng.randf_range(0.12,0.32)+Vector3(0,-1.0,0)).normalized()
-					var axw=Vector3(-outw.z,0,outw.x).normalized()
-					var clenw=rng.randf_range(0.42,0.62)
-					var cellw=int([0,0,5][rng.randi_range(0,2)])
-					var colw=Color(1,1,1,1)
-					_add_card(nv,nn,nc,nu,ni,bpw,axw,ayw,clenw*0.8,clenw,cellw%2,int(cellw/2),2,3,colw,Vector3(bpw.x*0.7,H*0.35,bpw.z*0.7))
-		# leaf sprays along scaffold branch
-		var cpos=[]
-		if L>0.72:cpos=[0.18,0.36,0.54,0.72,0.90]
-		elif L>0.44:cpos=[0.24,0.48,0.72,0.92]
-		else:cpos=[0.45,0.88]
-		for fpos in cpos:
-			var bp=_polyline_point(pts,fpos)
-			var btan=_polyline_tangent(pts,fpos)
-			var rolls=[-1.0,1.0]
-			if L>0.46 and (absf(fpos-0.36)<0.045 or absf(fpos-0.54)<0.045 or absf(fpos-0.72)<0.045):rolls.append(0.14)
-			if L>0.72 and (absf(fpos-0.18)<0.045 or absf(fpos-0.90)<0.045):rolls.append(0.14)
-			for roll_i in rolls:
-				var roll=float(roll_i)*rng.randf_range(0.42,0.84)+rng.randf_range(-0.15,0.15)
-				var lat=btan.cross(UP)
-				if lat.length()<0.05:lat=btan.cross(Vector3.RIGHT)
-				lat=lat.normalized()
-				var ax=lat.rotated(btan,roll).normalized()
-				var ay=(btan+Vector3(0,-0.12 if species=="birch" else -0.04,0)).normalized()
-				var clen=clampf(leaf_size*rng.randf_range(0.82,1.12),0.34,0.98)
-				var cw=clen*rng.randf_range(0.84,1.02)
-				var cell=int(cells[rng.randi_range(0,cells.size()-1)])
-				var col=Color(1,1,1,1)
-				var nh=Vector3(bp.x*1.2,(bp.y-H*0.48)*0.60+H*0.42,bp.z*1.2)
-				if nh.length()<0.05:nh=UP
-				_add_card(nv,nn,nc,nu,ni,bp,ax,ay,cw,clen,cell%2,int(cell/2),2,3,col,nh)
-		# dark inner filler near base of branch
-		if L>0.30:
-			for fi in 2:
-				var ff=0.12+0.26*fi
-				var fbp=_polyline_point(pts,ff)
-				var fbt=_polyline_tangent(pts,ff)
-				var flat=fbt.cross(UP)
-				if flat.length()<0.05:flat=fbt.cross(Vector3.RIGHT)
-				flat=flat.normalized()
-				var fax=flat.rotated(fbt,rng.randf_range(-0.55,0.55)).normalized()
-				var fay=(fbt+Vector3(0,-0.12,0)).normalized()
-				var fclen=clampf(leaf_size*rng.randf_range(0.66,0.92),0.28,0.68)
-				var fcell=int(cells[rng.randi_range(0,cells.size()-1)])
-				var fcol=Color(1,1,1,1)
-				var fnh=Vector3(fbp.x*1.1,(fbp.y-H*0.48)*0.55+H*0.38,fbp.z*1.1)
-				if fnh.length()<0.05:fnh=UP
-				_add_card(nv,nn,nc,nu,ni,fbp,fax,fay,fclen*0.88,fclen,fcell%2,int(fcell/2),2,3,fcol,fnh)
-		if nv.size()>cl_start:
-			leaf_clusters.append([cl_start,nv.size(),0.74])
-	# ---- crown top sprays (central leader) ----
-	var top_cl_start=nv.size()
-	var top_n=18
-	for i in top_n:
-		var f=float(i)/float(maxi(top_n-1,1))
-		var yy=H*lerpf(0.80,0.995,f)
-		var ang=float(i)*2.39996+rng.randf_range(-0.34,0.34)+float(variant)*0.8
-		var dir=Vector3(cos(ang),0,sin(ang))
-		var bp=_trunk_at(minf(yy,H*0.975),tpts,t_ys)+dir*0.025
-		bp.y=maxf(bp.y,yy*0.97)
-		var ay=(dir*rng.randf_range(0.18,0.55)+UP).normalized()
-		var ax=Vector3(-dir.z,0,dir.x).rotated(ay,rng.randf_range(-0.6,0.6)).normalized()
-		var clen=clampf(leaf_size*rng.randf_range(0.78,1.06),0.32,0.84)
-		var cw=clen*rng.randf_range(0.82,1.0)
-		var cell=int([cells[0],cells[1],5][rng.randi_range(0,2)])
-		var col=Color(1,1,1,1)
-		var nh=Vector3(bp.x*1.2,H*0.45+0.3,bp.z*1.2)
-		_add_card(nv,nn,nc,nu,ni,bp,ax,ay,cw,clen,cell%2,int(cell/2),2,3,col,nh)
-	if nv.size()>top_cl_start:
-		leaf_clusters.append([top_cl_start,nv.size(),0.42])
-	_apply_leaf_normal_transfer(nv,nn,leaf_clusters)
+	# Continuous centreline, with a slight counterbend above the first fork.
+	var sweep=Vector3(cos(sv),0,sin(sv))
+	var cross_sweep=Vector3(-sweep.z,0,sweep.x)
+	for f in [-0.028,0.0,0.026,0.062,0.11,0.17,0.23,0.29,0.34,0.405,0.47,0.56,0.65,0.74,0.83,0.90,0.954]:
+		var y=H*f
+		var t=maxf(0,f)
+		var p=UP*y+sweep*(lean*t+amp*1.28*sin(8.4*t))
+		p+=cross_sweep*amp*(sin(sv+12.0*t)-sin(sv))*smoothstep(0.0,0.22,t)
+		tpts.append(p)
+		t_ys.append(y)
+		var flare=0.64*exp(-7.5*maxf(0.0,y))
+		var collar=0.075*exp(-pow((t-0.29)*19.0,2))
+		trads.append(rb*(pow(1.0-t,0.85)+flare+collar))
+	_add_tube(bv,bn,bc,bu,bi,tpts,trads,16,white,0.49,0.19)
+	if not with_planter:
+		_buttresses(bv,bn,bc,bu,bi,Vector3.ZERO,rb,sv)
+	var count=int(cfg.n)-4
+	for i in count:
+		var f=float(i)/(count-1)
+		var a=i*2.399963+sv+rng.randf_range(-0.24,0.24)
+		var d=Vector3(cos(a),0,sin(a))
+		var side=Vector3(-d.z,0,d.x)
+		var y=H*(float(cfg.first)+0.556*f)+rng.randf_range(-0.095,0.095)
+		var p=_trunk_at(y,tpts,t_ys)
+		# Broad linden, columnar aspen, low asymmetric rowan and pendulous birch.
+		var profile=sin(PI*(0.26+0.71*f))
+		var spread:float=[1.03,0.86,1.05,1.18][kind]
+		var reach=R*spread*(0.11+0.89*pow(profile,0.65))*rng.randf_range(0.88,1.12)
+		if kind==3:reach*=1.1-0.31*f
+		var lift=lerpf(0.94,0.38,f)*rng.randf_range(0.76,1.32)
+		if kind==1:lift+=0.32*(1.0-f)
+		var pts=[];var rads=[]
+		var radius=rb*lerpf(0.55,0.135,f)
+		var curl=side*reach*rng.randf_range(-0.22,0.22)
+		for k in 6:
+			var t=k*0.2
+			pts.append(p+d*reach*(t+0.053*sin(TAU*t))+curl*sin(t*PI)+UP*lift*(t-0.075*sin(TAU*t)))
+			rads.append(radius*([1.27,0.94,0.71,0.51,0.30,0.09][k]))
+		_add_tube(bv,bn,bc,bu,bi,pts,rads,7,white,0.66)
+		# Three uneven secondary forks share a dominant lobe. Smaller shoulders
+		# leave skylights between the lowest boughs instead of filling the trunk.
+		for j in 3:
+			var t=[.94,.67,.49][j]
+			var pivot=_polyline_point(pts,t)
+			var lateral=[.0,.52,-.5][j]*rng.randf_range(.74,1.18)
+			var end=pivot+side*lateral+d*.14+UP*rng.randf_range(.14,.49)
+			var knee=pivot.lerp(end,.55)+UP*.082
+			_add_tube(bv,bn,bc,bu,bi,[pivot,knee,end],[radius*.38,radius*.21,.004],5,white,.88)
+			var rad=float(cfg.leaf_size)*[1.04,.77,.65][j]*rng.randf_range(.82,1.1)
+			if i<2:rad*=.82
+			var crown_r=Vector3(rad,rad*[.97,1.28,.85,.89][kind],rad)
+			var tint=Color(.39,.68,.86).lerp(Color(1.,1.,.74),clampf(f*.76+.16+rng.randf_range(-.09,.08),0,1))
+			_crown(nv,nn,nc,nu,ni,end,crown_r,kind,a+j*1.4,[23,15,11][j],tint,d)
+			if kind==3 and j==0:
+				var b=nv.size()
+				_spray(nv,nn,nc,nu,ni,end+d*rad*.63,(d*.6-UP).normalized(),side,.4,4,white)
+				for k in range(b,nv.size()):nn[k]=(d+UP*.2).normalized()
 	var mesh=ArrayMesh.new()
 	_commit_surface(mesh,bv,bn,bc,bu,bi,_deci_bark_material(species),true)
 	_commit_surface(mesh,nv,nn,nc,nu,ni,_deci_leaf_material(species),true)
@@ -945,25 +837,31 @@ static func _build_deciduous(variant:int,with_planter:bool=true)->Dictionary:
 		var pv=[];var pn=[];var pc=[];var pu=[];var pi=[]
 		_add_tree_planter(pv,pn,pc,pu,pi,0.54*(H/6.4),13700+variant*53+int(H*10.0))
 		_commit_surface(mesh,pv,pn,pc,pu,pi,_body_material(),true)
-	return {"mesh":mesh,"height":H}
+	return {"mesh":mesh,"height":mesh.get_aabb().end.y}
 
-static func _deci_lod_material()->ShaderMaterial:
-	if _deci_lod_mat==null:
-		_deci_lod_mat=ShaderMaterial.new()
-		_deci_lod_mat.shader=preload("res://shaders/deciduous_tree_lod.gdshader")
-		_deci_lod_mat.set_shader_parameter("lod_tex",load(DECI_LOD_TEX))
-	return _deci_lod_mat
+static func _tree_lod_material(path:String)->ShaderMaterial:
+	if not _lod_materials.has(path):
+		var mat=ShaderMaterial.new()
+		mat.shader=preload("res://shaders/deciduous_tree_lod.gdshader")
+		mat.set_shader_parameter("lod_tex",load(path))
+		_lod_materials[path]=mat
+	return _lod_materials[path]
 
 static func _get_deci_lod_mesh(variant:int)->ArrayMesh:
-	if _deci_lod_cache.has(variant):return _deci_lod_cache[variant]
-	var cols=4;var rows=2
+	return _tree_lod_mesh(variant,false)
+
+static func _tree_lod_mesh(variant:int,fir:bool)->ArrayMesh:
+	var key=variant+8 if fir else variant
+	if _tree_lod_cache.has(key):return _tree_lod_cache[key]
+	var cols=3 if fir else 4
+	var rows=2
 	var col=variant%cols;var row=int(variant/cols)
 	var u0=float(col)/float(cols);var u1=float(col+1)/float(cols)
 	var v0=float(row)/float(rows);var v1=float(row+1)/float(rows)
 	# Same orthographic frame used to render the LOD atlas (local tree units, 2:3 cell)
-	const FH=8.2
-	const FW=8.2*512.0/768.0
-	const Y0=-0.25
+	const FH=9.6
+	const FW=FH*512.0/768.0
+	const Y0=-0.8
 	const Y1=Y0+FH
 	var v=[];var n=[];var u=[];var idx=[]
 	# plane A (facing Z)
@@ -980,8 +878,8 @@ static func _get_deci_lod_mesh(variant:int)->ArrayMesh:
 	v.append(Vector3(0.0,Y1,-FW*0.5));n.append(Vector3(0,1,0));u.append(Vector2(u0,v0))
 	idx.append_array([b,b+1,b+2,b,b+2,b+3])
 	var mesh=ArrayMesh.new()
-	_commit_surface(mesh,v,n,[],u,idx,_deci_lod_material(),false)
-	_deci_lod_cache[variant]=mesh
+	_commit_surface(mesh,v,n,[],u,idx,_tree_lod_material(FIR_LOD_TEX if fir else DECI_LOD_TEX),false)
+	_tree_lod_cache[key]=mesh
 	return mesh
 
 static func deciduous(map:Node3D,pos:Vector3,target_height:float,variant:int=0,with_planter:bool=false)->MeshInstance3D:
@@ -995,14 +893,17 @@ static func deciduous(map:Node3D,pos:Vector3,target_height:float,variant:int=0,w
 	mi.transform=Transform3D(Basis(UP,yaw)*Basis.from_scale(Vector3(sc,sc,sc)),pos)
 	mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	mi.layers=1
-	# full 3D tree near the camera, flat distant LOD beyond ~90m
+	_attach_tree_lod(map,mi,var_i,false)
+	return mi
+
+static func _attach_tree_lod(map:Node3D,mi:MeshInstance3D,variant:int,fir:bool)->void:
 	mi.visibility_range_end=98.0
 	mi.visibility_range_end_margin=8.0
 	mi.extra_cull_margin=1.5
 	map.add_child(mi)
 	var lod=MeshInstance3D.new()
-	lod.name="DeciduousFarLOD"
-	lod.mesh=_get_deci_lod_mesh(var_i)
+	lod.name="FirFarLOD" if fir else "DeciduousFarLOD"
+	lod.mesh=_tree_lod_mesh(variant,fir)
 	lod.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lod.layers=1
 	lod.visibility_range_begin=90.0
@@ -1011,7 +912,6 @@ static func deciduous(map:Node3D,pos:Vector3,target_height:float,variant:int=0,w
 	lod.visibility_range_end_margin=20.0
 	lod.extra_cull_margin=2.0
 	mi.add_child(lod)
-	return mi
 
 # ---------------- shrubs / flower clumps ----------------
 static func _flower_cell_from_col(flower:String)->int:
@@ -1022,72 +922,112 @@ static func _flower_cell_from_col(flower:String)->int:
 	if s.contains("a38") or s.contains("lav"):return 5
 	return 3
 
+# Opaque folded leaves and petals share the sprig surface. Alpha zero in the
+# vertex colour selects solid paint in planter_foliage, without extra draws.
+static func _blade(v:Array,n:Array,c:Array,u:Array,idx:Array,start:Vector3,axis:Vector3,
+		wing:Vector3,rise:float,ink:Color)->void:
+	var b=v.size()
+	var bloom=rise<0.0
+	var lower=start+axis*0.34+UP*rise*0.38
+	var ridge=start+axis*0.53+UP*rise
+	var upper=start+axis*0.73+UP*rise*0.33
+	var tilt=wing.normalized()*0.55
+	var base_width=wing*(0.61 if bloom else 1.0)
+	var tip_width=wing*(1.0 if bloom else 0.72)
+	for p in [start,lower-base_width,upper-tip_width,start+axis,upper+tip_width,lower+base_width,ridge]:
+		v.append(p)
+		u.append(Vector2.ZERO)
+	var left=(UP-tilt).normalized()
+	var right=(UP+tilt).normalized()
+	n.append_array([UP,left,left,UP,right,right,UP])
+	var edge=ink.lerp(Color(1.0,0.89,0.50),0.14 if bloom else 0.047)
+	for shade in [ink*0.32,ink*0.56,ink*0.76,edge,ink*0.92,ink*0.69,ink]:
+		c.append(Color(shade,0.0))
+	for j in 6:
+		idx.append_array([b+6,b+j,b+(j+1)%6])
+
+# Each species has its own inflorescence: rays, a cupped poppy, lavender
+# whorls and open buttercups. The stems follow the centre of each flower.
+static func _bloom(v:Array,n:Array,c:Array,u:Array,idx:Array,p:Vector3,d:Vector3,r:float,cell:int)->void:
+	var ink:Color=[Color(.97,.92,.76),Color(.97,.078,.042),Color(.32,.17,.74),Color(.98,.49,.015)][cell-3]
+	if cell==5:
+		for j in 9:
+			var ray=d.rotated(UP,j*2.4)
+			var s=r*(.72-.044*j)
+			var knot=p+UP*j*r*.32
+			_blade(v,n,c,u,idx,knot,(ray+UP*.82)*s,ray.cross(UP)*s*.71,-s*.23,ink.lerp(Color(.89,.69,1.),j*.088))
+		return
+	var petals=8 if cell==3 else 5
+	for k in petals:
+		var ray=d.rotated(UP,k*TAU/petals)
+		var lift=.19+.39*ray.dot(d)+(.46 if cell==4 else 0.)
+		var width=.32 if cell==3 else (.79 if cell==4 else .55)
+		_blade(v,n,c,u,idx,p,(ray+UP*lift)*r,ray.cross(UP)*r*width,-r*.17,ink)
+	var heart=Color(.08,.02,.045,0) if cell==4 else Color(1.,.36,.012,0)
+	_add_lathe(v,n,c,u,idx,[[.0,.31*r],[.24*r,.26*r],[.32*r,.0]],6,heart,p)
+
+static func _garden_tips(v:Array,n:Array,c:Array,u:Array,idx:Array,origin:Vector3,
+		radius:float,h:float,cell:int,phase:float,count:int=6)->void:
+	for j in count:
+		var a=phase+2.40*j
+		var d=Vector3(cos(a),0,sin(a))
+		var base=origin+d*radius*.39
+		var tip=origin+d*radius*(.35+.67*j/count)+UP*h*(1.-.25*j/count+.11*sin(phase+3.5*j))
+		var bend=base.lerp(tip,.52)-d*radius*.16
+		_add_tube(v,n,c,u,idx,[base,bend,tip],[.018*h,.012*h,.006*h],3,Color(.048,.13,.034,0))
+		for k in 4:
+			var lateral=d.rotated(UP,k*2.4)
+			var length=radius*(.76-.088*k)
+			var bud=base.lerp(bend,.41+.33*k) if k<2 else bend.lerp(tip,.1+.28*(k-2))
+			var axis=(lateral+UP*(.24*k+.07))*length
+			_blade(v,n,c,u,idx,bud,axis,lateral.cross(UP)*length*.225,length*.21,
+				Color(.017,.102,.058).lerp(Color(.19,.36,.037),.23*k))
+		if cell>=3:
+			_bloom(v,n,c,u,idx,tip,d,minf(.068,h*.142)*(.94+.15*cos(phase+j)),cell)
+
 static func _get_shrub_mesh(variant:int,flower_cell:int)->ArrayMesh:
 	var key="b%d_%d"%[variant,flower_cell]
 	if _shrub_cache.has(key):return _shrub_cache[key]
-	var rng=RandomNumberGenerator.new();rng.seed=4100+variant*97+maxi(flower_cell,0)*31
 	var v=[];var n=[];var c=[];var u=[];var idx=[]
-	var white=Color(1,1,1,1)
-	# small woody stems
-	for st in 4:
-		var a=float(st)*TAU/4.0+rng.randf_range(-0.3,0.3)
-		var p0=Vector3(cos(a)*0.10,0.0,sin(a)*0.10)
-		var p1=Vector3(cos(a)*0.30,0.28+rng.randf_range(0,0.12),sin(a)*0.30)
-		var p2=Vector3(cos(a)*0.48,0.48+rng.randf_range(0,0.14),sin(a)*0.48)
-		_add_tube(v,n,c,u,idx,[p0,p1,p2],[0.024,0.016,0.006],4,Color(0.92,0.95,0.88,1),0.8,0.0)
-	# leafy sprigs in layered clumps
-	var leaf_v_start=v.size()
-	var leaf_clumps=[]
-	for cl in 5:
-		var a=float(cl)*TAU/5.0+rng.randf_range(-0.4,0.4)
-		var rad=rng.randf_range(0.10,0.44)
-		var base=Vector3(cos(a)*rad,rng.randf_range(0.06,0.16),sin(a)*rad)
-		var cl_start=v.size()
-		for k in 2:
-			var yy=a+rng.randf_range(-0.7,0.7)
-			var out=Vector3(cos(yy),0,sin(yy))
-			var ay=(out*rng.randf_range(0.20,0.55)+UP).normalized()
-			var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.8,0.8)).normalized()
-			var clen=rng.randf_range(0.62,1.02)
-			var cw=clen*rng.randf_range(0.72,0.92)
-			var ao=rng.randf_range(0.76,1.0)
-			var col=Color(ao*0.88,ao*1.0,ao*0.82,1.0)
-			var nh=Vector3(base.x+cos(a)*0.25,0.55+clen*0.2,base.z+sin(a)*0.25)
-			_add_card(v,n,c,u,idx,base,ax,ay,cw,clen,0,0,2,4,col,nh)
-		if v.size()>cl_start:
-			leaf_clumps.append([cl_start,v.size(),0.72])
-	# ferns / finer sprigs
-	for k in 4:
-		var a=float(k)*TAU/4.0+0.6+rng.randf_range(-0.3,0.3)
-		var out=Vector3(cos(a),0,sin(a))
-		var base=out*rng.randf_range(0.2,0.45)+Vector3(0,0.05,0)
-		var ay=(out*rng.randf_range(0.45,0.75)+UP).normalized()
-		var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.6,0.6)).normalized()
-		var clen=rng.randf_range(0.48,0.72)
-		_add_card(v,n,c,u,idx,base,ax,ay,clen*0.78,clen,1,3,2,4,Color(0.82,0.95,0.80,1),Vector3(base.x,0.6,base.z))
-	# grass tufts around base
-	for k in 5:
-		var a=float(k)*TAU/5.0+0.25+rng.randf_range(-0.25,0.25)
-		var out=Vector3(cos(a),0,sin(a))
-		var base=out*rng.randf_range(0.30,0.48)+Vector3(0,0.02,0)
-		var ay=(out*rng.randf_range(0.45,0.80)+UP).normalized()
-		var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.5,0.5)).normalized()
-		var clen=rng.randf_range(0.42,0.66)
-		_add_card(v,n,c,u,idx,base,ax,ay,clen*0.72,clen,1,0,2,4,Color(0.84,0.93,0.78,1),Vector3(base.x,0.5,base.z))
-	# flowers on top/edges
-	if flower_cell>=0:
-		var fc=flower_cell
+	var mesh=ArrayMesh.new()
+	var phase=variant*2.13
+	# An offset leader and a broken skirt of smaller, lower lobes.
+	for j in 7:
+		var a=j*2.4+phase
+		var d=Vector3(cos(a),0,sin(a))
+		var center=d*(.08+.083*j)+UP*(.61-.052*j+.063*cos(a*3.))
+		var r=.43-.024*j
+		_crown(v,n,c,u,idx,center,Vector3(r,r*.89,r),variant%3,a,15,Color(.65,.84,.87),d)
+	_commit_surface(mesh,v,n,c,u,idx,_deci_leaf_material("linden"),true)
+	v=[];n=[];c=[];u=[];idx=[]
+	for j in 12:
+		var a=j*2.4+phase
+		var d=Vector3(cos(a),0,sin(a))
+		var base=d*.19-UP*.022
+		var tip=d*(.17+.055*j)+UP*(.99-.04*j+.102*cos(a*3.))
+		var knee=base.lerp(tip,.6)-d*.08
+		_add_tube(v,n,c,u,idx,[base,knee,tip],[.023,.012,.003],4,Color(.062,.054,.014,0))
 		for k in 6:
-			var a=float(k)*TAU/6.0+rng.randf_range(-0.35,0.35)
-			var out=Vector3(cos(a),0,sin(a))
-			var base=out*rng.randf_range(0.08,0.42)+Vector3(0,0.10,0)
-			var ay=(out*rng.randf_range(0.10,0.38)+UP).normalized()
-			var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.7,0.7)).normalized()
-			var clen=rng.randf_range(0.46,0.68)
-			var col=Color(rng.randf_range(0.93,1.0),rng.randf_range(0.93,1.0),rng.randf_range(0.88,1.0),1)
-			_add_card(v,n,c,u,idx,base,ax,ay,clen*0.78,clen,fc%2,fc/2,2,4,col,Vector3(base.x,0.75,base.z))
-	# spherical normal transfer for shrub foliage (crown ellipsoid + per-clump local spheres); stems untouched
-	_apply_leaf_normal_transfer(v,n,leaf_clumps,leaf_v_start)
+			var ray=d.rotated(UP,k*2.4)
+			var s=.208-.014*k
+			var bud=knee.lerp(tip,.17*k)
+			_blade(v,n,c,u,idx,bud,(ray+UP*(.23*k-.3))*s,ray.cross(UP)*s*.34,.044,Color(.021,.093,.05).lerp(Color(.25,.43,.047),k*.165))
+		if flower_cell>=3:
+			_bloom(v,n,c,u,idx,tip,d,.052,flower_cell)
+			if flower_cell!=5:
+				for side in [-1.,1.]:
+					var satellite=tip+d.cross(UP)*side*.066-UP*.04
+					_add_tube(v,n,c,u,idx,[tip-UP*.004,satellite],[.003,.002],3,Color(.048,.13,.034,0))
+					_bloom(v,n,c,u,idx,satellite,d,.032,flower_cell)
+	_commit_surface(mesh,v,n,c,u,idx,_garden_material(),true)
+	_shrub_cache[key]=mesh
+	return mesh
+
+static func wildflowers(cell:int,compact:bool=false)->ArrayMesh:
+	var key="flower%d_%d"%[cell,int(compact)]
+	if _shrub_cache.has(key):return _shrub_cache[key]
+	var v=[];var n=[];var c=[];var u=[];var idx=[]
+	_garden_tips(v,n,c,u,idx,Vector3.ZERO,.27,.51,cell,cell*1.33,3 if compact else 7)
 	var mesh=ArrayMesh.new()
 	_commit_surface(mesh,v,n,c,u,idx,_garden_material(),true)
 	_shrub_cache[key]=mesh
@@ -1113,24 +1053,7 @@ static func flower_clump(map:Node3D,pos:Vector3,col:String="f0b64d",s:float=1.0)
 	var fc=_flower_cell_from_col(col)
 	if fc<0:fc=6
 	var rng=RandomNumberGenerator.new();rng.seed=770+fc*13+int(absf(pos.x*3.0+pos.z*5.0))
-	var v=[];var n=[];var c=[];var u=[];var idx=[]
-	for k in 4:
-		var a=float(k)*TAU/4.0+rng.randf_range(-0.3,0.3)
-		var out=Vector3(cos(a),0,sin(a))
-		var base=out*0.08+Vector3(0,0.02,0)
-		var ay=(out*rng.randf_range(0.15,0.45)+UP).normalized()
-		var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.6,0.6)).normalized()
-		var clen=rng.randf_range(0.34,0.46)
-		_add_card(v,n,c,u,idx,base,ax,ay,clen*0.75,clen,fc%2,fc/2,2,4,Color(0.97,0.98,0.92,1),Vector3(base.x,0.5,base.z))
-	for k in 3:
-		var a=float(k)*TAU/3.0+0.5
-		var out=Vector3(cos(a),0,sin(a))
-		var base=out*0.16+Vector3(0,0.01,0)
-		var ay=(out*0.25+UP).normalized()
-		var ax=Vector3(-out.z,0,out.x).normalized()
-		_add_card(v,n,c,u,idx,base,ax,ay,0.28,0.36,0,0,2,4,Color(0.88,0.98,0.82,1),Vector3(base.x,0.5,base.z))
-	var mesh=ArrayMesh.new()
-	_commit_surface(mesh,v,n,c,u,idx,_garden_material(),true)
+	var mesh=wildflowers(fc)
 	var mi=MeshInstance3D.new()
 	mi.name="FlowerClump3D"
 	mi.mesh=mesh
@@ -1247,6 +1170,7 @@ static func _build_planter_foliage(R:float,H:float,seed_:int)->ArrayMesh:
 		var ax=Vector3(-out.z,0,out.x).rotated(ay,rng.randf_range(-0.6,0.6)).normalized()
 		var clen=rng.randf_range(0.42,0.58)*clampf(R/0.68,0.85,1.1)
 		_add_card(v,n,c,u,idx,base,ax,ay,clen*0.62,clen,0,1,2,4,Color(0.84,0.97,0.82,1),Vector3(base.x,top+0.3,base.z),true)
+	_garden_tips(v,n,c,u,idx,UP*top,R*0.79,0.60,int(pal[0]),seed_*0.03)
 	var mesh=ArrayMesh.new()
 	_commit_surface(mesh,v,n,c,u,idx,_garden_material(),true)
 	return mesh

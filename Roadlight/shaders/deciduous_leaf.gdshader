@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, depth_prepass_alpha, blend_mix, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
 // Hand-painted deciduous leaf-spray cards. Learns from the grass cards: no outline,
 // one unified green-gold foliage mass per tree, separated mainly by sunlight wrap,
 // warm backlit translucency and selective glints instead of per-card colour patches.
@@ -7,19 +7,14 @@ uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic, rep
 uniform vec3 leaf_tint : source_color = vec3(0.93, 0.97, 0.88);
 uniform vec3 backlight_tint : source_color = vec3(0.86, 1.0, 0.68);
 uniform float alpha_cut = 0.30;
-uniform float leaf_opacity : hint_range(0.30, 1.0) = 0.86;
+
 uniform float tree_height = 6.4;
 uniform float wind_strength = 1.0;
 uniform float flutter = 1.0;
 
 varying vec3 wpos;
 varying float gust;
-
-float lh_hash(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
-}
+varying float lightness;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -43,38 +38,22 @@ void fragment() {
 	vec4 tx = texture(leaf_tex, UV);
 	float px = max(length(dFdx(UV)), length(dFdy(UV))) * 1536.0;
 	float ta = tx.a * (1.0 + max(log2(max(px, 1.0)), 0.0) * 0.10);
-	// Slightly transparent leaf cards (depth pre-pass keeps leaf-on-leaf overlap clean).
-	// Threshold is divided by opacity so the alpha-cut silhouette stays unchanged.
-	float op = clamp(leaf_opacity, 0.05, 1.0);
-	ALPHA_SCISSOR_THRESHOLD = alpha_cut / op;
-	ALPHA = clamp(ta * op, 0.0, 1.0);
-	// No painted/baked shadows or gradients: leaf albedo is flat painted colour only,
-	// all shading comes from real sun/sky lighting, shadows and SSAO.
-	vec3 c = tx.rgb * leaf_tint * COLOR.rgb;
-	ALBEDO = c;
-	ROUGHNESS = 0.58;
-	METALLIC = 0.0;
-	SPECULAR = 0.36;
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+	ALPHA = min(1.0, ta);
+	lightness = smoothstep(0.11,0.48,tx.g);
+	// Ultramarine in the shade, warm leaf edges in direct light.
+	vec3 paint = tx.rgb * leaf_tint * COLOR.rgb;
+	ALBEDO = paint * vec3(0.62,0.88,1.21) + vec3(0.003,0.018,0.034);
+	ROUGHNESS = 0.88;
+	SPECULAR = 0.12;
 }
 
 void light() {
-	vec3 n = normalize(NORMAL);
-	float d = dot(n, LIGHT);
-	float band = smoothstep(-0.45, 0.35, d);
-	float f = 0.34 + 0.36 * band;
-	float tip = 1.0 - clamp(UV.y, 0.0, 1.0);
-	float sun = ATTENUATION;
-	// unified diffuse canopy mass (no baked card/tip darkening)
-	DIFFUSE_LIGHT += LIGHT_COLOR * f * sun / PI;
-	// warm backlight bleeding through thin leaves
-	float back = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 1.35);
-	DIFFUSE_LIGHT += LIGHT_COLOR * backlight_tint * (back * 0.26 + 0.045) * smoothstep(0.32, 0.95, tip) * sun * 0.42 / PI;
-	// selective sun glints separate leaf layers instead of colour tiers
-	vec3 hv = normalize(LIGHT + VIEW);
-	float nh = max(dot(n, hv), 0.0);
-	float facing = smoothstep(0.05, 0.62, d);
-	float sel = smoothstep(0.46, 0.92, lh_hash(wpos.xz * 0.7 + vec2(4.7, 9.1)));
-	float soft = pow(nh, 6.0) * 0.030;
-	float crisp = pow(nh, 28.0) * (0.10 + 0.90 * sel) * smoothstep(0.38, 0.92, tip) * 0.30;
-	SPECULAR_LIGHT += LIGHT_COLOR * sun * (soft + facing * crisp) * vec3(1.04, 1.02, 0.82) * 0.46;
+	float d = dot(normalize(NORMAL),LIGHT) + (lightness-0.5)*0.24;
+	float pool = smoothstep(-0.22,0.16,d);
+	float edge = smoothstep(0.53,0.78,d);
+	float through = pow(max(dot(-VIEW,LIGHT),0.0),3.0);
+	vec3 light_paint = vec3(0.18,0.22,0.25) + vec3(0.85,0.42,0.17)*pool
+		+ vec3(0.72,0.28,0.06)*edge + backlight_tint*vec3(1.55,0.77,0.2)*through*(0.36+lightness);
+	DIFFUSE_LIGHT += light_paint*LIGHT_COLOR*ATTENUATION/PI;
 }

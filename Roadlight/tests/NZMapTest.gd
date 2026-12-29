@@ -98,6 +98,7 @@ func _ready():
 	for mm in shore.batches.values():remaining+=mm.visible_instance_count
 	check(remaining==0,"shore batches empty beyond visibility range")
 	shore._update(car.position)
+	check_meadow(m)
 	# --- steering: full U-turn at low speed on the town pad ---
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose();p.seat()
 	await ticks(6)
@@ -177,3 +178,46 @@ func _ready():
 
 func height_y(m,x,z):return m.height_at(x,z)
 func cargo_count():return w.cargo.goods.size()
+
+func check_meadow(m):
+	var forest=m.get_node("MeadowGrove")
+	var sample
+	var expected=0
+	for cell in forest.tiles.values():
+		expected+=cell.size()
+		if sample==null:sample=cell[0]
+	check(expected>10000,"Forest is populated from the world seed")
+	var eye=sample[1].origin
+	forest._update(eye)
+	var rendered=0
+	var wanted=0
+	for cell in forest.tiles.values():
+		for entry in cell:
+			if eye.distance_to(entry[1].origin)<=forest.FAR:wanted+=1
+	for mm in forest.batches:rendered+=mm.visible_instance_count
+	check(rendered==wanted and forest.batches[sample[0]].visible_instance_count>0,"Forest near/far split draws each tree once")
+	forest._update(Vector3(0,2500,0))
+	var cleared=true
+	for mm in forest.batches:
+		if mm.visible_instance_count!=0:cleared=false
+	check(cleared,"Forest releases distant instances")
+	forest._update(car.position)
+	var field=m.grass_field
+	if field.headless:field._load_masks()
+	var counts={"bushes":0,"flowers":0}
+	var clear=true
+	for x in range(-17,20,3):
+		for z in range(-14,18,4):
+			var key=Vector2i(x,z)
+			var grid=field._build_edge_grid(x*16.,z*16.,12,16./12.)
+			var center=Vector3(x*16.+8.,0,z*16.+8.)
+			# The headless renderer returns identity for every MultiMesh
+			# transform. Validate the real poses before submitting them.
+			var poses=field._drift_poses(key,grid,center.x,center.z)
+			for group in counts:
+				counts[group]+=poses[group].size()
+				for pose in poses[group]:
+					var p=center+pose.origin
+					if not field._allowed(p.x,p.z):clear=false
+	print("MEADOW ",counts," trees ",expected)
+	check(counts.flowers>0 and counts.bushes>0 and clear,"Drifts and shrubs obey actual ground, road and water masks")

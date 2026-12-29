@@ -672,6 +672,70 @@ func _process(dt:float):
 	# build every frame with a small cost budget so the outer ring fills in quickly
 	_pump(MAX_BUILD_COST)
 
+# Per-chunk seed independent of both grass LODs. Sweeps cross tile boundaries;
+# compact plants only occupy the interior of the actual grass mask.
+const MeadowArt=preload("res://scripts/VegetationArt.gd")
+func _drift_poses(key:Vector2i,grid:Dictionary,cx:float,cz:float)->Dictionary:
+	var rng=RandomNumberGenerator.new()
+	rng.seed=hash(key)^0x477BA8
+	var flowers=[]
+	var bushes=[]
+	var palette=sin(cx*.041+cz*.084+1.7*sin(cx*.056))
+	var species=6 if palette>.26 else (3 if palette>-.49 else (5 if palette>-.93 else 4))
+	for i in 46:
+		var x=cx+rng.randf_range(-8.,8.)
+		var z=cz+rng.randf_range(-8.,8.)
+		var band=sin(.153*x+.307*z+1.53*sin(.16*x)+.83*sin(.061*z))
+		var field=band*.63+.37*sin(.29*x-.116*z+sin(.071*x))
+		if field<.4:continue
+		var shape=1.+field
+		for j in rng.randi_range(2,5):
+			var px=x+rng.randf_range(-1.48,1.48)
+			var pz=z+rng.randf_range(-.68,.68)-.39*(px-x)
+			if absf(px-cx)>8. or absf(pz-cz)>8.:continue
+			if not _spot_ok_grid(grid,px,pz) or _edge_profile(grid,px,pz).x<.78:continue
+			if not _allowed(px,pz):continue
+			var s=shape*rng.randf_range(.53,.81)
+			var rot=Basis(UP,rng.randf()*TAU).scaled(Vector3.ONE*s)
+			flowers.append(Transform3D(rot,Vector3(px-cx,map.height_at(px,pz)-.044,pz-cz)))
+	# Looser arcs of woody plants. Avoid tall sight blockers next to built lots.
+	var cover=sin(cx*.079+.84*sin(cz*.11))+sin(cz*.101+cx*.05)
+	if cover>.51 and not map.near_town(cx,cz,155.):
+		var a=cx+rng.randf_range(-4.,4.)
+		var b=cz+rng.randf_range(-4.,4.)
+		for i in rng.randi_range(3,7):
+			var x=a+cos(i*2.4)*i*.62
+			var z=b+sin(i*2.4)*i*.46
+			if not _spot_ok_grid(grid,x,z) or not _allowed(x,z) or map.near_road(x,z,3.2):continue
+			var s=rng.randf_range(.88,1.82)*(1.-i*.089)
+			var rot=Basis(UP,rng.randf()*TAU).scaled(Vector3.ONE*s)
+			bushes.append(Transform3D(rot,Vector3(x-cx,map.height_at(x,z)-.086,z-cz)))
+	return {"flowers":flowers,"species":species,"bushes":bushes,"bloom":3 if cover>1.05 else -1}
+
+func _drifts(key:Vector2i,grid:Dictionary,nodes:Array,cx:float,cz:float):
+	var patch=_drift_poses(key,grid,cx,cz)
+	if not patch.flowers.is_empty():
+		_plant_batch("Drift",MeadowArt.wildflowers(patch.species,true),patch.flowers,cx,cz,nodes,47.)
+	if not patch.bushes.is_empty():
+		_plant_batch("Briar",MeadowArt._get_shrub_mesh(posmod(key.x+key.y,3),patch.bloom),patch.bushes,cx,cz,nodes,103.)
+
+func _plant_batch(label:String,mesh:Mesh,poses:Array,cx:float,cz:float,nodes:Array,limit:float):
+	var mm=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.mesh=mesh
+	mm.instance_count=poses.size()
+	for i in poses.size():mm.set_instance_transform(i,poses[i])
+	var node=MultiMeshInstance3D.new()
+	node.name=label
+	node.position=Vector3(cx,0,cz)
+	node.multimesh=mm
+	node.extra_cull_margin=.25
+	node.cast_shadow=1 if label=="Briar" else 0
+	node.visibility_range_end=limit
+	node.visibility_range_end_margin=3.
+	add_child(node)
+	nodes.append(node)
+
 func _build_chunk(key:Vector2i, near:bool):
 	var x0=float(key.x)*CHUNK;var z0=float(key.y)*CHUNK
 	var cx=x0+CHUNK*0.5;var cz=z0+CHUNK*0.5
@@ -792,6 +856,7 @@ func _build_chunk(key:Vector2i, near:bool):
 		nodes.append(node)
 	# swap: add new nodes first, then release previous chunk nodes (no missing-frame square flash)
 	var prev=chunks.get(key,null)
+	_drifts(key,grid,nodes,cx,cz)
 	chunks[key]={"nodes":nodes,"near":near}
 	if prev!=null:
 		for n in prev.get("nodes",[]):

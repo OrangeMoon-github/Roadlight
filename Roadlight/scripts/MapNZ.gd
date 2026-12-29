@@ -1821,12 +1821,10 @@ func _build_vegetation():
 	var cyl=CylinderMesh.new();cyl.height=1.;cyl.top_radius=.44;cyl.bottom_radius=.5;cyl.radial_segments=6;cyl.material=StandardMaterial3D.new();cyl.material.albedo_color=Color("6a5846")
 	_meshes["trunk"]=cyl
 	var rng=RandomNumberGenerator.new();rng.seed=20261226
-	# ---- cold-climate conifer forest (Poly Haven CC0 sprites) ----
-	# Billboard quads keep full realistic Poly Haven foliage at a fraction of the geometry cost.
-	var quad=PolyTrees.quad()
+	# Retain the placement sequence (including the old sprite keys) so a
+	# change of art never rerolls the other seeded scenery.
 	var tree_batches={}
-	for key in PolyTrees.SPRITES: tree_batches[key]=[]
-	var tint_choices=[Color(0.96,1.0,0.99),Color(0.88,0.95,0.93),Color(1.0,0.98,0.91),Color(0.92,0.98,0.95)]
+	for key in PolyTrees.SPRITES: tree_batches[key]=PackedVector4Array()
 	var tries=0
 	var total=0
 	while total<42000 and tries<460000:
@@ -1855,9 +1853,8 @@ func _build_vegetation():
 		else:
 			key="fir_small_"+["a","b","c"][rng.randi()%3]
 			h=rng.randf_range(2.2,5.4)
-		var asp=PolyTrees.aspect(key)
-		var tf=Transform3D(Basis.from_scale(Vector3(h*asp,h,1.0)),Vector3(x,y-0.06,z))
-		tree_batches[key].append([tf,tint_choices[rng.randi()%tint_choices.size()]])
+		rng.randi() # Retain the old per-tree tint draw.
+		tree_batches[key].append(Vector4(x,y-.06,z,h))
 		total+=1
 	# understory: extra young firs & pines between the big trees
 	var young=0;var ytries=0
@@ -1876,8 +1873,8 @@ func _build_vegetation():
 		if y>520.0 or y<float(water_levels["sea"])+2.0:continue
 		var key="fir_small_"+["a","b","c"][rng.randi()%3] if rng.randf()<0.55 else "pine_small_"+["a","b","c"][rng.randi()%3]
 		var h=rng.randf_range(1.6,4.2)
-		var asp=PolyTrees.aspect(key)
-		tree_batches[key].append([Transform3D(Basis.from_scale(Vector3(h*asp,h,1.0)),Vector3(x,y-0.04,z)),tint_choices[rng.randi()%tint_choices.size()]])
+		rng.randi() # Retain the old per-tree tint draw.
+		tree_batches[key].append(Vector4(x,y-.04,z,h))
 		young+=1
 	# dense cold-climate conifer stands near towns / lake / foothills so forests read as real stands
 	var grove_centers=[]
@@ -1909,21 +1906,12 @@ func _build_vegetation():
 			else:
 				key="fir_small_"+["a","b","c"][rng.randi()%3]
 				h=rng.randf_range(2.2,5.0)
-			var asp=PolyTrees.aspect(key)
-			tree_batches[key].append([Transform3D(Basis.from_scale(Vector3(h*asp,h,1.0)),Vector3(x,y-0.06,z)),tint_choices[rng.randi()%tint_choices.size()]])
+			rng.randi() # Retain the old per-tree tint draw.
+			tree_batches[key].append(Vector4(x,y-.06,z,h))
 			placed+=1
-	# flush tree billboards (one MultiMesh per sprite variant; alpha-scissor opaque pass)
-	for key in tree_batches:
-		var list=tree_batches[key].filter(func(a):return !waka_shore.replaces(a[0].origin))
-		if list.is_empty():continue
-		var mm=MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.use_colors=true
-		mm.mesh=quad;mm.instance_count=list.size()
-		for i in list.size():
-			mm.set_instance_transform(i,list[i][0]);mm.set_instance_color(i,list[i][1])
-		var node=MultiMeshInstance3D.new();node.name="PolyTree_"+key
-		node.multimesh=mm;node.material_override=PolyTrees.material(key)
-		node.layers=1;node.cast_shadow=1
-		add_child(node)
+	var grove_renderer=preload("res://scripts/MeadowGrove.gd").new()
+	add_child(grove_renderer)
+	grove_renderer.setup(tree_batches,waka_shore)
 	# ---- Poly Haven deadwood: fallen trunks + dry branches (cold late-winter accents) ----
 	var dead_mat=PolyTrees.cold_bark_material("dead_tree_trunk_02_diff_1k.jpg","dead_tree_trunk_02_nor_gl_1k.jpg",Color(0.74,0.76,0.80))
 	var dry_mat=PolyTrees.cold_bark_material("dry_branches_medium_01_diff_2k.jpg","dry_branches_medium_01_nor_gl_2k.jpg",Color(0.76,0.74,0.76))

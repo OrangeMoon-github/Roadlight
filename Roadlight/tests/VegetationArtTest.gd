@@ -41,7 +41,13 @@ func _initialize():
 		check(fir.get_child_count()==1 and fir.get_child(0).mesh==Art._tree_lod_mesh(i,true),"Fir LOD %d"%i)
 		check(fir.get_child(0).mesh.get_aabb().encloses(fir.mesh.get_aabb()),"Fir atlas frame %d"%i)
 	for cell in [-1,3,4,5,6]:
-		check_mesh(Art._get_shrub_mesh(0,cell))
+		for i in 3:check_mesh(Art._get_shrub_mesh(i,cell))
+		if cell<3:continue
+		var flowers=Art.wildflowers(cell,true)
+		check_mesh(flowers)
+		check(flowers==Art.wildflowers(cell,true),"Meadow mesh cache")
+		check(flowers.surface_get_array_index_len(0)<=350*3,"Drift triangle budget")
+		check_mesh(Art.wildflowers(cell))
 	check_mesh(Art._build_planter_foliage(0.65,0.6,100))
 	check_mesh(Art.flower_clump(parent,Vector3.ZERO).mesh)
 	parent.free()
