@@ -13,6 +13,86 @@ var payload_id="plain"
 var tint=Color("d6a35e")
 var incoming=Vector3.ZERO
 
+var head_id="open"
+var vented=false
+static var strip_mesh:ArrayMesh
+
+func process_round(head:Dictionary):
+	head_id=head.id
+	if head_id=="fries":
+		if !strip_mesh:strip_mesh=preload("res://scripts/Geo.gd").rounded(Vector3(.042,.042,.256),.009)
+		mesh.mesh=strip_mesh
+		mesh.scale=Vector3.ONE
+		mesh.material_override.albedo_color=tint.lerp(Color("ffcd58"),.47)
+		get_child(0).shape.radius=.027
+	elif head_id!="open":
+		var skin=mesh.material_override
+		var hue=Color(head.color)
+		skin.albedo_color=tint.lerp(hue,.65)
+		skin.emission_enabled=true
+		skin.emission=hue
+		skin.emission_energy_multiplier=.52
+		var band=TorusMesh.new()
+		band.inner_radius=.075
+		band.outer_radius=.097
+		band.rings=16
+		band.ring_segments=6
+		var collar=MeshInstance3D.new()
+		collar.mesh=band
+		collar.rotation.x=PI*.5
+		collar.material_override=skin
+		mesh.add_child(collar)
+
+# Only the first contact vents the jacket, even with a bouncing green potato.
+func _vent(at:Vector3,speed:float):
+	vented=true
+	var query=PhysicsShapeQueryParameters3D.new()
+	var sphere=SphereShape3D.new()
+	sphere.radius=3.
+	query.shape=sphere
+	query.transform.origin=at
+	query.collision_mask=4|64
+	var seen={}
+	var space=get_world_3d().direct_space_state
+	for hit in space.intersect_shape(query,48):
+		var body=hit.collider
+		if !(body is RigidBody3D) or body.freeze or seen.has(body):continue
+		seen[body]=true
+		var offset=body.global_position-at
+		var power=clampf(speed*2.,12.,102.)*clampf(1.-offset.length()/3.,0.,1.)
+		if power<=0.:continue
+		var barrier=PhysicsRayQueryParameters3D.create(at,body.global_position,1|2|32)
+		if space.intersect_ray(barrier):continue
+		var away=(offset.normalized()+Vector3.UP*.48).normalized()
+		if body.has_method("take_hit"):
+			if !body.dead:
+				body.pending_impulses.append([away*power,Vector3.DOWN*.21])
+				body.stagger=maxf(body.stagger,.55)
+				body.sleeping=false
+		else:body.apply_central_impulse(away*minf(power,body.mass*12.))
+	# Expanding vapour ring follows the pressure front.
+	var ring=MeshInstance3D.new()
+	var torus=TorusMesh.new()
+	torus.inner_radius=.955
+	torus.outer_radius=1.045
+	torus.rings=48
+	torus.ring_segments=6
+	ring.mesh=torus
+	var steam=StandardMaterial3D.new()
+	steam.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	steam.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	steam.albedo_color=Color("ffe4ba")
+	ring.material_override=steam
+	ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(ring)
+	ring.global_position=at+Vector3.UP*.06
+	ring.scale=Vector3.ONE*.12
+	var t=ring.create_tween().set_parallel()
+	t.tween_property(ring,"scale",Vector3(3.,.55,3.),.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(steam,"albedo_color:a",0.,.32)
+	t.chain().tween_callback(ring.queue_free)
+	world.combat.impact_fx(at,speed,true,Vector3.UP,Color("fff0dd"))
+
 func set_payload(payload:Dictionary):
 	payload_id=payload.id
 	tint=Color(payload.color)
@@ -132,15 +212,22 @@ func _physics_process(dt:float):
 func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 	if splatted:return
 	var speed:=maxf(linear_velocity.length(),incoming.length())
+	if head_id=="kettle" and !vented:_vent(point,speed)
 	if body!=null and body.has_method("take_hit"):
 		if body.dead:
 			_splat(point,true)
 			return
-		# ---- damage is decided purely by THIS projectile's own kinetic energy E = 1/2 m v^2 ----
+		# Kinetic damage plus the brittle bonus on the first follow-up.
 		var speed_now:float=linear_velocity.length()
 		var dir:Vector3=linear_velocity.normalized() if speed_now>.1 else -global_transform.basis.z
 		var kinetic:float=0.5*mass*speed_now*speed_now
-		var damage:float=clampf(kinetic*damage_scale,3.0,140.0)
+		var damage:float=clampf(kinetic*damage_scale,.6 if head_id=="fries" else 3.,140.)
+		var shattered=body.has_method("shatter") and body.frost>0.
+		if shattered:
+			body.shatter()
+			damage+=24.
+		elif head_id=="brine" and body.has_method("chill"):
+			body.chill()
 		# momentum transfer follows the projectile's own momentum (mass * velocity)
 		var impulse:Vector3=linear_velocity*mass*.94
 		var rel:Vector3=body.to_local(point)

@@ -47,7 +47,6 @@ func _ready():
 	map_tex = load("res://data/map/nz_south_map_ui.png")
 	font=UI.TYPE
 	font_bold=UI.TYPE
-	UI.appear(self,1.)
 	for plate in [live_plate,cursor_plate]:
 		add_child(plate)
 		plate.strength=.78
@@ -94,7 +93,7 @@ func open():
 	if world.tablet and world.tablet.opened:
 		world.tablet.toggle(false)
 	opened = true
-	visible = true
+	UI.window(self,true,.953)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	zoom = 1.0
 	pan = Vector2.ZERO
@@ -111,7 +110,7 @@ func close():
 	opened = false
 	live_plate.dismiss(true)
 	cursor_plate.dismiss(true)
-	visible = false
+	UI.window(self,false,.953)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dragging = false
 	if world and world.active and !world.paused:
@@ -302,7 +301,7 @@ func _draw_marker(pos: Vector2, yaw: float, col: Color, label: String, sub: Stri
 		_txt(Vector2(lx + 10.0, ly + 34.0), sub, 12, Color(col.lightened(0.25), 0.95))
 
 func _draw():
-	if !opened:
+	if !opened and !get_meta("exiting",false):
 		return
 	_layout()
 	var W = size.x

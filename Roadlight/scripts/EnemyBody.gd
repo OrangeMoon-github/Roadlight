@@ -141,6 +141,29 @@ func _build_bar():
 	bar_fill_mat.render_priority=2
 	bar_root.add_child(trail_bar)
 
+var frost=0.
+var crystals:Node3D
+
+func chill():
+	frost=2.5
+	if !is_instance_valid(crystals):
+		crystals=G.group(visual)
+		for i in 11:
+			var a=i*2.4
+			var ice=G.oval(crystals,Vector3(cos(a)*.28,-.5+i*.085,sin(a)*.24),
+				Vector3(.17,.30+.11*cos(a),.15),"85e4f4" if i%2 else "ddfaff")
+			ice.rotation.z=.54*sin(a)
+			ice.rotation.x=.43*cos(a)
+	crystals.show()
+	attack_anim=0.
+	attack_cd=maxf(attack_cd,.45)
+
+func shatter():
+	frost=0.
+	if crystals:crystals.hide()
+	stagger=maxf(stagger,.86)
+	world.combat.impact_fx(global_position,35.,true,Vector3.UP,Color("68deff"))
+
 func gum_up(at:Vector3):
 	sticky=2.6
 	if !is_instance_valid(gum):
@@ -221,6 +244,8 @@ func _physics_process(dt:float):
 	flinch=(flinch+v*dt)*a
 	flinch_rate=(flinch_rate-v*15.*dt)*a
 	guard_time=maxf(guard_time-dt,0.)
+	frost=maxf(frost-dt,0.)
+	if crystals and frost<=0.:crystals.hide()
 	sticky=maxf(sticky-dt,0.)
 	if gum and sticky<=0.:gum.hide()
 	# health bar follows the body
@@ -230,7 +255,8 @@ func _physics_process(dt:float):
 		if guard_time<=0.:delayed_hp=move_toward(delayed_hp,ratio,dt*1.36)
 		trail_bar.scale.x=delayed_hp
 		bar_fill.scale.x=ratio
-		if ratio>.5:bar_fill_mat.albedo_color=Color("ffbc52")
+		if frost>0.:bar_fill_mat.albedo_color=Color("76e6ff")
+		elif ratio>.5:bar_fill_mat.albedo_color=Color("ffbc52")
 		elif ratio>.25:bar_fill_mat.albedo_color=Color("ff9a4d")
 		else:bar_fill_mat.albedo_color=Color("ff6a4b")
 		var cam=get_viewport().get_camera_3d()
@@ -243,7 +269,7 @@ func _physics_process(dt:float):
 	move_anim=lerpf(move_anim,1.0 if moving else 0.0,1.0-exp(-dt*7.0))
 	walk_phase+=dt*(4.4+spd*2.2)
 	_animate_visual()
-	if stagger>0.03 or global_basis.y.y<.62:return
+	if frost>0. or stagger>0.03 or global_basis.y.y<.62:return
 	# pick nearest available player (not inside RV / sleeping)
 	var target:Node3D=null
 	var best:=1e9

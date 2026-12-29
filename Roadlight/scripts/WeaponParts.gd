@@ -1,13 +1,19 @@
 extends RefCounted
-## Seven workbench slots. Old three-slot loadouts inherit the other defaults.
+## Eight workbench slots. Old three-slot loadouts inherit the other defaults.
 ## All stats are data-driven so assembling parts changes velocity, kinetic damage, arc, spread, fire mode & capacity.
-const SLOTS=["barrel","body","mag","sight","stock","payload","finish"]
-const SLOT_NAMES={"barrel":"枪管","body":"枪身","mag":"供弹仓","sight":"瞄具","stock":"后托","payload":"薯弹","finish":"涂装"}
+const SLOTS=["barrel","body","mag","sight","stock","payload","finish","head"]
+const SLOT_NAMES={"barrel":"枪管","body":"枪身","mag":"供弹仓","sight":"瞄具","stock":"后托","payload":"薯弹","finish":"涂装","head":"加工头"}
 const BASE_VELOCITY=28.0
 const BASE_MASS=0.8
 const BASE_GRAVITY=1.0
 const DAMAGE_COEFF=0.082
 const PARTS={
+	"head":[
+		{"id":"open","name":"原装管口","desc":"保留整颗薯弹和原有弹道。","delay":1.0,"pieces":1,"color":"daa55d"},
+		{"id":"fries","name":"薯条切刀","desc":"一薯切五条 · 腰射横扫，机瞄竖切。每条独立碰撞，保留薯种效果。","delay":1.28,"pieces":5,"color":"ffd676"},
+		{"id":"brine","name":"冰盐冷凝套","desc":"直击冻住傀儡 2.5 秒 · 再次命中碎冰，额外造成 24 伤害。","delay":1.24,"pieces":1,"color":"6eebff"},
+		{"id":"kettle","name":"汽鸣壶嘴","desc":"首次撞击释放蒸汽 · 推开 3 米内的傀儡和松散物件，蓄压提高推力。","delay":1.36,"pieces":1,"color":"ff9161"}
+	],
 	"barrel":[
 		{"id":"barrel_single","name":"透明玻璃单管","desc":"短玻璃枪管 · 单发 · 初速 ×1.00（默认）","pellets":1,"vel":1.00,"spread":0.012,"cycle":1.00,"pump":false},
 		{"id":"barrel_multi","name":"三管集束","desc":"三根玻璃管 · 齐射最多 3 粒（受弹仓限制）· 初速 ×0.90","pellets":3,"vel":0.90,"spread":0.050,"cycle":1.35,"pump":false},
@@ -17,6 +23,7 @@ const PARTS={
 		{"id":"body_single","name":"单发机匣","desc":"每次点击发射一发（默认）","full_auto":false,"vel":1.00,"fire_delay":0.42,"spread":1.00},
 		{"id":"body_auto","name":"连发机匣","desc":"按住左键连续发射 · 间隔更短 · 散布 ×1.25","full_auto":true,"vel":1.00,"fire_delay":0.22,"spread":1.25},
 		{"id":"body_pressure","name":"增压机匣","desc":"初速 ×1.18 · 动能/伤害/射程更高 · 射速稍慢","full_auto":false,"vel":1.18,"fire_delay":0.52,"spread":0.95},
+		{"id":"bellows","name":"手风琴风箱","desc":"按住左键蓄压，松开发射 · 轻点近抛，蓄满提高初速与冲击。面板按满压计算。","full_auto":false,"vel":1.45,"fire_delay":.32,"spread":.90},
 	],
 	"mag":[
 		{"id":"mag_single","name":"单发弹仓","desc":"弹容 1 · 换弹 0.62s（默认单发）","capacity":1,"reload":0.62},
@@ -45,7 +52,7 @@ const PARTS={
 		{"id":"night","name":"深夜航线","desc":"墨蓝珐琅、灰蓝握片与银镍包边。","shell":"263352","trim":"729298","metal":"c5d9e3"}
 	]
 }
-const DEFAULTS={"barrel":"barrel_single","body":"body_single","mag":"mag_single","sight":"iron","stock":"bare","payload":"plain","finish":"quay"}
+const DEFAULTS={"barrel":"barrel_single","body":"body_single","mag":"mag_single","sight":"iron","stock":"bare","payload":"plain","finish":"quay","head":"open"}
 
 static func normalize(raw:Dictionary)->Dictionary:
 	var result=DEFAULTS.duplicate()
@@ -59,10 +66,14 @@ static func assemble(raw:Dictionary)->Dictionary:
 	var sight=part("sight",config.sight)
 	var stock=part("stock",config.stock)
 	var ammo=part("payload",config.payload)
+	st.head=part("head",config.head)
+	st.pieces=st.head.pieces
+	st.charge=config.body=="bellows"
+	st.fire_delay*=st.head.delay
 	st.mass=ammo.kg
 	st.velocity*=ammo.vel
 	st.kinetic=.5*st.mass*st.velocity*st.velocity
-	st.damage=clampf(st.kinetic*DAMAGE_COEFF,3.,140.)
+	st.damage=clampf(st.kinetic*DAMAGE_COEFF/st.pieces,3./st.pieces,140.)
 	st.volley=mini(st.pellets,st.capacity)
 	st.payload=ammo
 	st.ads_time=.155/(sight.raise*stock.raise)
@@ -71,6 +82,7 @@ static func assemble(raw:Dictionary)->Dictionary:
 	st.kick=stock.kick*sqrt((st.mass*st.velocity)/(BASE_MASS*BASE_VELOCITY))
 	st.recovery=stock.recover
 	st.mode="连发" if st.full_auto else ("泵动" if st.pump else "单发")
+	if st.charge:st.mode="蓄压"
 	if st.pellets>1:st.mode+=" · 每次最多 %d 粒"%st.volley
 	return st
 

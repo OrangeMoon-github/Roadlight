@@ -273,7 +273,7 @@ func start(load_save=false):
 	var host=create_player(1)
 	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
-	toast("G 装配 · H 小锤 · V 焊枪 · X 土豆炮 · P 测试场 · Tab 轮盘")
+	toast("给土豆发射器腾出 3 × 2 格后自动补发" if host.life.launcher_pending else "Tab 背包 · 点击土豆发射器分配收藏键 · 长按 Tab 轮盘 · P 测试场")
 
 func play():
 	_cancel_sleep_skip()
@@ -300,12 +300,16 @@ func _sync_view_ui()->void:
 
 func bench_access(p,k:int)->bool:
 	if !active or p==null or p!=combat.local_player() or p.sleeping or p.driving() or p.held>=0 or p.climb!=0.:return false
+	if !p.life.has_kind(p.life.LAUNCHER):return false
 	if combat.arena_active:return k==-1
 	if k<0 or k>=car.cabin.pieces.size() or car.cabin.def_of(k).id!="launcher_bench":return false
 	var item=car.cabin.pieces[k]
 	return item.placed and item.hp>0 and car.cabin.hit(p)==k and car.target(p)==""
 
 func open_bench(p,k:int):
+	if p and !p.life.has_kind(p.life.LAUNCHER):
+		note(p,"请先把土豆发射器放进随身背包")
+		return
 	if !bench_access(p,k):return
 	bench_id=k
 	car.cabin.work.cancel(p)
@@ -314,7 +318,7 @@ func open_bench(p,k:int):
 	ui.weapon_panel.begin(combat.parts,combat.arena_active)
 
 func close_bench(apply:bool):
-	if !ui.weapon_panel.visible:return
+	if !paused or !ui.weapon_panel.visible:return
 	if apply:
 		if !bench_access(combat.local_player(),bench_id):
 			ui.weapon_panel.status.text="改造台已不可用，请取消并重新靠近"
@@ -323,18 +327,14 @@ func close_bench(apply:bool):
 			ui.weapon_panel.status.text="未能保存配置，请检查存档目录"
 			return
 	bench_id=-1
-	ui.show_weapon_panel(false)
 	pause_game(false)
 
 func pause_game(value):
+	if value and combat:combat.cancel_charge()
 	if value and world_map:world_map.close()
 	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
-	ui.pause_layer.visible=value
-	if !value and ui!=null:
-		ui.show_view_settings(false)
-		ui.show_weapon_panel(false)
-		ui.pause_dialog.visible=true
+	ui.show_pause(value)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func finish(reason):
@@ -611,6 +611,8 @@ func item_command(p,action,code):
 			utility.drop_meta[str(supplies.dropped.back()[5])]=inv.stats(inv.items[index])
 			inv.erase_item(index)
 			note(p,room.Inventory.NAMES[kind]+" 已放在附近 · 对准按 E 捡回")
+	p.life.deliver_launcher()
+	if p==combat.local_player() and combat.cannon_active and !p.life.launcher_ready():combat.set_cannon(false)
 	if !p.life.has_kind(6):
 		p.hammer=false
 		p.plan=-1
@@ -769,6 +771,9 @@ func act(p,action,cell):
 	SaveSystem.save_station(grid,cargo)
 
 func issue(action,cell):
+	if !multiplayer.is_server() and action=="slot" and cell in range(4):
+		var me=combat.local_player()
+		if me and !me.cook:utility.equip(me,me.life.favorites[cell])
 	if multiplayer.is_server():queued.append([1,action,cell,look])
 	else:request.rpc_id(1,action,cell,look)
 
@@ -794,7 +799,9 @@ func _unhandled_input(e):
 				KEY_Q,KEY_ESCAPE:_close_sleep_picker(true)
 		return
 	if active and !e.is_pressed():
-		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:issue("end_grab",0)
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+			issue("end_grab",0)
+			if combat.charging:combat.release_trigger(combat.local_player())
 		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
 	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
 	if active and !paused and !tablet.opened and kit.input_event(e):return
@@ -827,13 +834,13 @@ func _unhandled_input(e):
 				combat.toggle_arena(me)
 			return
 		if e.keycode==KEY_X:
-			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
-				combat.toggle(me)
+			if combat.cannon_active:combat.set_cannon(false)
+			else:toast("Tab 背包 · 点击土豆发射器分配收藏键，再按 1–4 取出")
 			return
 		if e.keycode==KEY_R and combat!=null and combat.cannon_active:
 			combat.start_reload()
 			return
-		if combat!=null and combat.cannon_active and e.keycode in [KEY_TAB,KEY_B,KEY_G,KEY_H,KEY_V]:
+		if combat!=null and combat.cannon_active and e.keycode in [KEY_TAB,KEY_B,KEY_G,KEY_H,KEY_V,KEY_C]:
 			combat.set_cannon(false)
 		if e.keycode in [KEY_TAB,KEY_B]:
 			if !me.sleeping and !me.driving() and me.climb==0.:
@@ -850,7 +857,7 @@ func _unhandled_input(e):
 		match e.button_index:
 			MOUSE_BUTTON_LEFT:
 				if combat!=null and combat.cannon_active:
-					combat.fire(me)
+					combat.trigger(me)
 					return
 				action="grab"
 			MOUSE_BUTTON_RIGHT:
@@ -1022,7 +1029,7 @@ func _process(dt):
 			ui.bottom.text=combat.hud_controls(true)
 		else:
 			ui.detail.text="战斗测试场  ·  独立测试空间"
-			ui.bottom.text="X 土豆炮     P 返回房车"
+			ui.bottom.text="按收藏键或长按 Tab 取出发射器    P 返回房车" if p.life.launcher_ready() else "Tab 背包 · 点击发射器分配收藏键    P 返回房车"
 	elif combat!=null and combat.cannon_active and !p.hammer:
 		ui.detail.text=combat.hud_status()
 		ui.bottom.text=combat.hud_controls(false)

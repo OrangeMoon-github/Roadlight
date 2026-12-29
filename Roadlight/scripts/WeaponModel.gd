@@ -53,6 +53,12 @@ static func _ensure_mats():
 	glass.set_shader_parameter("sun_glint",0.0)
 	glass.set_shader_parameter("ssr_strength",0.0)
 	mats["glass"]=glass
+	for pair in [["hot","ff903b"],["ice","67eaff"]]:
+		var mat=_std(pair[1],.21,.18,.7)
+		mat.emission_enabled=true
+		mat.emission=Color(pair[1])
+		mat.emission_energy_multiplier=1.65
+		mats[pair[0]]=mat
 
 static func _part(parent:Node3D,pos:Vector3,size:Vector3,mat:String,rad:=0.012,rot:=Vector3.ZERO)->MeshInstance3D:
 	var mi=MeshInstance3D.new()
@@ -244,6 +250,9 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 		_cyl(barrel,Vector3(0,.028,-.285),.071,.012,"chrome",Vector3(PI*.5,0,0),28)
 		# minimalist slim polymer foregrip with brass end trim (skipped when a tube mag replaces it)
 		if m_id!="mag_tube":
+			for z in [-.285,-.39]:
+				_ring(barrel,Vector3(0,.028,z),.067,.074,"brass")
+				_part(barrel,Vector3(0,-.051,z),Vector3(.061,.046,.023),"gunmetal_dark",.005)
 			_part(barrel,Vector3(0,-.088,-.31),Vector3(.090,.062,.215),"polymer",.022)
 			_part(barrel,Vector3(0,-.120,-.398),Vector3(.086,.012,.024),"brass",.004)
 			_part(barrel,Vector3(0,-.120,-.300),Vector3(.086,.010,.014),"gunmetal_dark",.003)
@@ -304,6 +313,9 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 		_cyl(mag,Vector3(.098,.030,-.085),.025,.010,"brass",Vector3(0,0,PI*.5),24)
 		_cyl(mag,Vector3(.103,.030,-.085),.012,.008,"steel",Vector3(0,0,PI*.5),16)
 		_part(mag,Vector3(.098,.078,-.085),Vector3(.008,.012,.032),"brass",.003)
+	var head=_processing_head(parent,kit.head,muzzle_z,b_id=="barrel_multi")
+	muzzle_z-={"open":0.,"fries":.105,"brine":.155,"kettle":.22}[kit.head]
+	var bellows=_bellows(parent) if bo_id=="bellows" else null
 	var stock=G.group(parent)
 	stock.name="Stock"
 	_finish_stock(stock,kit.stock)
@@ -317,7 +329,7 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 				mi.position-=rotor.position
 	var rounds=barrel.get_children().filter(func(n):return str(n.name).begins_with("Chamber"))
 	var feeds=mag.get_children().filter(func(n):return str(n.name).begins_with("Round"))
-	return {"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
+	return {"head":head,"bellows":bellows,"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
 
 static func _optic(p:Node3D,id:String):
 	var survey=id=="survey"
@@ -394,3 +406,79 @@ static func _instrument(p:Node3D,accent:String):
 		for i in 5:
 			_part(p,Vector3(.074*side,-.055,.068-i*.026),Vector3(.009,.036,.011),"gunmetal_dark",.003,Vector3(.24,0,0))
 	return needle
+
+# Common bayonet thread. The cutter rotates a quarter turn when sighted.
+static func _processing_head(parent,id:String,z:float,triple:bool):
+	var stage=G.group(parent)
+	stage.name="ProcessingHead"
+	var nose=G.group(stage,Vector3(0,.028,z))
+	if id=="open":return nose
+	var r=.111 if triple else .078
+	var reach=.105 if id=="fries" else .155
+	var paint="steel" if id=="brine" else "gunmetal"
+	_sleeve(nose,Vector3(0,0,-reach*.50),r,reach,paint)
+	for end in [.003,-reach]:
+		_ring(nose,Vector3(0,0,end),r-.009,r+.009,"brass")
+		_ring(nose,Vector3(0,0,end-.009),r-.004,r+.002,"gunmetal_dark")
+	_cyl(nose,Vector3(0,0,-reach+.007),r-.005,.004,"bore")
+	for j in 12:
+		var spoke=G.group(nose)
+		spoke.rotation.z=TAU*j/12.
+		_cyl(spoke,Vector3(0,r-.003,-reach-.006),.0035,.008,"steel",Vector3(PI*.5,0,0),6)
+		if id=="fries":
+			_part(spoke,Vector3(0,r,-.052),Vector3(.019,.014,.068),"wood" if j%2 else "cream",.004)
+		elif id=="kettle":
+			_part(spoke,Vector3(0,r,-.070),Vector3(.024,.013,.108),"gunmetal_dark",.005)
+			_part(spoke,Vector3(0,r+.007,-.069),Vector3(.011,.004,.078),"hot",.002)
+	if id=="fries":
+		for j in [-3,-1,1,3]:
+			var x=r*j*.18
+			_part(nose,Vector3(x,0,-reach-.007),Vector3(.004,1.76*sqrt(r*r-x*x),.021),"steel",.001)
+		for j in [-1,1]:
+			_part(nose,Vector3(j*(r+.009),0,-.05),Vector3(.016,.042,.058),"brass",.006)
+		return nose
+	if id=="brine":
+		for i in 7:
+			_ring(nose,Vector3(0,0,-.025-.017*i),r-.004,r+.008,"gunmetal_dark" if i%2 else "steel")
+		# Two fluted inspection vials with ice inside the glass.
+		for flank in [-1,1]:
+			var x=flank*(r+.019)
+			var vial=G.group(nose,Vector3(x,0,-.076))
+			_cyl(vial,Vector3.ZERO,.022,.120,"glass")
+			_cyl(vial,Vector3.ZERO,.014,.108,"ice")
+			for side in [-1,1]:
+				_cyl(vial,Vector3(0,0,side*.057),.027,.022,"brass")
+				_oval(vial,Vector3(0,0,side*.065),Vector3(.043,.043,.024),"gunmetal")
+			for i in 5:
+				_part(vial,Vector3(flank*.021,0,-.032+i*.016),Vector3(.003,.011 if i%2 else .02,.003),"cream",.001)
+		_ring(nose,Vector3(0,0,-reach-.004),r*.69,r*.8,"ice")
+	else:
+		# Flared steam bell and a pair of squat pressure whistles.
+		var bell=G.group(nose,Vector3(0,0,-reach-.033))
+		_sleeve(bell,Vector3.ZERO,r,.064,"brass")
+		var wall=bell.get_child(0)
+		wall.mesh.bottom_radius=r*1.23
+		wall.mesh.top_radius=r*.79
+		_ring(bell,Vector3(0,0,-.032),r*1.17,r*1.28,"brass")
+		for side in [-1,1]:
+			var valve=G.group(nose,Vector3(side*(r+.022),0,-.075))
+			_cyl(valve,Vector3.ZERO,.026,.097,"brass",Vector3.ZERO)
+			for h in [-.037,.02,.041]:
+				_cyl(valve,Vector3(0,h,0),.027,.009,"gunmetal_dark",Vector3.ZERO)
+			_oval(valve,Vector3(0,.051,0),Vector3(.053,.026,.053),"wood")
+	return nose
+
+static func _bellows(parent):
+	var rack=G.group(parent,Vector3(-.121,.05,.004))
+	for z in [-.104,.097]:
+		_part(rack,Vector3(.017,0,z),Vector3(.091,.079,.019),"brass",.008)
+		_cyl(rack,Vector3(0,0,z),.049,.014,"gunmetal")
+	for y in [-.034,.034]:
+		_cyl(rack,Vector3(-.029,y,.003),.005,.21,"steel")
+	var concertina=G.group(rack,Vector3(0,0,-.092))
+	_cyl(concertina,Vector3(0,0,.087),.030,.174,"polymer_soft")
+	for j in 8:
+		_ring(concertina,Vector3(0,0,.011+.021*j),.024,.043,"wood" if j%2 else "polymer_soft")
+	_cyl(concertina,Vector3(0,0,.18),.043,.015,"brass")
+	_cyl(rack,Vector3(0,0,.105),.023,.018,"hot")
+	return concertina

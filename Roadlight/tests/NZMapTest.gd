@@ -162,6 +162,8 @@ func _ready():
 	check(inv.distance_to(Vector2(7.95,7.0875))<0.01,"map screen coordinates round-trip with cursor coordinates")
 	var ev_m2=InputEventKey.new();ev_m2.keycode=KEY_M;ev_m2.pressed=true;Input.parse_input_event(ev_m2)
 	await ticks(3)
+	check(!w.world_map.opened and w.world_map.mouse_filter==Control.MOUSE_FILTER_IGNORE,"M releases map input immediately")
+	await ticks(13)
 	check(!w.world_map.opened and !w.world_map.visible,"M closes the world map")
 	# save carries maps + car position in new world
 	GameState.unlock_map("nz_north");GameState.parked=true

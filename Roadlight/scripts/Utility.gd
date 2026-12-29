@@ -345,6 +345,7 @@ func cook(p,key):
 	return room.QUALITY[grade]+" · "+bag.NAMES[kind]+" 已放入背包"
 
 func tool(p):
+	if w.combat and w.combat.cannon_active and p==w.combat.local_player():return p.life.LAUNCHER
 	if p.hammer:return 6
 	if p.gear==w.rig.WELD:return 7
 	if p.wire_tool:return 8
@@ -352,6 +353,9 @@ func tool(p):
 
 func equip(p,k):
 	if !p.life.has_kind(k) or p.driving() or p.held>=0 or p.sleeping or p.climb:return
+	if k==p.life.LAUNCHER and !p.life.launcher_ready():return
+	if w.combat and p==w.combat.local_player():
+		w.combat.set_cannon(k==p.life.LAUNCHER)
 	p.pin_a=-1
 	p.plan=-1
 	p.spin=false
@@ -397,14 +401,16 @@ func action(p,key,value):
 		return true
 	if key=="favorite":
 		var k=value/4
-		if k not in [5,6,7,8] or !p.life.has_kind(k):return true
+		if k not in p.life.EQUIPMENT or !p.life.has_kind(k):return true
 		var prev=p.life.favorites.find(k)
 		if prev>=0:p.life.favorites[prev]=p.life.favorites[value%4]
 		p.life.favorites[value%4]=k
 		w.note(p,"已收藏 · "+str(value%4+1))
 		return true
 	if key=="slot" and value in range(4):
-		equip(p,p.life.favorites[value])
+		var kind=p.life.favorites[value]
+		if !p.life.has_kind(kind):w.note(p,"该收藏装备不在背包中")
+		else:equip(p,kind)
 		return true
 	if key in ["hammer","rig","weld","wire"]:
 		var k={"hammer":6,"rig":5,"weld":7,"wire":8}[key]

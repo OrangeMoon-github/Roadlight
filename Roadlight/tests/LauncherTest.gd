@@ -25,7 +25,7 @@ func tick(n=1):
 
 func _ready():
 	enumerate_parts(0,{})
-	check(combinations==2916 and failed==0,"all 2916 builds resolve")
+	check(combinations==15552 and failed==0,"all 15552 builds resolve")
 	check(Parts.normalize({"body":"body_auto","finish":"unknown"}).body=="body_auto" and Parts.normalize({}).sight=="iron","old configs retain valid slots")
 	var k=DB.furniture_index("launcher_bench")
 	check(Pack.cargo_id(k)==26 and Pack.piece_id(26)==k and Cargo.weight(26)==29.,"bench crate maps to furniture 20")
@@ -38,6 +38,7 @@ func _ready():
 	await tick(6)
 	var p=w.players[1]
 	var c=w.combat
+	equipment_test(p,c)
 	var room=w.car.cabin
 	var panel=w.ui.weapon_panel
 	c.config_path="user://launcher_test_%d.cfg"%OS.get_process_id()
@@ -83,6 +84,12 @@ func _ready():
 	var disk=ConfigFile.new()
 	check(!w.paused and c.parts.payload=="rubber" and disk.load(c.config_path)==OK and disk.get_value("weapon","stock")=="spring","confirm persists all choices")
 	c.ammo_in_mag=2
+	w.act(p,"favorite",p.life.LAUNCHER*4+2)
+	w.act(p,"slot",2)
+	check(c.cannon_active and p.life.has_kind(p.life.LAUNCHER) and w.utility.tool(p)==p.life.LAUNCHER,"favorite equips without freeing tiles")
+	w.act(p,"slot",1)
+	check(!c.cannon_active and p.hammer,"regular tool replaces weapon")
+	w.act(p,"slot",2)
 	c.enter_arena(p)
 	await tick(3)
 	if c.arena_active:
@@ -115,8 +122,85 @@ func _ready():
 		enemy.take_hit(enemy.global_position+Vector3.UP*.42,Vector3.RIGHT,Vector3.RIGHT*75.,48.,150.,1.55,true)
 		await tick(5)
 		check(enemy.dead and enemy.pending_impulses.is_empty() and enemy.linear_velocity.x>1.,"fatal impulse survives death")
+		head_test(w,p,c)
 		c.exit_arena()
 		check(c.parts==saved and c.ammo_in_mag==2,"leaving arena restores road build and ammo")
 	else:check(false,"enter arena")
 	print("LAUNCHER DONE failed=",failed)
 	get_tree().quit(1 if failed else 0)
+
+func equipment_test(p,c):
+	var bag=p.life
+	var kind=bag.LAUNCHER
+	var row=[kind,16,0]
+	var index=bag.items.find(row)
+	check(index>=0 and bag.bounds(row).size==Vector2i(3,2) and bag.fits(row,index),"physical launcher starts inside pack")
+	check(!bag.consume(index) and !bag.drink(kind),"launcher is equipment, not a bottle")
+	c.set_cannon(true)
+	check(!c.cannon_active,"cannot draw without a favorite")
+	var locker=preload("res://scripts/Inventory.gd").new()
+	var code=bag.command(0,0,1,row,0,1)
+	check(bag.transfer(bag,locker,code) and locker.bounds(locker.items[0]).size==Vector2i(2,3),"rotate into cabinet")
+	var again=preload("res://scripts/Survival.gd").new()
+	again.sync(bag.pack())
+	check(!again.has_kind(kind) and !again.launcher_pending,"save with stowed weapon never duplicates it")
+	var legacy=bag.pack().slice(0,12)
+	again.sync(legacy)
+	check(again.has_kind(kind) and !again.launcher_ready(),"legacy inventory gains one unfavorited weapon")
+	legacy[3]=PackedByteArray([254,0])
+	for i in 40:legacy[3].append_array(PackedByteArray([9,i,0,100]))
+	again.sync(legacy)
+	check(again.launcher_pending and again.items.size()==40,"migration never deletes items from a full bag")
+	for i in [10,9,8,2,1,0]:again.erase_item(i)
+	again.deliver_launcher()
+	check(again.has_kind(kind) and !again.launcher_pending,"pending weapon delivered after space clears")
+	check(bag.transfer(bag,locker,bag.command(0,1,0,[kind,0,1],16,0)),"inventory transfer round trip")
+	var supplies=c.w.supplies
+	bag.erase_item(bag.items.find(row))
+	supplies.sync_drops([[kind,0,0.,3.,0.]])
+	check(supplies.loose.size()==1 and supplies.loose[0].find_child("Barrel",true,false)!=null,"dropped launcher has world geometry")
+	supplies.recover(p,0)
+	check(bag.has_kind(kind) and supplies.loose.is_empty(),"launcher can be picked back up")
+
+func head_test(w,p,c):
+	var target=c.enemies[1]
+	c.parts=Parts.normalize({"head":"brine","mag":"mag_drum"})
+	c._on_parts_changed()
+	check(c.fire(p),"ice shot")
+	var pt=target.global_position
+	c.projectiles.back()._handle_impact(target,pt,Vector3.UP)
+	check(target.frost>2. and target.crystals.visible,"frozen shell")
+	var health=target.hp
+	c.cooldown=0.
+	c.fire(p)
+	c.projectiles.back()._handle_impact(target,pt,Vector3.UP)
+	check(target.frost==0. and !target.crystals.visible and health-target.hp>45.,"second shot breaks shell")
+	c.parts=Parts.normalize({"head":"fries","mag":"mag_drum"})
+	c._on_parts_changed()
+	var total=c.projectiles.size()
+	c.ads_blend=0.
+	c.fire(p)
+	var horiz=c.projectiles[-1].linear_velocity-c.projectiles[-5].linear_velocity
+	check(c.projectiles.size()==total+5 and c.ammo_in_mag==5 and is_equal_approx(c.projectiles[-1].mass*5.,.8),"five slices share one potato")
+	c.ads_blend=1.
+	c.cooldown=0.
+	c.fire(p)
+	var vert=c.projectiles[-1].linear_velocity-c.projectiles[-5].linear_velocity
+	check(absf(horiz.normalized().dot(vert.normalized()))<.04,"ADS rotates fan by a quarter turn")
+	c.parts=Parts.normalize({"head":"kettle","body":"bellows","mag":"mag_tube"})
+	c._on_parts_changed()
+	c.trigger(p)
+	c.update(.52)
+	check(c.charging and c.compression>.5 and c.ammo_in_mag==4 and c.rig.bellows.scale.z<.7,"bellows stores pressure without spending ammo")
+	w.pause_game(true)
+	w.pause_game(false)
+	check(!c.release_trigger(p) and c.ammo_in_mag==4,"pause cancels charge")
+	c.trigger(p)
+	c.update(.97)
+	check(c.release_trigger(p) and c.ammo_in_mag==3 and c.projectiles.back().linear_velocity.length()>39.,"release consumes one charged round")
+	var jet=c.projectiles.back()
+	var nearby=c.enemies[2]
+	var count=nearby.pending_impulses.size()
+	jet._handle_impact(null,nearby.global_position+Vector3.UP*.4,Vector3.UP)
+	jet._handle_impact(null,nearby.global_position+Vector3.UP*.4,Vector3.UP)
+	check(jet.vented and nearby.pending_impulses.size()==count+1,"steam impulse once per projectile")

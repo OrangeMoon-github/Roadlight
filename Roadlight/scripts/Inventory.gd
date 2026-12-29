@@ -1,15 +1,17 @@
 extends RefCounted
+const LAUNCHER=30
+const EQUIPMENT=[5,6,7,8,LAUNCHER]
 const BAG=Vector2i(8,5)
 const NAMES=["燕麦棒","蔬菜罐头","旅行便当","急救包","饮用水","重力枪","小锤","维修焊枪","接线器","野营食谱","燕麦浓汤","蔬菜炖饭","杂烩","热麦饮",
-"余晖琥珀艾尔","蜂蜜小麦啤酒","湖湾晨雾拉格","码头小麦啤","红岩赤霞珠","坡地设拉子","雾湖白诗南","晨雾起泡","冷杉金酒","松烟利口酒","桶陈朗姆","港湾威士忌","7号黑麦威士忌","公路波本","荆条花蜂蜜酒","灯塔山苹果酒"]
+"余晖琥珀艾尔","蜂蜜小麦啤酒","湖湾晨雾拉格","码头小麦啤","红岩赤霞珠","坡地设拉子","雾湖白诗南","晨雾起泡","冷杉金酒","松烟利口酒","桶陈朗姆","港湾威士忌","7号黑麦威士忌","公路波本","荆条花蜂蜜酒","灯塔山苹果酒","土豆发射器"]
 const SIZES=[Vector2i(1,2),Vector2i(2,2),Vector2i(3,2),Vector2i(2,1),Vector2i(1,3),Vector2i(2,2),Vector2i(1,2),Vector2i(2,1),Vector2i.ONE,Vector2i.ONE,Vector2i(2,1),Vector2i(2,1),Vector2i(2,1),Vector2i.ONE,
-Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2)]
+Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(3,2)]
 const COLORS=["e7b55a","80ceb3","f09764","ee7674","73bee1","69d8c0","ffc178","f49360","95cffa","eee4ba","f4c473","8cdb91","d99572","e7ba67",
-"e09a4a","e3b25a","5fb5a7","3a8f8a","b4543c","8c3a3f","9bb8a5","c9b77a","c17a45","c17a45","b68a4a","c99a55","c79a52","d9a45b","d9a441","e0b25c"]
-const EFFECT=[14,25,38,24,10,0,0,0,0,0,32,45,21,24,12,14,12,14,9,10,9,8,10,10,10,10,10,10,14,12]
+"e09a4a","e3b25a","5fb5a7","3a8f8a","b4543c","8c3a3f","9bb8a5","c9b77a","c17a45","c17a45","b68a4a","c99a55","c79a52","d9a45b","d9a441","e0b25c","ffbc6c"]
+const EFFECT=[14,25,38,24,10,0,0,0,0,0,32,45,21,24,12,14,12,14,9,10,9,8,10,10,10,10,10,10,14,12,0]
 # Drinks (kinds 14..29) are non-perishable tavern bottles: restore a little energy, sometimes health, and give a warming buff.
-const DRINK_BUFF=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,20,18,20,30,34,28,26,36,30,40,38,42,40,34,24]
-const DRINK_HEAL=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,6,4,4,0,0,0,0,0,0,4,2]
+const DRINK_BUFF=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,20,18,20,30,34,28,26,36,30,40,38,42,40,34,24,0]
+const DRINK_HEAL=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,6,4,4,0,0,0,0,0,0,4,2,0]
 # kind, upper left tile, rotation. The host owns both consumption and moves.
 var items=[]
 var batch={}
@@ -19,7 +21,7 @@ static func edible(kind):
 	return kind in [0,1,2,10,11,12,13]
 
 static func drink(kind):
-	return kind>=14 and kind<NAMES.size()
+	return kind>=14 and kind<=29
 
 static func consumable(kind):
 	return edible(kind) or drink(kind)

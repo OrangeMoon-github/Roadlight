@@ -72,6 +72,57 @@ static func enter(node:Control,zoom:=.974):
 	tw.tween_property(node,"modulate:a",1.,.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(node,"scale",Vector2.ONE,.27).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+# Closing releases input immediately, while the outgoing controls stay drawn.
+# Each window owns a reversible tween, even while the simulation is paused.
+static func _lock_input(node:Control,lock:bool):
+	var key="exit_filter_"+str(node.get_instance_id())
+	for child in node.find_children("*","Control",true,false):
+		if lock and child.mouse_filter!=Control.MOUSE_FILTER_IGNORE:
+			child.set_meta(key,child.mouse_filter)
+			child.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			if child.has_focus():child.release_focus()
+		elif !lock and child.has_meta(key):
+			child.mouse_filter=child.get_meta(key)
+			child.remove_meta(key)
+
+static func window(node:Control,on:bool,zoom:=.90,instant:=false):
+	var reversing=node.get_meta("exiting",false)
+	if !instant and on==node.visible and !reversing:return
+	if reversing and !on and !instant:return
+	for key in ["road_intro","window_tween"]:
+		if node.has_meta(key):
+			node.get_meta(key).kill()
+			node.remove_meta(key)
+	if reversing:_lock_input(node,false)
+	node.set_meta("exiting",false)
+	var reset=func():
+		node.modulate.a=1.
+		node.scale=Vector2.ONE
+	if instant or !motion or !node.is_inside_tree() or (!on and !node.is_visible_in_tree()):
+		node.visible=on
+		reset.call()
+		return
+	node.pivot_offset=node.size*Vector2(.5,.54)
+	var t=node.create_tween().set_parallel().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	node.set_meta("window_tween",t)
+	if on:
+		node.show()
+		if !reversing:
+			node.modulate.a=0.
+			node.scale=Vector2(zoom,zoom*.96)
+		t.tween_property(node,"modulate:a",1.,.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		t.tween_property(node,"scale",Vector2.ONE,.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		node.set_meta("exiting",true)
+		_lock_input(node,true)
+		t.tween_property(node,"scale",Vector2(zoom,zoom*.965),.145).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.tween_property(node,"modulate:a",0.,.125).set_delay(.02).set_trans(Tween.TRANS_SINE)
+		t.chain().tween_callback(func():
+			node.hide()
+			_lock_input(node,false)
+			node.set_meta("exiting",false)
+			reset.call())
+
 static func appear(node:Control,zoom:=.974):
 	node.visibility_changed.connect(func():
 		if node.is_visible_in_tree():enter(node,zoom))

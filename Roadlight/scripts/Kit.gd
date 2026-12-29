@@ -61,6 +61,7 @@ func input_event(e):
 				if radial:
 					if delta.length()>9:w.issue("slot",chosen)
 				else:
+					if w.combat.cannon_active:w.combat.set_cannon(false)
 					if me.held>=0 or me.gear>=0 or me.wire_tool:w.issue("drop",0)
 					w.tablet.toggle(true)
 				radial=false
@@ -83,6 +84,7 @@ func input_event(e):
 var wheel_age=0.
 var hot=[0.,0.,0.,0.]
 var last_view=""
+var leaving=false
 func update(p,dt):
 	pl=p
 	if held:
@@ -91,7 +93,24 @@ func update(p,dt):
 	wheel_age=wheel_age+dt if radial else 0.
 	for i in 4:hot[i]=lerpf(hot[i],1. if radial and chosen==i else 0.,1.-exp(-dt*22.))
 	var view="wheel" if radial else "service" if service_open else "cook" if p.cook else ""
-	if view!=last_view and view!="":UI.enter(self,.98)
+	if view!=last_view:
+		if view!="":
+			leaving=false
+			UI.enter(self,.90)
+		elif UI.motion and visible and !w.tablet.opened:
+			# Keep the final radial/service draw list while gameplay resumes.
+			if has_meta("road_intro"):get_meta("road_intro").kill()
+			leaving=true
+			pivot_offset=size*.5
+			var t=create_tween().set_parallel()
+			set_meta("road_intro",t)
+			t.tween_property(self,"scale",Vector2.ONE*.86,.135).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			t.tween_property(self,"modulate:a",0.,.135)
+			t.chain().tween_callback(func():
+				leaving=false
+				scale=Vector2.ONE
+				modulate.a=1.
+				queue_redraw())
 	last_view=view
 	var u=w.utility
 	var k=u.tool(p)
@@ -108,7 +127,7 @@ func update(p,dt):
 	w.hammer.rotation.x-=blend*.78
 	w.welder.rotation.x=.13-blend*.64
 	w.gun.rotation.x=.117-blend*.58
-	queue_redraw()
+	if !leaving:queue_redraw()
 	if w.paused or w.tablet.opened:return
 	var hud=w.ui
 	if p.cook or radial or service_open:

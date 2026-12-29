@@ -86,7 +86,7 @@ func panel(parent,x,y,w,h,col,ax=0,ay=0,r=7):
 		UI.skin(c,Color(Ink,.94),Mint,.0,maxf(11.,r))
 	else:
 		UI.skin(c,Ink,Mint,.38,r)
-		UI.appear(c)
+		if parent!=pause_layer:UI.appear(c)
 	return c
 
 func label(parent,words,x,y,w,h,fs,col=Cream,align=0,ax=0,ay=0):
@@ -259,24 +259,6 @@ func _ready():
 	pause_layer.add_child(veil)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.color=Color("07111cb7")
-	UI.appear(veil,1.)
-	# Keep the fade independent of gameplay state and input capture.
-	var tail=ColorRect.new()
-	add_child(tail)
-	tail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tail.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	tail.color=Color(Ink,.38)
-	tail.hide()
-	pause_layer.visibility_changed.connect(func():
-		if tail.has_meta("fade"):tail.get_meta("fade").kill()
-		tail.hide()
-		if !pause_layer.visible and UI.motion and game.visible:
-			tail.show()
-			tail.modulate.a=1.
-			var fade_out=tail.create_tween()
-			tail.set_meta("fade",fade_out)
-			fade_out.tween_property(tail,"modulate:a",0.,.14)
-			fade_out.tween_callback(tail.hide))
 	pause_dialog=panel(pause_layer,-201,-241,402,482,Ink,.5,.5,12)
 	var dialog=pause_dialog
 	label(dialog,"R O A D L I G H T      /      旅途暂停",0,432,402,30,14,Mint,1)
@@ -322,19 +304,24 @@ func _ready():
 	weapon_panel.confirmed.connect(func():chosen.emit("weapon_apply"))
 	weapon_panel.canceled.connect(func():chosen.emit("weapon_close"))
 
+func show_pause(on:bool):
+	UI.window(pause_layer,on,.948)
+	if on:
+		UI.window(weapon_panel,false,1.,true)
+		UI.window(view_panel,false,1.,true)
+		UI.window(pause_dialog,true,.88,true)
+		UI.enter(pause_dialog,.88)
+
 func show_view_settings(on:bool):
-	view_panel.visible=on
-	pause_dialog.visible=!on
-	if on and weapon_panel!=null:weapon_panel.hide()
+	UI.window(view_panel,on,.91)
+	UI.window(pause_dialog,!on,.91)
+	if on:UI.window(weapon_panel,false)
 
 func show_weapon_panel(on:bool):
 	if weapon_panel==null:return
-	weapon_panel.visible=on
-	if on:
-		view_panel.visible=false
-		pause_dialog.visible=false
-	else:
-		pause_dialog.visible=true
+	UI.window(weapon_panel,on,.925)
+	UI.window(view_panel,false)
+	UI.window(pause_dialog,!on,.91,on and pause_dialog.modulate.a<.1)
 
 func set_sleep_overlay(alpha:float,clock_text:String):
 	if sleep_layer==null:return
@@ -403,7 +390,7 @@ func hide_sleep_hud():
 
 func show_sleep_time(on:bool):
 	if sleep_pick_layer==null:return
-	sleep_pick_layer.visible=on
+	UI.window(sleep_pick_layer,on,.92)
 	if on:
 		hide_sleep_hud()
 	elif (sleep_layer==null or !sleep_layer.visible) and (pause_layer==null or !pause_layer.visible):
@@ -445,16 +432,16 @@ func refresh_view_settings(fov:float,sens:float,invert:bool,bob:float,shake:floa
 func title_mode():
 	inspector.clear()
 	game.hide()
-	pause_layer.hide()
+	UI.window(pause_layer,false,1.,true)
 	set_sleep_overlay(0.0,"")
-	if sleep_pick_layer!=null:sleep_pick_layer.hide()
+	if sleep_pick_layer!=null:UI.window(sleep_pick_layer,false,1.,true)
 	if hitmarker!=null:hitmarker.hide()
 	if hit_damage!=null:hit_damage.hide()
 	show_view_settings(false)
-	if weapon_panel!=null:weapon_panel.hide()
+	if weapon_panel!=null:UI.window(weapon_panel,false,1.,true)
 	if hip_reticle!=null:hip_reticle.hide()
-	front.show()
-	UI.enter(front,.99)
+	UI.window(front,true,.96,true)
+	UI.enter(front,.96)
 	wait_cancel.hide()
 	for o in options:
 		o.show()
@@ -465,14 +452,14 @@ func title_mode():
 	status.text=""
 
 func in_game():
-	front.hide()
-	pause_layer.hide()
+	UI.window(front,false,.97)
+	UI.window(pause_layer,false,1.,true)
 	set_sleep_overlay(0.0,"")
-	if sleep_pick_layer!=null:sleep_pick_layer.hide()
+	if sleep_pick_layer!=null:UI.window(sleep_pick_layer,false,1.,true)
 	if hitmarker!=null:hitmarker.hide()
 	if hit_damage!=null:hit_damage.hide()
 	show_view_settings(false)
-	if weapon_panel!=null:weapon_panel.hide()
+	if weapon_panel!=null:UI.window(weapon_panel,false,1.,true)
 	if hip_reticle!=null:hip_reticle.hide()
 	game.show()
 

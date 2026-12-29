@@ -96,7 +96,6 @@ func _ready():
 	canvas.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	canvas.visible=false
 	canvas.draw.connect(_draw_overlay)
-	UI.appear(canvas,1.)
 	for name_id in ["left","weight","detail"]:
 		var surface=UI.new()
 		canvas.add_child(surface)
@@ -243,7 +242,7 @@ func open(start_mode:String="vehicle"):
 	room=car.cabin
 	mode="furniture" if start_mode=="furniture" else "vehicle"
 	active=true
-	canvas.visible=true
+	UI.window(canvas,true,.96)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	selected_def=""
 	selected_structure=""
@@ -296,7 +295,7 @@ func close(force:=false):
 	_clear_window_preview(false)
 	_win_preview={}
 	active=false
-	canvas.visible=false
+	UI.window(canvas,false,.96,force)
 	_panel_drag={}
 	_panel_snap_fx={}
 	if world and world.ui and world.ui.game:world.ui.game.visible=_ui_was_visible

@@ -5,7 +5,7 @@ var stamp=UI.new()
 var closing=false
 var outro:Tween
 var hover_age=0.
-var menu_age=0.
+var popup=Control.new()
 const FONT=preload("res://assets/Roadlight.otf")
 const S=preload("res://scripts/Survival.gd")
 const Mint=UI.MINT
@@ -29,6 +29,7 @@ func item_icon(kind):
 	return icon_cache[kind]
 func type_name(kind):
 	if kind<5:return TYPES[kind]
+	if kind==S.LAUNCHER:return "装备 · 武器"
 	if kind<9:return "装备"
 	if kind==9:return "食谱"
 	if kind<14:return "料理"
@@ -57,9 +58,15 @@ func _ready():
 	add_child(stamp)
 	stamp.strength=.9
 	add_child(sheet)
+	add_child(popup)
+	popup.size=MENU_SIZE
+	popup.hide()
+	popup.mouse_filter=MOUSE_FILTER_IGNORE
+	popup.draw.connect(draw_menu)
 
 func cancel():
 	picked=[]
+	if menu:UI.window(popup,false,.88)
 	menu=false
 	assigning=false
 	dragging=false
@@ -73,12 +80,19 @@ func toggle(value):
 		# ownership goes back to the game immediately, even during this fade.
 		pivot_offset=size*.5
 		outro=create_tween()
-		outro.tween_property(self,"modulate:a",0.,.12)
-		outro.parallel().tween_property(self,"scale",Vector2.ONE*.965,.12)
+		outro.tween_property(self,"modulate:a",0.,.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		outro.parallel().tween_property(self,"scale",Vector2(.92,.88),.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		outro.tween_callback(_closed)
 	else:
 		_closed()
 	opened=value
+	if opened and UI.motion:
+		pivot_offset=size*.5
+		scale=Vector2(.91,.865)
+		modulate.a=0.
+		outro=create_tween().set_parallel()
+		outro.tween_property(self,"scale",Vector2.ONE,.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		outro.tween_property(self,"modulate:a",1.,.14)
 	cancel()
 	if !closing:
 		locker=-1
@@ -122,7 +136,9 @@ func update(p,dt):
 		var last=hover
 		hover=item_at(pointer-origin()) if picked.is_empty() else []
 		hover_age=(hover_age+dt) if last==hover else 0.
-		menu_age=menu_age+dt if menu else 0.
+		if menu:
+			popup.position=origin()+menu_pos
+			popup.queue_redraw()
 		if hover.is_empty():
 			sheet.dismiss(menu or dragging)
 			stamp.dismiss(true)
@@ -174,6 +190,9 @@ func drop_at(pos):
 	elif !dest.is_empty():feedback("这里放不下，物品已归位")
 	cancel()
 
+func favorite_rect(i):
+	return Rect2(menu_pos+Vector2(9+87*(i%2),44+59*(i/2)),Vector2(84,55))
+
 func menu_row(pos):
 	var point=pos-menu_pos-Vector2(8,43)
 	if !Rect2(0,0,MENU_SIZE.x-16,120).has_point(point):return -1
@@ -196,7 +215,7 @@ func handle(e):
 					anchor=Vector2i(anchor.y,anchor.x)
 		return
 	if !(e is InputEventMouse):return
-	pointer=e.position
+	pointer=get_global_transform_with_canvas().affine_inverse()*e.position
 	var pos=pointer-origin()
 	if e is InputEventMouseMotion:
 		if !menu and !picked.is_empty() and start.distance_to(pointer)>=THRESHOLD:dragging=true
@@ -211,9 +230,21 @@ func handle(e):
 			toggle(false)
 			return
 		if menu:
+			if assigning:
+				for i in 4:
+					if favorite_rect(i).has_point(pos):
+						command.emit("favorite",picked[0]*4+i)
+						break
+				cancel()
+				return
 			var option=menu_row(pos)
-			if option==0 and !source and picked[0] in [5,6,7,8]:
+			if option==0 and source and picked[0] in S.EQUIPMENT:
+				feedback("先将装备拖回背包，然后分配收藏键")
+				cancel()
+				return
+			if option==0 and !source and picked[0] in S.EQUIPMENT:
 				assigning=true
+				UI.enter(popup,.93)
 				return
 			if option in [0,1]:
 				command.emit("consume" if option==0 else "discard",S.command(maxi(locker,0),source,0,picked,0,0))
@@ -233,6 +264,9 @@ func handle(e):
 		else:
 			menu=true
 			menu_pos=(pos+Vector2(12,6)).clamp(Vector2(33,46),Vector2(858,532)-MENU_SIZE)
+			popup.position=origin()+menu_pos
+			UI.window(popup,true,.86)
+			popup.queue_redraw()
 func box(pos,dim,color,r=6):
 	var style=StyleBoxFlat.new()
 	style.bg_color=color
@@ -342,7 +376,7 @@ func draw_card(side,row):
 	elif S.edible(kind):
 		var meta=inventory(side).stats(row)
 		effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  体力 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
-	if kind in [5,6,7,8]:
+	if kind in S.EQUIPMENT:
 		var slot=player.life.favorites.find(kind)
 		effect="已收藏 · 快捷键 %d"%(slot+1) if slot>=0 else "点击分配快捷键"
 	if kind in [6,7]:effect="耐久 %d%%   "%int(inventory(side).stats(row)[1])+effect
@@ -350,12 +384,14 @@ func draw_card(side,row):
 	if kind==4:effect+="    /    可扑灭身上的火"
 	var meta_line=("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y]
 	var lines=[meta_line,effect]
+	if kind==S.LAUNCHER:
+		lines=[meta_line,"先拖回背包再收藏" if side else effect,"在枪械改造台更换部件"]
 	if locker<0 and kind in [6,7]:
 		lines=[meta_line,"耐久   %d%%"%int(inventory(side).stats(row)[1]),effect.split("   ",true,1)[1]]
 	if lines.size()==2 and FONT.get_string_size(effect,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>211.:
 		var split_at=effect.find(" ",int(effect.length()*.4))
 		if split_at>0:lines=[meta_line,effect.left(split_at),effect.substr(split_at+1).strip_edges()]
-	var model={"title":S.NAMES[kind],"tag":type_name(kind),"tint":UI.GOLD if kind in [5,6,7,8] else Mint,"rows":lines}
+	var model={"title":S.NAMES[kind],"tag":type_name(kind),"tint":UI.GOLD if kind in S.EQUIPMENT else Mint,"rows":lines}
 	var bounds=Rect2(origin()+Vector2(583,129),Vector2(257,261))
 	if locker<0:
 		model.icon=item_icon(kind)
@@ -371,24 +407,33 @@ func draw_card(side,row):
 		stamp.present(key,hit,aim,{"tile":icon_tex,"turn":row[2],"tint":model.tint})
 	else:stamp.dismiss(true)
 
+func menu_text(pos,text,fs,col):
+	popup.draw_string(FONT,pos,text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,col)
+
 func draw_menu():
-	if UI.motion:draw_set_transform(origin()+Vector2.DOWN*8.*(1.-smoothstep(0.,.12,menu_age)))
-	draw_style_box(panel,Rect2(menu_pos,MENU_SIZE))
-	txt(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17 if S.NAMES[picked[0]].length()<=8 else 14,Mint)
-	draw_line(menu_pos+Vector2(14,38),menu_pos+Vector2(175,38),Color("466674"),1)
+	if !menu or picked.is_empty():return
+	popup.draw_set_transform(-menu_pos)
+	popup.draw_style_box(panel,Rect2(menu_pos,MENU_SIZE))
+	menu_text(menu_pos+Vector2(19,29),S.NAMES[picked[0]],17 if S.NAMES[picked[0]].length()<=8 else 14,Mint)
+	popup.draw_line(menu_pos+Vector2(14,38),menu_pos+Vector2(175,38),Color("466674"),1)
 	if assigning:
-		txt(menu_pos+Vector2(18,84),"按数字键 1 – 4",18,Mint)
-		txt(menu_pos+Vector2(18,121),"分配收藏位置",15,Cream)
+		for i in 4:
+			var rect=favorite_rect(i)
+			var slot=player.life.favorites[i]
+			var hot=rect.has_point(pointer-origin())
+			popup.draw_style_box(UI.style(Color("3a6668") if hot else UI.TILE,7),rect)
+			menu_text(rect.position+Vector2(8,19),str(i+1)+("  已选" if picked[0]==slot else ""),14,UI.GOLD)
+			menu_text(rect.position+Vector2(8,42),S.NAMES[slot] if player.life.has_kind(slot) else "未携带",13,Cream)
 		return
 	var focus=menu_row(pointer-origin())
 	for i in 3:
 		var at=menu_pos+Vector2(8,43+i*40)
-		if focus==i:box(at,Vector2(174,39),Color("304e59"))
-		txt(at+Vector2(12,26),"收藏 · 分配快捷键" if !source and i==0 and picked[0] in [5,6,7,8] else ["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
+		if focus==i:popup.draw_style_box(UI.style(Color("304e59"),7),Rect2(at,Vector2(174,39)))
+		menu_text(at+Vector2(12,26),("拖回背包后收藏" if source else "收藏 · 分配快捷键") if i==0 and picked[0] in S.EQUIPMENT else ["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
 		if i==0:
 			var kind=picked[0]
-			if S.drink(kind):txt(at+Vector2(76,25),"体力 +%d"%S.EFFECT[kind],14,Sub)
-			elif kind<5:txt(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
+			if S.drink(kind):menu_text(at+Vector2(76,25),"体力 +%d"%S.EFFECT[kind],14,Sub)
+			elif kind<5:menu_text(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
 
 func draw_drag():
 	var pos=pointer-origin()
@@ -455,7 +500,7 @@ func _draw():
 			box(at+Vector2(0,12),Vector2(192,6),Navy,3)
 			box(at+Vector2(0,12),Vector2(value/90.*192,6),Color("f9bd56" if i else "ef786b"),3)
 		txt(Vector2(610,394),"节能饱腹  %d 秒"%ceili(life.buff) if life.buff>0 else "烹饪熟练度   %d"%life.ability,15,Mint)
-		txt(Vector2(610,423),"点装备收藏 · 长按 Tab 轮盘",15,Sub)
+		txt(Vector2(610,423),"留出 3 × 2 格补发发射器" if life.launcher_pending else "点装备收藏 · 长按 Tab 轮盘",15,Sub)
 	if !message.is_empty():
 		var at=Vector2(44,412) if locker>=0 else Vector2(44,436)
 		box(at,Vector2(803 if locker>=0 else 515,38),Navy)
@@ -463,6 +508,5 @@ func _draw():
 	draw_line(Vector2(44,480),Vector2(850,480),Color("42606a"),1)
 	txt(Vector2(46,516),"按住左键 拖放      拖动时 R 旋转      单击 操作菜单      右键 取消      Tab 收起",16,Cream)
 	if dragging:draw_drag()
-	elif menu:draw_menu()
 	elif locker<0 and !hover.is_empty():
 		txt(Vector2(594,421),"单击操作   /   按住拖动",15,Sub)

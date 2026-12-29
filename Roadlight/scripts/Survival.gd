@@ -2,6 +2,7 @@ extends "res://scripts/Inventory.gd"
 # HP and nourishment share the same three 30-point intervals.
 const FULL=90.
 const STEP=30.
+var launcher_pending=false
 var favorites=[5,6,7,8]
 var certificate=0
 var parts=30
@@ -35,7 +36,14 @@ var heat_time=0.
 var burning=0.
 signal cold_exposure(seconds:float) # Optional freeze mechanic can subscribe here.
 func _init():
-	items=[[0,0,0],[1,2,0],[2,13,0],[3,25,0],[4,20,0],[0,31,0],[5,29,0],[6,1,0],[7,5,0],[8,4,0]]
+	items=[[0,0,0],[1,2,0],[2,13,0],[3,34,0],[4,20,0],[0,31,0],[5,29,0],[6,1,0],[7,5,0],[8,4,0],[LAUNCHER,16,0]]
+
+func launcher_ready():
+	return LAUNCHER in favorites and has_kind(LAUNCHER)
+
+func deliver_launcher():
+	if launcher_pending and (has_kind(LAUNCHER) or add(LAUNCHER)):
+		launcher_pending=false
 
 func cap():
 	return STEP*clampi(ceili(food/STEP),1,3)
@@ -72,7 +80,7 @@ func consume(index,inventory=self):
 	if index<0 or index>=inventory.items.size():return false
 	var kind=inventory.items[index][0]
 	var meta=inventory.stats(inventory.items[index])
-	if kind in [5,6,7,8]:return false
+	if kind in EQUIPMENT:return false
 	if drink(kind):
 		if food>=FULL-.1 and hp>=cap() and buff>0.:return false
 		food=minf(FULL,food+EFFECT[kind])
@@ -98,7 +106,7 @@ func consume(index,inventory=self):
 	return true
 
 func pack():
-	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff,certificate,parts]
+	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff,certificate,parts,launcher_pending]
 
 func sync(data):
 	hp=data[0]
@@ -118,3 +126,12 @@ func sync(data):
 	else:
 		for k in range(5,9):
 			if !has_kind(k):add(k)
+	# Before the equipment update the launcher lived outside the bag.
+	# Only move the starter first-aid kit if it still occupies its old slot.
+	launcher_pending=bool(data[12]) if data.size()>12 else !has_kind(LAUNCHER)
+	if data.size()<=12:
+		deliver_launcher()
+		var med=items.find([3,25,0])
+		if launcher_pending and med>=0 and fits([LAUNCHER,16,0],med):
+			move(med,34,0)
+		deliver_launcher()

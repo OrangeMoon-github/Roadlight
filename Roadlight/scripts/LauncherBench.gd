@@ -11,7 +11,10 @@ const MUTED=UI.SUB
 const PRESETS=[
 	["林间巡游",["barrel_pump","body_pressure","mag_tube","survey","walnut","heavy","quay"]],
 	["弹跳派对",["barrel_multi","body_auto","mag_drum","reflex","spring","rubber","rust"]],
-	["黏薯快递",["barrel_single","body_auto","mag_tube","reflex","bare","mash","night"]]
+	["黏薯快递",["barrel_single","body_auto","mag_tube","reflex","bare","mash","night"]],
+	["薯条暴雨",["barrel_multi","body_single","mag_drum","reflex","spring","rubber","rust","fries"]],
+	["冰盐脆皮",["barrel_single","body_auto","mag_tube","iron","walnut","mash","night","brine"]],
+	["汽鸣风箱",["barrel_pump","bellows","mag_tube","reflex","spring","heavy","quay","kettle"]]
 ]
 signal confirmed
 signal canceled
@@ -77,14 +80,13 @@ func _select(q,yes):
 	UI.button(q,yes)
 
 func _ready():
-	UI.appear(self,.986)
 	_box(0,0,1120,634,UI.INK)
 	title=_text("",28,9,640,54,27,IVORY)
-	_text("ROADLIGHT    /    FIELD  WORKS     07",724,18,366,36,15,GOLD,2)
+	_text("ROADLIGHT    /    FIELD  WORKS     08",724,18,366,36,15,GOLD,2)
 	_box(24,75,724,334,"18353e")
 	_make_preview()
 	for i in Parts.SLOTS.size():
-		tabs.append(_button(Parts.SLOT_NAMES[Parts.SLOTS[i]],24+104*i,424,98,40,_tab.bind(i)))
+		tabs.append(_button(Parts.SLOT_NAMES[Parts.SLOTS[i]],24+91*i,424,86,40,_tab.bind(i)))
 	for i in 4:
 		choices.append(_button("",24+182*i,475,176,43,_choose.bind(i)))
 	info=_text("",28,526,716,38,16,MUTED)
@@ -95,7 +97,7 @@ func _ready():
 		_text(["单粒伤害","弹仓容量","发射间隔","换弹时间","瞄准倍率","举枪时间","后坐强度"][i],786,136+i*35,94,32,16,MUTED)
 		metrics.append([_text("",878,136+i*35,104,32,17,IVORY,2),_text("",987,136+i*35,87,32,15,MINT,2)])
 	_text("快速搭配",786,392,245,30,17,GOLD)
-	for i in 3:_button(PRESETS[i][0],786,429+i*43,287,35,_preset.bind(i))
+	for i in PRESETS.size():_button(PRESETS[i][0],786+i%2*147,429+(i/2)*43,140,35,_preset.bind(i))
 	status=_text("",27,577,551,37,16,MINT)
 	_button("出厂配置",592,576,137,40,_factory)
 	_button("取消   Esc",765,576,139,40,func():canceled.emit())
@@ -147,7 +149,7 @@ func _reset_angle():
 
 func _pose():
 	mount.basis=Basis(Vector3.RIGHT,tilt)*Basis(Vector3.UP,turn)
-	mount.scale=Vector3.ONE*(1.-.18*separation)/(1.+.85*absf(sin(tilt)*cos(turn)))
+	mount.scale=Vector3.ONE*(.90 if draft.get("head","open")!="open" else 1.)*(1.-.18*separation)/(1.+.85*absf(sin(tilt)*cos(turn)))
 
 func _drag(e):
 	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
@@ -191,7 +193,9 @@ func _factory():
 	_refresh()
 
 func _preset(i):
-	for j in Parts.SLOTS.size():draft[Parts.SLOTS[j]]=PRESETS[i][1][j]
+	draft=Parts.DEFAULTS.duplicate()
+	for j in PRESETS[i][1].size():draft[Parts.SLOTS[j]]=PRESETS[i][1][j]
+	if i>=3:category=Parts.SLOTS.find("head")
 	_refresh()
 
 func _values(st):
@@ -222,14 +226,14 @@ func _refresh(rebuild=true):
 	var desc=Parts.part(slot,draft[slot]).desc
 	if info.text!=desc:UI.enter(info,1.)
 	info.text=desc
-	status.text=st.mode+"    /    "+st.payload.name+"    /    "+("已装配" if draft==source else "预览中")
+	status.text=st.mode+"    /    "+st.payload.name+"  ·  "+st.head.name+"    /    "+("已装配" if draft==source else "预览中")
 	explode.text="合拢" if split else "分解查看"
 	if !rebuild:return
 	if split_tween:split_tween.kill()
 	if is_instance_valid(model):model.free()
 	model=Node3D.new()
 	mount.add_child(model)
-	model.position=Vector3(0,0,.18 if draft.stock!="bare" else .24)
+	model.position=Vector3(0,0,(.18 if draft.stock!="bare" else .24)+(.09 if draft.head!="open" else 0.))
 	var rig=Model.build(model,draft.barrel,draft.body,draft.mag,draft)
 	rig.needle.rotation.z=-1.9
 	for i in rig.rounds.size():rig.rounds[i].visible=i<st.capacity
@@ -239,7 +243,8 @@ func _refresh(rebuild=true):
 func _spread(value:float):
 	separation=value
 	model.get_node("Sight").position.y=.123*value
-	model.get_node("Barrel").position.z=-.141*value
+	model.get_node("Barrel").position.z=-.115*value
+	model.get_node("ProcessingHead").position.z=-.218*value
 	model.get_node("Magazine").position.y=-.144*value
 	model.get_node("Stock").position.z=.113*value
-	mount.scale=Vector3.ONE*(1.-.18*value)/(1.+.85*absf(sin(tilt)*cos(turn)))
+	mount.scale=Vector3.ONE*(.90 if draft.get("head","open")!="open" else 1.)*(1.-.18*value)/(1.+.85*absf(sin(tilt)*cos(turn)))
