@@ -61,7 +61,31 @@ def emit(points,faces,c,m=0):
             f.append((off+poly[0],off+poly[j],off+poly[j+1]))
     col.extend([[*rgb(c),m]]*(len(f)-start))
 
-def save():
+def crease_normals(p,face):
+    """Join split UV seams by position. Angle weights keep highlights independent of tessellation."""
+    v=np.rint(p.reshape(-1,3)*100000).astype('<i4')
+    _,inv=np.unique(v.view('V12').ravel(),return_inverse=True)
+    order=inv.argsort(kind='stable')
+    ids=inv[order]
+    left=np.roll(p,-1,axis=1)-p
+    right=np.roll(p,1,axis=1)-p
+    angles=np.arctan2(np.linalg.norm(np.cross(left,right),axis=2),(left*right).sum(axis=2))
+    n=face[order//3]
+    w=n*angles.reshape(-1)[order,None]
+    acc=w.copy()
+    # A 44 degree crease separates glazed bevels, facade planes and end caps.
+    # Limit work at high valence points like the tip of a finial.
+    for k in range(1,min(26,len(ids))):
+        a=np.flatnonzero(ids[k:]==ids[:-k])
+        if not len(a):break
+        a=a[(n[a]*n[a+k]).sum(axis=1)>.71934]
+        acc[a]+=w[a+k]
+        acc[a+k]+=w[a]
+    result=np.empty_like(acc)
+    result[order]=acc/np.maximum(np.linalg.norm(acc,axis=1,keepdims=True),1e-12)
+    return result.reshape(-1,3,3)
+
+def save(smooth=False):
     name=list(manifest)[-1]
     for k,(verts,faces,cols) in groups.items():
         if not faces:continue
@@ -74,11 +98,12 @@ def save():
         # Flat panels with a little extra light on the bevels.
         a=np.empty((len(n),3,12),dtype='<f4')
         a[:,:,:3]=p[:,[0,2,1]]
-        a[:,:,3:6]=n[:,None,:]
+        a[:,:,3:6]=crease_normals(p,n)[:,[0,2,1]] if smooth else n[:,None,:]
         a[:,:,6:9]=cols[:,None,:3]/255
         a[:,:,9]=1
         a[:,:,10]=cols[:,None,3]
         a[:,:,11]=np.clip(.86+.14*(a[:,:,1]-a[:,:,1].min(axis=1)[:,None]),.86,1)
+        if smooth:a[:,:,11]=.964
         if k=="parallax":
             # Unit pane coordinates after Godot winding conversion.
             a[:,:,10:]=np.tile([[0,0],[1,1],[1,0],[0,0],[0,1],[1,1]],(len(n)//2,1)).reshape(-1,3,2)

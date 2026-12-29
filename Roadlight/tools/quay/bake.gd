@@ -15,6 +15,7 @@ func _initialize():
 	var raw=FileAccess.get_file_as_string(src+"/district.json")
 	var data=JSON.parse_string(raw)
 	var output="res://assets/lido/" if "lido" in OS.get_cmdline_user_args() else "res://assets/quay/"
+	if "riva" in OS.get_cmdline_user_args():output="res://assets/riva/"
 	DirAccess.make_dir_recursive_absolute(output)
 	var total=0
 	for key in data:

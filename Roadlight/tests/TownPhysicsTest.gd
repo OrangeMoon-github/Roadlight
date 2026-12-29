@@ -90,6 +90,14 @@ func _ready():
 	add_probe("Waka pier -> gangway -> ferry shelter",pier.to_global(Vector3(0,1.35,-16.)),
 		[Vector3(-404.52,-6.59,-87.88),promenade],
 		func(p):return p.distance_to(promenade)<.39)
+	var end=Vector3(-436.68,-6.79,-24.9)
+	var turn=Vector3(-400,-6.34,-36)
+	var float_ramp=Vector3(-436.68,-6.34,-36)
+	var south=Vector3(-400,-6.34,-64)
+	add_probe("Ferry shelter -> southern pier -> lower pontoon",south+Vector3.UP*.29,[turn,float_ramp,end],
+		func(p):return p.distance_to(end)<.4)
+	add_probe("Pontoon -> land via hinged ramp",end+Vector3.UP*.31,[float_ramp,turn,south],
+		func(p):return p.distance_to(south)<.4)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true

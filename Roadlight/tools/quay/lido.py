@@ -449,7 +449,7 @@ for j in range(265,300):
         if abs(target-old)<.006:continue
         heightmap[j,i]=old+(target-old)*weight
         edits.append([j*1600+i,round(float(heightmap[j,i]),5)])
-(out/'grade.json').write_text(json.dumps(edits,separators=(',',':')))
+if __name__=='__main__':(out/'grade.json').write_text(json.dumps(edits,separators=(',',':')))
 def grade(t,z=None):
     u=(7950-t)*1599/16000
     v=((route(t) if z is None else z)+2912.5)*999/10000

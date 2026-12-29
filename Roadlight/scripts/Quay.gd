@@ -3,6 +3,7 @@ extends RefCounted
 ## fixtures and compound collision. No interior teleport or scene swap.
 const ROOT="res://assets/quay/"
 const LIDO="res://assets/lido/"
+const RIVA="res://assets/riva/"
 const ROOMS=preload("res://shaders/lido_window.gdshader")
 const VEG=preload("res://scripts/VegetationArt.gd")
 const PAINT=preload("res://shaders/quay.gdshader")
@@ -38,12 +39,17 @@ static func build(parent:Node3D):
 	var lido=JSON.parse_string(FileAccess.get_file_as_string(LIDO+"district.json"))
 	catalog.erase("lodge")
 	catalog.merge(lido)
+	var riva=JSON.parse_string(FileAccess.get_file_as_string(RIVA+"district.json"))
+	catalog.merge(riva,true)
 	for id in catalog:
 		var site=catalog[id]
 		var source=site.get("prototype",id)
 		var spec=catalog[source]
-		var path=(LIDO if lido.has(id) else ROOT)+source
+		var path=(RIVA if riva.has(source) else (LIDO if lido.has(source) else ROOT))+source
 		var local=Node3D.new()
+		if site.get("float",false):
+			local.set_script(preload("res://scripts/Mooring.gd"))
+			local.configure(site.ties)
 		local.name="LakesideInnModel" if id=="LakesideInn" else id
 		local.position=vec(site.at,0)
 		local.rotation.y=site.yaw
@@ -97,6 +103,12 @@ static func build(parent:Node3D):
 				far.visibility_range_end_margin=20.0
 				far.extra_cull_margin=2.0
 				local.add_child(far)
+		if site.get("orbit",false):
+			district.set_meta("orrery",local)
+		for pot in site.get("pots",[]):
+			var pot_pos=vec(pot,0)
+			VEG.shrub(local,pot_pos,.93,"ef9375")
+			VEG.flower_clump(local,pot_pos+Vector3(0,.226,0),"ffc44f",1.051)
 		for tree in site.get("trees",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
 		for g in site.get("gardens",[]):

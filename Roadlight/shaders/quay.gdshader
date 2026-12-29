@@ -58,6 +58,18 @@ void fragment(){
         rough=.315+tooth*.065;
         metal=.52;
         grain+=.045*sin(p.y*16.+broad);
+    }else if(finish_id==15.){
+        // Marine enamel gets duller at the waterline.
+        float dry = smoothstep(.01,.19,local.y+.028*tooth);
+        rough = .19+.13*dry+.022*tooth;
+        metal = .21;
+        grain *= .76+.24*dry;
+        grain+=.06*pow(1.-max(0.,dot(VIEW,NORMAL)),3.);
+    }else if(finish_id==16.){
+        float weave=wash(p*141.)-.5;
+        grain+=weave*.092;
+        rough=.81;
+        glow=.046;
     }else if(finish_id==11.){
         float phase=fract(.17*TIME-.062*local.x+.031*local.y-.046*local.z);
         float sweep=1.-smoothstep(.0,.147,abs(phase-.5));

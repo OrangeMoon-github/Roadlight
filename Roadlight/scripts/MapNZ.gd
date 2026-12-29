@@ -106,6 +106,7 @@ var volumetric_scale:float=1.0
 var lido_mask=PackedByteArray()
 var room_material:ShaderMaterial
 var quay_finish:ShaderMaterial
+var orrery:Node3D
 var lamp_glass_mat:ShaderMaterial
 var lamp_wick_mat:ShaderMaterial
 var ground_fog_mats:Array=[]
@@ -343,6 +344,12 @@ func near_town(x:float,z:float,pad:float=170.0)->bool:
 	return false
 
 func is_lido_paved(x:float,z:float)->bool:
+	if x< -150. and x> -446. and z> -85. and z< -21.:
+		# Riva approach, pier and mooring finger. Reserve clearance for shore vegetation.
+		if absf(x+400.)<4.1 and z>=-62. and z< -32.:return true
+		if x>=-445. and x< -396. and absf(z+36.)<4.:return true
+		if absf(x+436.68)<2.5 and z>=-34. and z< -22.:return true
+		if absf(x+162.132)<6.6 and absf(z+77.873)<6.1:return true
 	if x< -440. or x>=40. or z< -160. or z>=32. or lido_mask.is_empty():return false
 	return lido_mask[(floori(z)+160)*480+floori(x)+440]!=0
 
@@ -454,6 +461,7 @@ func _collect_lamp_materials()->void:
 	if q!=null:
 		room_material=q.get_meta("rooms",null)
 		quay_finish=q.get_meta("quay_finish",null)
+		orrery=q.get_meta("orrery",null)
 		lamp_glass_mat=q.get_meta("lamp_glass_mat",null)
 		lamp_wick_mat=q.get_meta("lamp_wick_mat",null)
 
@@ -1065,6 +1073,7 @@ func _update_glass_camera()->void:
 	RenderingServer.global_shader_parameter_set(&"glass_proj_m",Projection(cam.get_camera_projection()))
 
 func _process(dt):
+	if is_instance_valid(orrery):orrery.rotation.y=fposmod(orrery.rotation.y+dt*.186,TAU)
 	if day_cycle_enabled and DisplayServer.get_name()!="headless":
 		day_hour=fposmod(day_hour+dt*24.0/day_length,24.0)
 	_update_glass_camera()

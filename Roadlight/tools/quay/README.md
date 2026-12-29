@@ -60,3 +60,30 @@ godot --headless --fixed-fps 60 res://tests/NZMapTest.tscn -- solo
 * The road surface is the layer 1 collision mesh. LidoTest checks that
   the surface is continuous and a vehicle-sized box clears the route.
   TownPhysicsTest walks a capsule in both directions at the landing.
+
+## Riva waterfront
+
+Build this layer from the project root after the Lido assets are in place.
+It reads the existing Lido manifest for prototype positions. Use the same
+Python environment and fonts as Lido. Only the baked assets are needed at
+runtime.
+
+```sh
+export QUAY_OUT="$(mktemp -d)"
+python3 tools/quay/riva.py
+godot --headless --script res://tools/quay/bake.gd -- riva
+godot --headless --fixed-fps 60 res://tests/LidoTest.tscn -- solo
+godot --headless --fixed-fps 60 res://tests/TownPhysicsTest.tscn -- solo
+godot --headless --fixed-fps 60 res://tests/NZMapTest.tscn -- solo
+```
+
+* Merge Riva into the catalog before resolving prototypes. Windows use
+  room UVs, independent of the finish IDs on the metal, enamel and canvas.
+* curves.py sweeps cross sections along splines. The smooth bake averages
+  corner normals by angle across UV seams, with a 44 degree crease limit.
+  Keep architectural reveals and folded edges sharp.
+* Walk south from the ferry shelter along x = -400, turn west at z = -36,
+  then descend to the berths at x = -436.68. The vessels are scenery.
+  Their collision proxies are stable while the visible hulls heave and roll.
+  Tie records store the fixed and moving endpoints in vessel-local metres.
+  Each line mesh must have the same index as its tie record.
