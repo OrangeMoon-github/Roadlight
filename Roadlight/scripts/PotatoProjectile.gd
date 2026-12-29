@@ -235,7 +235,7 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 		body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
 		if payload_id=="mash" and !body.dead and body.has_method("gum_up"):body.gum_up(point)
 		if world and world.combat:
-			var zone="head" if headshot else ("leg" if rel.y<-.31 else "body")
+			var zone="head" if headshot else ("jet" if rel.y<-.27 else "body")
 			world.combat.register_hit(body,point,damage,headshot,body.dead,zone)
 			world.combat.impact_fx(point,speed_now,false,normal)
 

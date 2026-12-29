@@ -239,7 +239,8 @@ func step(dt):
 			return
 		if kind=="ram" and d>=3. and d<9.:
 			_set(WIND_UP,.88)
-			hint.global_position=e.global_position-Vector3.UP*.71
+			var ground=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(e.global_position,e.global_position+Vector3.DOWN*2.,Lob.SOLIDS))
+			hint.global_position=ground.get("position",e.global_position-Vector3.UP)+Vector3.UP*.034
 			hint.look_at(hint.global_position+locked)
 			return
 		if kind=="lobber" and d>=3. and d<18.:

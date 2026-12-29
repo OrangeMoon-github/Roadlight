@@ -34,15 +34,16 @@ var upright_stiffness=78.0
 var upright_damp=17.0
 var move_speed_max=2.5
 var arm_roots:Array=[]
-var walk_phase:float=0.0
+var hover_phase:float=0.0
 var move_anim:float=0.0
 var attack_anim:float=0.0
 const ATTACK_TIME=0.36
 
 var tactics=preload("res://scripts/EnemyTactics.gd").new()
-var boots=[]
+
 func setup(w,kind="runner",side=1.):
 	world=w
+	hover_phase=float(get_instance_id()%83)*.077
 	name="ScrapPuppet"
 	add_to_group("enemy")
 	mass=18.0
@@ -58,9 +59,11 @@ func setup(w,kind="runner",side=1.):
 	physics_material_override.bounce=.06
 	var shape=CapsuleShape3D.new()
 	shape.radius=.32
-	shape.height=1.5
+	shape.height=1.16
+	can_sleep=false
 	var cs=CollisionShape3D.new()
 	cs.shape=shape
+	cs.position.y=.11
 	add_child(cs)
 	_build_bar()
 	add_child(tactics)
@@ -72,69 +75,182 @@ func setup(w,kind="runner",side=1.):
 	flash_mat.albedo_color=Color(1.0,.86,.62,.30)
 	set_physics_process(true)
 
+const BRASS="edb969"
+const NICKEL="bdcdd2"
+const DARK="253744"
+const IVORY="ffebbc"
+static var metals={}
+static var fire_material:ShaderMaterial
+var plume:Node3D
+var jet_light:OmniLight3D
+var nozzle_off=0.
+var lift=1.
+var grounded=false
+
+# Shared brushed alloys with a broad horizon reflection, including in the dim arena.
+func _metal(mesh,color,glow=false):
+	var key=color+str(glow)
+	if !metals.has(key):
+		var m=StandardMaterial3D.new()
+		m.albedo_color=Color(color)
+		m.metallic=.76 if color in [BRASS,NICKEL,DARK] else .37
+		m.roughness=.23 if color!=DARK else .34
+		m.clearcoat_enabled=true
+		m.clearcoat=.6
+		m.clearcoat_roughness=.19
+		m.rim_enabled=true
+		m.rim=.38
+		m.rim_tint=.55
+		if glow:
+			m.emission_enabled=true
+			m.emission=Color(color)
+			m.emission_energy_multiplier=2.4
+		metals[key]=m
+	mesh.material_override=metals[key]
+	return mesh
+
+func _disc(root,pos,r,h,color,ratio=1.,glow=false):
+	return _metal(G.cyl(root,pos,r,h,color,ratio,32),color,glow)
+
+func _orb(root,pos,size,color,glow=false):
+	return _metal(G.oval(root,pos,size,color),color,glow)
+
+func _dial(center,r,case_color):
+	for layer in [[0.,1.,case_color],[.022,.86,DARK],[.038,.66,BRASS],[.048,.55,"153347"]]:
+		var ring=_disc(visual,center+Vector3.FORWARD*layer[0],r*layer[1],.032,layer[2])
+		ring.rotation.x=PI*.5
+	_orb(visual,center+Vector3.FORWARD*.061,Vector3(r*.85,r*.85,.048),"65fff2",true)
+	_orb(visual,center+Vector3(-r*.19,r*.17,-.081),Vector3.ONE*r*.21,"fffbe1",true)
+
 func _build_visual():
 	visual=G.group(self)
-	# Legs pivot at the body rather than sliding together.
-	for sx in [-1,1]:
-		var leg=G.group(visual,Vector3(.155*sx,-.27,0))
-		boots.append(leg)
-		G.cyl(leg,Vector3(0,-.2,0),.105,.42,"243a50")
-		G.part(leg,Vector3(0,-.422,-.04),Vector3(.22,.15,.31),"302d35")
-		G.box(leg,Vector3(0,-.28,0),Vector3(.16,.05,.17),"ee4933")
-	# barrel torso
-	var shell_color={"runner":"308b91","ram":"ae4237","lobber":"414e71","repair":"429e98"}[tactics.kind]
-	G.cyl(visual,Vector3(0,-.07,0),.33,.54,shell_color,1.03,24)
-	G.cyl(visual,Vector3(0,-.31,0),.305,.08,"274450")
-	G.box(visual,Vector3(0,-.02,-.315),Vector3(.27,.25,.07),"f5edda")
-	G.box(visual,Vector3(0,-.02,-.355),Vector3(.10,.09,.025),"ffa742")
-	# shoulders & articulated arm pivots (for walk swing / attack lunge)
-	for sx in [-1,1]:
-		G.oval(visual,Vector3(.35*sx,.14,0),Vector3(.21,.21,.26),"ee4933")
-		var pivot=G.group(visual,Vector3(.40*sx,.12,0))
-		var arm=G.cyl(pivot,Vector3(0,-.21,0),.095,.42,"274450")
-		arm.rotation.x=.10
-		G.oval(pivot,Vector3(0,-.42,-.055),Vector3(.19,.18,.20),"f5edda")
-		arm_roots.append(pivot)
-	# neckerchief & head
-	G.cyl(visual,Vector3(0,.275,0),.18,.10,"ee4933")
-	G.cyl(visual,Vector3(0,.36,0),.14,.12,"274450")
-	G.oval(visual,Vector3(0,.52,0),Vector3(.45,.43,.44),"f5edda")
-	G.box(visual,Vector3(0,.54,-.185),Vector3(.30,.13,.075),"234258")
-	G.box(visual,Vector3(-.075,.55,-.228),Vector3(.066,.05,.022),"86ebce")
-	G.box(visual,Vector3(.075,.55,-.228),Vector3(.066,.05,.022),"86ebce")
-	G.box(visual,Vector3(0,.44,-.20),Vector3(.13,.025,.02),"274450")
-	# antenna with honey bulb
-	G.cyl(visual,Vector3(0,.76,.03),.022,.19,"274450")
-	G.oval(visual,Vector3(0,.87,.03),Vector3(.085,.085,.085),"ffa742")
-	# scrap backpack crate
-	G.box(visual,Vector3(0,-.06,.33),Vector3(.35,.38,.19),"c98752")
-	G.box(visual,Vector3(0,.02,.435),Vector3(.15,.04,.022),"ffa742")
-	G.box(visual,Vector3(0,-.12,.435),Vector3(.24,.028,.022),"7a4c2c")
+	var kind=tactics.kind
+	var tone=tactics.TYPES[kind][4]
+	var enamel={"runner":"147578","ram":"962f25","lobber":"364969","repair":"178779"}[kind]
+	# Streamlined boiler with chrome rub rails and riveted lower seam.
+	_orb(visual,Vector3(0,-.035,0),Vector3(.745,.64,.695),enamel)
+	_disc(visual,Vector3(0,.158,0),.317,.039,NICKEL,.93)
+	_disc(visual,Vector3(0,-.205,0),.31,.082,DARK,1.13)
+	_disc(visual,Vector3(0,-.166,0),.35,.017,BRASS)
+	_disc(visual,Vector3(0,-.249,0),.306,.023,NICKEL)
+	for i in 14:
+		var a=TAU*i/14.
+		_orb(visual,Vector3(.332*sin(a),-.206,.332*cos(a)),Vector3.ONE*.032,BRASS)
+	# Telescoping neck, teardrop helmet, radio mast and optical assemblies.
+	for i in 4:_disc(visual,Vector3.UP*(.226+i*.036),.155,.03,BRASS if i%2 else DARK)
+	_orb(visual,Vector3(0,.495,0),Vector3(.525,.445,.484),IVORY)
+	_orb(visual,Vector3(0,.571,.02),Vector3(.552,.325,.524),tone)
+	_disc(visual,Vector3(0,.606,.015),.286,.032,BRASS,.94)
+	_disc(visual,Vector3(0,.721,.018),.085,.04,DARK,.74)
+	_disc(visual,Vector3(0,.81,.018),.015,.15,NICKEL,.57)
+	_orb(visual,Vector3(0,.9,.018),Vector3.ONE*.083,"ff762d",true)
+	G.part(visual,Vector3(0,.487,-.183),Vector3(.457,.222,.152),DARK,"steel",.065)
+	if kind=="lobber":
+		for s in [-1,1]:_dial(Vector3(.106*s,.49,-.249),.101,BRASS)
+	else:
+		_dial(Vector3(0,.49,-.252),.131,NICKEL)
+		for s in [-1,1]:
+			for j in 3:
+				_disc(visual,Vector3(s*.174,.451+j*.037,-.262),.01,.054,BRASS).rotation.z=PI*.5
+	for s in [-1,1]:
+		for layer in [[.243,.105,DARK],[.27,.083,BRASS],[.29,.05,NICKEL]]:
+			_disc(visual,Vector3(layer[0]*s,.5,0),layer[1],.034,layer[2]).rotation.z=PI*.5
+		_orb(visual,Vector3(.351*s,.116,0),Vector3(.235,.234,.25),tone)
+		_disc(visual,Vector3(.393*s,.116,0),.098,.15,NICKEL).rotation.z=PI*.5
+		var arm=G.group(visual,Vector3(.406*s,.115,0))
+		arm_roots.append(arm)
+		_disc(arm,Vector3.DOWN*.155,.069,.304,DARK)
+		for j in 4:_disc(arm,Vector3.DOWN*(.082+j*.048),.087,.026,BRASS if j==1 else NICKEL)
+		_orb(arm,Vector3(0,-.394,-.046),Vector3(.21,.21,.22),DARK)
+	# Rear reactor pack and heat sinks.
+	G.part(visual,Vector3(0,-.012,.323),Vector3(.376,.405,.195),enamel,"enamel",.05)
+	for j in 5:G.part(visual,Vector3(0,-.126+j*.059,.428),Vector3(.293,.024,.038),NICKEL,"alloy")
+	if kind in ["runner","lobber"]:
+		_disc(visual,Vector3(0,0,-.339),.149,.05,BRASS).rotation.x=PI*.5
+		_disc(visual,Vector3(0,0,-.37),.13,.019,DARK).rotation.x=PI*.5
+		# Crossed orbital tracks in relief on the reactor face.
+		var track=TorusMesh.new()
+		track.inner_radius=.102
+		track.outer_radius=.115
+		track.rings=32
+		track.ring_segments=6
+		for j in 3:
+			var orbit=G.group(visual,Vector3(0,0,-.39))
+			orbit.rotation.z=j*PI/3.
+			_metal(G.shape(orbit,track,Vector3.ZERO,Vector3(1,1,.37),BRASS),BRASS).rotation.x=PI*.5
+		_orb(visual,Vector3(0,0,-.4),Vector3.ONE*.056,"ff913d",true)
 	_outfit()
+	# Ceramic thermal barrier, copper cooling fins and flared turbine bell.
+	for band in [[-.275,.226,.043,1.18,DARK],[-.317,.183,.045,1.2,BRASS],
+			[-.354,.159,.038,1.,NICKEL],[-.404,.213,.082,.73,DARK],
+			[-.438,.225,.035,.95,BRASS],[-.461,.194,.018,1.,"ff802c"]]:
+		_disc(visual,Vector3.UP*band[0],band[1],band[2],band[4],band[3],band[4]=="ff802c")
 	for mi in visual.find_children("*","MeshInstance3D",true,false):
-		(flash_parts as Array).append(mi)
+		flash_parts.append(mi)
+	_make_exhaust()
+
+func _make_exhaust():
+	plume=G.group(visual,Vector3.DOWN*.47)
+	plume.name="IonBurner"
+	if !fire_material:
+		var fx=Shader.new()
+		fx.code="""shader_type spatial;
+render_mode blend_mix, unshaded, depth_draw_never, shadows_disabled;
+varying float travel;
+void vertex(){
+	float t=clamp((.275-VERTEX.y)/.55,0.,1.);
+	travel=t;
+	float a=UV.x*6.283185;
+	float wave=sin(a*5.0+TIME*23.0-14.0*t)+0.5*sin(a*9.0-TIME*34.0);
+	VERTEX.xz*=1.0+t*(0.21*wave+0.15*sin(t*23.0-TIME*11.0));
+	VERTEX.x+=.03*t*t*sin(TIME*20.0+t*6.0);
+	VERTEX.y-=t*t*0.073*wave;
+}
+void fragment(){
+	float t=travel;
+	float edge=abs(dot(NORMAL,VIEW));
+	float plume=sin(UV.x*31.4159-TIME*18.0+t*11.0)*.085;
+	plume+=sin(UV.x*56.5487+TIME*24.0-t*9.0)*.063;
+	t+=.26*(1.0-edge);
+	vec3 heat=mix(vec3(.09,.7,1.6),vec3(1.9,.66,.07),smoothstep(.19,.52,t+plume));
+	vec3 tint=mix(heat,vec3(1.6,.042,.002),smoothstep(.45,.87,t+plume));
+	ALBEDO=tint+vec3(1.05,1.0,.71)*smoothstep(.67,.99,edge)*(1.-smoothstep(.25,.7,t));
+	EMISSION=tint*.66;
+	ALPHA=(.65+.35*edge)*(1.-smoothstep(.53,1.07,t+plume));
+}"""
+		fire_material=ShaderMaterial.new()
+		fire_material.shader=fx
+	var flame=CylinderMesh.new()
+	flame.top_radius=.162
+	flame.bottom_radius=.026
+	flame.height=.55
+	flame.cap_top=false
+	flame.cap_bottom=false
+	flame.radial_segments=24
+	flame.rings=16
+	var fire=G.shape(plume,flame,Vector3.DOWN*.275,Vector3.ONE,IVORY)
+	fire.material_override=fire_material
+	fire.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	jet_light=OmniLight3D.new()
+	jet_light.light_color=Color("ff8839")
+	jet_light.omni_range=1.13
+	jet_light.position.y=-.23
+	jet_light.light_energy=.62
+	plume.add_child(jet_light)
 
 func _outfit():
 	var kind=tactics.kind
 	var tone=tactics.TYPES[kind][4]
 	var ink="263d4b"
 	var brass="f6be73"
-	# Stamped cap, headlamp visor and rolled rims on the reclaimed boiler.
-	G.cyl(visual,Vector3(0,.69,0),.228,.125,tone,.78)
-	G.cyl(visual,Vector3(0,.636,0),.249,.036,ink)
-	G.part(visual,Vector3(0,.625,-.17),Vector3(.38,.035,.22),tone)
-	for y in [-.265,.156]:
-		G.cyl(visual,Vector3(0,y,0),.346,.036,brass)
 	for s in [-1,1]:
-		G.cyl(visual,Vector3(.224*s,.522,0),.076,.057,ink).rotation.z=PI*.5
-		G.cyl(visual,Vector3(.255*s,.522,0),.044,.02,brass).rotation.z=PI*.5
 		var arm=arm_roots[0 if s<0 else 1]
 		match kind:
 			"runner":
 				# Blade-like fins, leather gauntlets with three brass knuckles.
 				G.part(visual,Vector3(.31*s,.43,.33),Vector3(.105,.79,.16),tone).rotation=Vector3(.5,0,-.38*s)
 				G.part(visual,Vector3(.425*s,.728,.488),Vector3(.111,.065,.17),brass).rotation=Vector3(.5,0,-.38*s)
-				G.cyl(arm,Vector3(0,-.34,-.05),.129,.195,"a64f32",.87)
+				_disc(arm,Vector3(0,-.34,-.05),.129,.195,"a64f32",.87)
 				for x in [-1,0,1]:
 					G.part(arm,Vector3(.06*x,-.43,-.155),Vector3(.05,.108,.065),brass,"alloy")
 			"ram":
@@ -144,19 +260,19 @@ func _outfit():
 				G.part(pad,Vector3(0,.03,-.312),Vector3(.33,.15,.06),ink)
 				for x in [-1,0,1]:
 					G.part(pad,Vector3(.092*x,.03,-.349),Vector3(.052,.128,.026),brass).rotation.z=-.4
-				G.cyl(arm,Vector3(0,-.37,-.055),.175,.28,ink,.85)
-				G.cyl(arm,Vector3(0,-.485,-.055),.184,.072,brass)
+				_disc(arm,Vector3(0,-.37,-.055),.175,.28,ink,.85)
+				_disc(arm,Vector3(0,-.485,-.055),.184,.072,brass)
 			"lobber":
 				var tube=G.group(visual,Vector3(s*.255,.32,.35))
 				tube.rotation.x=-.46
-				G.cyl(tube,Vector3.ZERO,.128,.77,ink)
-				for y in [-.25,.21,.39]:G.cyl(tube,Vector3.UP*y,.151,.07,tone)
-				G.cyl(tube,Vector3.UP*.431,.115,.016,"15222d")
-				G.cyl(arm,Vector3(0,-.38,-.06),.133,.26,tone)
-				for y in [-.46,-.31]:G.cyl(arm,Vector3(0,y,-.06),.139,.03,ink)
+				_disc(tube,Vector3.ZERO,.128,.77,ink)
+				for y in [-.25,.21,.39]:_disc(tube,Vector3.UP*y,.151,.07,tone)
+				_disc(tube,Vector3.UP*.431,.115,.016,"15222d")
+				_disc(arm,Vector3(0,-.38,-.06),.133,.26,tone)
+				for y in [-.46,-.31]:_disc(arm,Vector3(0,y,-.06),.139,.03,ink)
 			"repair":
-				G.cyl(visual,Vector3(s*.244,.08,.36),.117,.68,tone,.93)
-				for y in [-.19,.35,.45]:G.cyl(visual,Vector3(s*.244,y,.36),.124 if y<.4 else .067,.07,ink)
+				_disc(visual,Vector3(s*.244,.08,.36),.117,.68,tone,.93)
+				for y in [-.19,.35,.45]:_disc(visual,Vector3(s*.244,y,.36),.124 if y<.4 else .067,.07,ink)
 				var claw=G.group(arm,Vector3(0,-.46,-.06))
 				for j in [-1,1]:
 					G.part(claw,Vector3(.076*j,-.07,0),Vector3(.06,.18,.074),brass,"alloy").rotation.z=j*.27
@@ -166,18 +282,14 @@ func _outfit():
 	if kind=="repair":
 		G.part(visual,Vector3(0,0,-.36),Vector3(.29,.28,.05),"fff2cb")
 		for i in 2:G.part(visual,Vector3(0,0,-.394),Vector3(.20,.068,.02),"159276").rotation.z=i*PI*.5
-		G.cyl(visual,Vector3(.24,.60,0),.18,.055,brass).rotation.z=PI*.5
-		G.cyl(visual,Vector3(.272,.60,0),.146,.021,ink).rotation.z=PI*.5
-		G.cyl(visual,Vector3(.293,.60,0),.09,.027,tone).rotation.z=PI*.5
+		_disc(visual,Vector3(.24,.60,0),.18,.055,brass).rotation.z=PI*.5
+		_disc(visual,Vector3(.272,.60,0),.146,.021,ink).rotation.z=PI*.5
+		_disc(visual,Vector3(.293,.60,0),.09,.027,tone).rotation.z=PI*.5
 		for j in 8:
 			var angle=TAU*j/8.
-			G.cyl(visual,Vector3(.291,.60+cos(angle)*.119,sin(angle)*.119),.013,.02,brass,.98,8).rotation.z=PI*.5
+			_disc(visual,Vector3(.291,.60+cos(angle)*.119,sin(angle)*.119),.013,.02,brass,.98).rotation.z=PI*.5
 	if kind=="lobber":
-		G.cyl(visual,Vector3(0,.71,0),.314,.035,tone)
-		for s in [-1,1]:
-			G.cyl(visual,Vector3(.091*s,.54,-.234),.086,.056,brass).rotation.x=PI*.5
-			G.cyl(visual,Vector3(.091*s,.54,-.27),.066,.026,ink).rotation.x=PI*.5
-			G.oval(visual,Vector3(.091*s,.54,-.288),Vector3(.079,.08,.028),"94ebfa")
+		_disc(visual,Vector3(0,.61,0),.32,.035,tone)
 
 func _build_bar():
 	bar_root=Node3D.new()
@@ -220,6 +332,7 @@ var crystals:Node3D
 func chill():
 	tactics.interrupt()
 	frost=2.5
+	plume.hide()
 	if !is_instance_valid(crystals):
 		crystals=G.group(visual)
 		for i in 11:
@@ -254,6 +367,20 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 			state.apply_impulse(row[0],row[1])
 		pending_impulses.clear()
 	if dead:return
+	# Ground-relative hover spring. No invisible legs or midair support over drops.
+	grounded=false
+	lift=0.
+	if frost<=0. and nozzle_off<=0. and state.transform.basis.y.y>.48:
+		var at=state.transform.origin
+		var ray=PhysicsRayQueryParameters3D.create(at,at+Vector3.DOWN*1.85,1|2|32)
+		var ground=state.get_space_state().intersect_ray(ray)
+		if ground and ground.normal.y>.5:
+			grounded=true
+			var altitude=at.y-ground.position.y
+			var goal=1.01+.052*sin(hover_phase)
+			var accel=clampf(-state.total_gravity.y+(goal-altitude)*91.-state.linear_velocity.y*13.,0.,34.)
+			lift=accel/9.8
+			state.apply_central_force(Vector3.UP*mass*accel)
 	if stagger<=0.0:
 		var up:=global_transform.basis.y.normalized()
 		var ang:float=acos(clampf(up.dot(Vector3.UP),-1.0,1.0))
@@ -276,7 +403,10 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 	attack_cd=maxf(attack_cd,.44)
 	var torque=rel.cross(impulse)
 	flinch_rate+=(global_basis.inverse()*torque*.64).limit_length(11.)
-	if to_local(hit_pos).y<-.31:stagger=maxf(stagger,.84)
+	if to_local(hit_pos).y<-.27:
+		nozzle_off=.66
+		plume.hide()
+		stagger=maxf(stagger,.84)
 	last_hit_impulse=impulse.length()
 	# real momentum drives stagger duration: heavier / faster hits disable upright spring longer
 	var imp_v:float=impulse.length()/maxf(mass,1.0)
@@ -289,6 +419,8 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 
 func _die():
 	dead=true
+	plume.hide()
+	can_sleep=true
 	death_timer=9.0
 	bar_root.visible=false
 	stagger=999.0
@@ -338,12 +470,17 @@ func _physics_process(dt:float):
 		var cam=get_viewport().get_camera_3d()
 		if cam:bar_root.visible=(global_position.distance_to(cam.global_position)<16.0) or hp<max_hp
 		else:bar_root.visible=(hp<max_hp)
-	# procedural physical-look motion: walk bob / arm swing / attack lunge
+	nozzle_off=maxf(nozzle_off-dt,0.)
 	var hv0:=Vector2(linear_velocity.x,linear_velocity.z)
 	var spd:=hv0.length()
 	var moving:=spd>.18 and stagger<=.03
 	move_anim=lerpf(move_anim,1.0 if moving else 0.0,1.0-exp(-dt*7.0))
-	walk_phase+=dt*(4.4+spd*2.2)
+	hover_phase+=dt*(3.25+spd*.32)
+	plume.visible=frost<=0. and nozzle_off<=0. and (grounded or freeze)
+	var power=clampf(.76+.21*lift+.13*move_anim+.08*sin(hover_phase*9.),.6,1.37)
+	if tactics.state==tactics.RUSH:power*=1.35
+	plume.scale.y=power
+	jet_light.light_energy=.59*power
 	_animate_visual()
 	if frost>0. or stagger>0.03 or global_basis.y.y<.62:
 		if tactics.state!=tactics.SEEK:tactics.interrupt()
@@ -360,24 +497,23 @@ func _animate_visual():
 		var root=arm_roots[i] as Node3D
 		if root==null:continue
 		var sgn=-1.0 if i==0 else 1.0
-		var rot_x:float=sin(walk_phase)*sgn*.55*move_anim+.16
+		var rot_x:float=.16-.36*move_anim+.076*sin(hover_phase+sgn)
 		if attack_anim>0.0:
 			rot_x=1.55*swing+.16*(1.0-swing)
 		elif stagger>0.03:
-			rot_x=sin(walk_phase*1.6+float(i)*2.1)*.85
+			rot_x=sin(hover_phase*1.6+float(i)*2.1)*.85
 		match tactics.state:
 			tactics.SWING:rot_x=-.87
 			tactics.THROW:rot_x=2.55
 			tactics.WIND_UP,tactics.RUSH:rot_x=1.42
 			tactics.MEND:rot_x=1.16+sin(tactics.timer*15.)*.17
-		boots[i].rotation.x=-sin(walk_phase)*sgn*.53*move_anim
 		root.rotation.x=rot_x
 		root.rotation.z=sgn*(.10+.34*swing)
-	var bob:float=absf(sin(walk_phase))*.050*move_anim
+	var bob:float=0.
 	if tactics.state==tactics.WIND_UP:bob-=.115
 	visual.position=Vector3(0.0,bob,-0.20*swing)
-	var tilt=-.40 if tactics.state==tactics.RUSH else -.24*swing
-	visual.rotation=Vector3(tilt,visual_yaw-global_rotation.y,sin(walk_phase)*.045*move_anim)+flinch
+	var tilt=-.40 if tactics.state==tactics.RUSH else -.24*swing-.15*move_anim
+	visual.rotation=Vector3(tilt,visual_yaw-global_rotation.y,sin(hover_phase)*.047)+flinch
 
 func _face(dir:Vector3,dt:float):
 	if dir.length_squared()<.001:return

@@ -374,7 +374,7 @@ func combat_hit(kill:bool,headshot:bool,damage:float=0.0,zone:String="body"):
 	hitmarker.scale=Vector2(1.25,1.25) if kill else Vector2.ONE
 	hitmarker.modulate.a=1.0
 	if hit_damage!=null:
-		hit_damage.text=("%d"%roundi(damage))+("  击倒" if kill else ("  踉跄" if zone=="leg" else "  硬直" if headshot else ""))
+		hit_damage.text=("%d"%roundi(damage))+("  击倒" if kill else ("  熄火" if zone=="jet" else "  硬直" if headshot else ""))
 		hit_damage.add_theme_color_override("font_color",col)
 		hit_damage.visible=true
 		hit_damage.modulate.a=1.0
