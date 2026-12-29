@@ -23,6 +23,9 @@ func fresh(kind,distance):
 	player.position=Vector3.ZERO
 	player.velocity=Vector3.ZERO
 	var e=combat.spawn_enemy_at(Vector3(0.,0.,-distance),kind)
+	# These checks exercise already-alert combat. PulseTest covers acquisition.
+	e.visual_yaw=PI
+	e.tactics.target=player
 	e.attack_cd=.07
 	return e
 
@@ -53,6 +56,7 @@ func _ready():
 	await tick(45)
 	check(player.life.hp==90. and !e.tactics.target,"wall blocks acquisition and melee")
 	wall.queue_free()
+	await tick(2)
 	e=fresh("ram",6.)
 	await tick(26)
 	check(e.tactics.state==e.tactics.WIND_UP and e.tactics.hint.visible,"charge shows a lane")
@@ -83,6 +87,7 @@ func _ready():
 	await tick(90)
 	check(player.life.hp==90.,"solid obstruction intercepts airborne can")
 	wall.queue_free()
+	await tick(2)
 	e=fresh("repair",7.)
 	var other=combat.spawn_enemy_at(Vector3(1.,0.,-7.),"ram")
 	other.hp=45.

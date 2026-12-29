@@ -124,6 +124,15 @@ func _ready():
 		check(enemy.dead and enemy.pending_impulses.is_empty() and enemy.linear_velocity.x>1.,"fatal impulse survives death")
 		head_test(w,p,c)
 		c.cycle_drill(p)
+		check(c.arena_mode==3 and c.enemies.map(func(e):return e.tactics.kind)==c.CONVOY,"convoy drill deploys four specialists")
+		var scout=c.enemies[2]
+		scout.tactics.radar.contact(p)
+		check("红隼定位中" in c.drill_title(),"HUD shows live scout lock")
+		for unit in c.enemies:
+			unit.tactics.radar.pause_left=0.
+			unit.tactics.radar.observe(.1)
+		check(c.enemies[0].tactics.radar.visible,"convoy pulses render at arena coordinates")
+		c.cycle_drill(p)
 		check(c.arena_mode==1 and c.alive_enemies()==1 and c.enemies[0].tactics.kind=="runner","single duel starts clean")
 		c.enemies[0].dead=true
 		c._arena_update_keep(.05,p)

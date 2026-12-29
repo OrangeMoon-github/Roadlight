@@ -34,7 +34,10 @@ var pump_base_z=0.0
 var enemies:Array=[]
 var hazards=[]
 const ROSTER=["runner","ram","lobber","repair"]
-const MODES=["混编","单挑","波次"]
+const CONVOY=["carrier","crawler","scout","burner"]
+const ALL_TYPES=ROSTER+CONVOY
+const MODES=["混编","单挑","波次","警戒车队"]
+const DRILL_ORDER=[0,3,1,2]
 const WAVES=[["runner","runner"],["ram","lobber","runner"],ROSTER]
 var arena_mode=0
 var arena_started=false
@@ -572,7 +575,7 @@ func spawn_enemy_near(center:Vector3,min_d:=7.0,max_d:=14.0):
 		var pz=center.z+sin(ang)*dist
 		var spot=_safe_ground(px,pz)
 		if spot.is_empty():continue
-		return spawn_enemy_at(Vector3(px,float(spot.y),pz),ROSTER[rng.randi_range(0,3)])
+		return spawn_enemy_at(Vector3(px,float(spot.y),pz),ALL_TYPES[rng.randi_range(0,ALL_TYPES.size()-1)])
 	return null
 
 func _safe_ground(px:float,pz:float)->Dictionary:
@@ -676,11 +679,20 @@ func drill_title():
 	if arena_mode==2:title+=" %d/%d"%[round_id+1,WAVES.size()]
 	if !arena_started:return title+" · 取出发射器开始"
 	if round_wait:return title+" · 下一轮准备中"
+	var tracked=false
+	var alarm=false
+	for e in enemies:
+		if !is_instance_valid(e) or e.dead:continue
+		var t=e.tactics
+		if t.radar.reporting>0.:alarm=true
+		if t.kind=="scout" and t._valid(t.target):tracked=true
+	if tracked:title+=" · 红隼定位中"
+	elif alarm:title+=" · 敌方通报"
 	return title+" · 剩余 %d"%alive_enemies()
 
 func cycle_drill(p):
 	if !arena_active or w.paused:return
-	arena_mode=(arena_mode+1)%MODES.size()
+	arena_mode=DRILL_ORDER[(DRILL_ORDER.find(arena_mode)+1)%MODES.size()]
 	start_drill(p)
 	w.note(p,MODES[arena_mode]+"训练 · Y 切换模式")
 
@@ -703,12 +715,18 @@ func _spawn_round(p):
 	round_wait=false
 	arena_respawn_timer=2.
 	var lineup=ROSTER
-	if arena_mode==1:lineup=[ROSTER[round_id%ROSTER.size()]]
+	if arena_mode==1:lineup=[ALL_TYPES[round_id%ALL_TYPES.size()]]
+	if arena_mode==3:lineup=CONVOY
 	if arena_mode==2:lineup=WAVES[round_id]
 	var pads=arena.spawn_pads.duplicate()
 	pads.sort_custom(func(a,b):return a.distance_squared_to(p.position)>b.distance_squared_to(p.position))
 	for i in lineup.size():
 		var enemy=_spawn_arena_enemy(pads[i],p.position,lineup[i])
+		if arena_mode==1:enemy.tactics.cargo.clear()
+		if arena_mode==3:
+			enemy.tactics.radar.pause_left=1.85+.44*i
+			enemy.visual_yaw+=(-1. if i%2 else 1.)*1.24
+			enemy.visual.rotation.y=enemy.visual_yaw
 		if pads[i].distance_to(p.position)<4.:enemy.attack_cd=1.8
 
 func _spawn_arena_enemy(pad:Vector3,player_pos:Vector3,kind):

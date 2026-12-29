@@ -39,6 +39,8 @@ var move_anim:float=0.0
 var attack_anim:float=0.0
 const ATTACK_TIME=0.36
 
+var kit=preload("res://scripts/ConvoyRig.gd").new()
+var flight=0.
 var tactics=preload("res://scripts/EnemyTactics.gd").new()
 
 func setup(w,kind="runner",side=1.):
@@ -68,6 +70,14 @@ func setup(w,kind="runner",side=1.):
 	_build_bar()
 	add_child(tactics)
 	tactics.setup(self,kind,side)
+	if tactics.vehicle:
+		var chassis=CylinderShape3D.new()
+		chassis.radius=1.04
+		chassis.height=1.46
+		cs.position=Vector3.ZERO
+		cs.shape=chassis
+		physics_material_override.friction=.19
+		center_of_mass.y=-.42
 	_build_visual()
 	flash_mat=StandardMaterial3D.new()
 	flash_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -125,8 +135,12 @@ func _dial(center,r,case_color):
 func _build_visual():
 	visual=G.group(self)
 	var kind=tactics.kind
+	if tactics.vehicle:
+		kit.vehicle(self)
+		for mi in visual.find_children("*","MeshInstance3D",true,false):flash_parts.append(mi)
+		return
 	var tone=tactics.TYPES[kind][4]
-	var enamel={"runner":"147578","ram":"962f25","lobber":"364969","repair":"178779"}[kind]
+	var enamel={"runner":"147578","ram":"962f25","lobber":"364969","repair":"178779","scout":"68438b","burner":"9a3421"}[kind]
 	# Streamlined boiler with chrome rub rails and riveted lower seam.
 	_orb(visual,Vector3(0,-.035,0),Vector3(.745,.64,.695),enamel)
 	_disc(visual,Vector3(0,.158,0),.317,.039,NICKEL,.93)
@@ -180,6 +194,7 @@ func _build_visual():
 			_metal(G.shape(orbit,track,Vector3.ZERO,Vector3(1,1,.37),BRASS),BRASS).rotation.x=PI*.5
 		_orb(visual,Vector3(0,0,-.4),Vector3.ONE*.056,"ff913d",true)
 	_outfit()
+	if kind in ["scout","burner"]:kit.flight_gear(self)
 	# Ceramic thermal barrier, copper cooling fins and flared turbine bell.
 	for band in [[-.275,.226,.043,1.18,DARK],[-.317,.183,.045,1.2,BRASS],
 			[-.354,.159,.038,1.,NICKEL],[-.404,.213,.082,.73,DARK],
@@ -332,7 +347,7 @@ var crystals:Node3D
 func chill():
 	tactics.interrupt()
 	frost=2.5
-	plume.hide()
+	if plume:plume.hide()
 	if !is_instance_valid(crystals):
 		crystals=G.group(visual)
 		for i in 11:
@@ -370,7 +385,7 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 	# Ground-relative hover spring. No invisible legs or midair support over drops.
 	grounded=false
 	lift=0.
-	if frost<=0. and nozzle_off<=0. and state.transform.basis.y.y>.48:
+	if !tactics.vehicle and flight<=0. and frost<=0. and nozzle_off<=0. and state.transform.basis.y.y>.48:
 		var at=state.transform.origin
 		var ray=PhysicsRayQueryParameters3D.create(at,at+Vector3.DOWN*1.85,1|2|32)
 		var ground=state.get_space_state().intersect_ray(ray)
@@ -393,6 +408,9 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 
 func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, damage:float, _proj_mass:float, headshot:bool) -> void:
 	if dead:return
+	if tactics.memory<=0.:
+		var bearing=Vector3(hit_dir.x,0,hit_dir.z).normalized()
+		tactics.radar.receive(global_position-bearing*4.)
 	tactics.interrupt()
 	hp=maxf(0.0,hp-damage)
 	var rel:Vector3=hit_pos-global_position
@@ -403,9 +421,9 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 	attack_cd=maxf(attack_cd,.44)
 	var torque=rel.cross(impulse)
 	flinch_rate+=(global_basis.inverse()*torque*.64).limit_length(11.)
-	if to_local(hit_pos).y<-.27:
+	if !tactics.vehicle and to_local(hit_pos).y<-.27:
 		nozzle_off=.66
-		plume.hide()
+		if plume:plume.hide()
 		stagger=maxf(stagger,.84)
 	last_hit_impulse=impulse.length()
 	# real momentum drives stagger duration: heavier / faster hits disable upright spring longer
@@ -419,7 +437,8 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 
 func _die():
 	dead=true
-	plume.hide()
+	tactics.radar.disable()
+	if plume:plume.hide()
 	can_sleep=true
 	death_timer=9.0
 	bar_root.visible=false
@@ -458,7 +477,7 @@ func _physics_process(dt:float):
 	if gum and sticky<=0.:gum.hide()
 	# health bar follows the body
 	if is_instance_valid(bar_root):
-		bar_root.global_transform=Transform3D(Basis.IDENTITY,global_position+Vector3.UP*1.09)
+		bar_root.global_transform=Transform3D(Basis.IDENTITY,global_position+Vector3.UP*(1.36 if tactics.vehicle else 1.09))
 		var ratio:=clampf(hp/max_hp,0.001,1.0)
 		if guard_time<=0.:delayed_hp=move_toward(delayed_hp,ratio,dt*1.36)
 		trail_bar.scale.x=delayed_hp
@@ -476,13 +495,22 @@ func _physics_process(dt:float):
 	var moving:=spd>.18 and stagger<=.03
 	move_anim=lerpf(move_anim,1.0 if moving else 0.0,1.0-exp(-dt*7.0))
 	hover_phase+=dt*(3.25+spd*.32)
-	plume.visible=frost<=0. and nozzle_off<=0. and (grounded or freeze)
-	var power=clampf(.76+.21*lift+.13*move_anim+.08*sin(hover_phase*9.),.6,1.37)
-	if tactics.state==tactics.RUSH:power*=1.35
-	plume.scale.y=power
-	jet_light.light_energy=.59*power
-	_animate_visual()
+	if flight>0.:
+		flight=maxf(0.,flight-dt)
+		if flight<=0.:linear_damp=.45
+	kit.update(self,dt)
+	if tactics.vehicle:
+		visual.rotation=Vector3(0,visual_yaw-global_rotation.y,0)+flinch*.22
+	else:
+		plume.visible=frost<=0. and nozzle_off<=0. and (grounded or freeze)
+		var power=clampf(.76+.21*lift+.13*move_anim+.08*sin(hover_phase*9.),.6,1.37)
+		if tactics.state==tactics.RUSH:power*=1.35
+		plume.scale.y=power
+		jet_light.light_energy=.59*power
+		_animate_visual()
+	if flight>0.:return
 	if frost>0. or stagger>0.03 or global_basis.y.y<.62:
+		tactics.radar.disable()
 		if tactics.state!=tactics.SEEK:tactics.interrupt()
 		return
 	if world.combat.arena_active and !world.combat.arena_started:return
