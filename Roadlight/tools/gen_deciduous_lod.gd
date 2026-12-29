@@ -21,7 +21,7 @@ func _leaf_mat()->StandardMaterial3D:
 func _bark_mat(species:String)->StandardMaterial3D:
 	var m=StandardMaterial3D.new()
 	m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_texture=load(V.BASE+"textures/dead_tree_trunk_02_diff_1k.jpg") if fir else load(str(V.DECI_BARK.get(species,"res://assets/textures/vegetation/bark_linden.png")))
+	m.albedo_texture=load(V.DECI_BARK.rowan) if fir else load(str(V.DECI_BARK.get(species,"res://assets/textures/vegetation/bark_linden.png")))
 	m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 

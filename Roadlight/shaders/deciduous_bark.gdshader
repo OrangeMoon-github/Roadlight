@@ -29,27 +29,21 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = UV * vec2(1.0, 0.62);
-	vec3 tex = texture(bark_tex, uv).rgb;
-	// A second, wider stroke interrupts the long linear bark grooves.
-	vec3 body = texture(bark_tex, uv * vec2(1.0,1.7) + vec2(0.37,0.19), 3.0).rgb;
-	vec3 c = mix(tex, body, 0.46) * bark_tint * COLOR.rgb;
-	// broad hand-painted tonal movement so long trunks never look like a repeating flat tile
-	float broad = sin(wpos.x * 1.25 + wpos.z * 0.85 + local_y * 1.65) * 0.5 + 0.5;
-	float fine = sin(wpos.z * 3.7 - local_y * 2.4 + wpos.x * 1.9) * 0.5 + 0.5;
-	c *= 0.90 + 0.12 * broad + 0.045 * fine;
-	// textured cavity accent: darker grooves, slightly brighter raised ridge flecks
-	float lum = dot(tex, vec3(0.30, 0.55, 0.15));
-	c *= mix(0.95, 1.04, smoothstep(0.18, 0.82, lum));
-	// damp + moss/lichen tint creeping up from the root collar
-	float damp = 1.0 - smoothstep(0.04, 0.85, local_y);
-	c = mix(c, c * vec3(0.78, 0.83, 0.68) + vec3(0.018, 0.022, 0.010), clamp(damp * base_moss, 0.0, 0.58));
-	float patina = smoothstep(0.4,0.56,damp + 0.19*broad + 0.35*lum);
-	c = mix(c, vec3(0.105,0.162,0.057)*(0.72+lum), patina*base_moss);
-	ALBEDO = mix(c*vec3(0.60,0.71,0.84)+vec3(0.012,0.018,0.032),c,0.41*fine);
-	ROUGHNESS = clamp(bark_roughness + damp * 0.07, 0.0, 1.0);
-	METALLIC = 0.0;
-	SPECULAR = 0.28;
-	NORMAL_MAP = texture(bark_nor, uv).rgb;
-	NORMAL_MAP_DEPTH = normal_scale;
+	vec3 tex = texture(bark_tex,UV).rgb;
+	vec3 base = tex * bark_tint;
+	float ridges = dot(tex,vec3(.3,.55,.15));
+	// Break the moss edge in world space so it wraps all the way around
+	// the collar and stays fixed in both the sun and reflection passes.
+	vec2 q=wpos.xz*vec2(7.3,6.1);
+	float moss_line=.29+.12*sin(q.x+1.7*cos(q.y))+.074*cos(3.2*q.y-q.x);
+	float fleck=texture(bark_tex,UV*vec2(2.,3.)+vec2(.23,.12)).g;
+	float moss=1.-smoothstep(moss_line-.07,moss_line+.07,local_y+.34*fleck-.17*ridges);
+	vec3 patina=mix(vec3(.024,.072,.049),vec3(.28,.35,.063),smoothstep(.05,.48,fleck));
+	base=mix(base,patina,moss*min(1.,base_moss*1.75));
+	float soil=smoothstep(-.05,.31,local_y);
+	ALBEDO=(base*vec3(.95,.91,1.02)+vec3(.008,.012,.024))*(.59+.41*soil);
+	ROUGHNESS=min(1.,bark_roughness+moss*.08);
+	SPECULAR=.16;
+	NORMAL_MAP=texture(bark_nor,UV).rgb;
+	NORMAL_MAP_DEPTH=normal_scale;
 }

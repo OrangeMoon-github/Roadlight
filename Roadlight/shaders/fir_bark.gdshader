@@ -7,7 +7,7 @@ uniform sampler2D bark_nor : hint_normal, filter_linear_mipmap_anisotropic, repe
 uniform vec3 bark_tint : source_color = vec3(0.84, 0.78, 0.73);
 uniform float tree_height = 5.6;
 uniform float wind_strength = 1.0;
-uniform float bark_normal_scale = 0.85;
+uniform float bark_normal_scale = 0.48;
 
 void vertex() {
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -24,11 +24,10 @@ void vertex() {
 void fragment() {
 	vec3 t = texture(bark_diff, UV).rgb;
 	vec3 c = t * bark_tint * COLOR.rgb;
-	ALBEDO = c;
+	ALBEDO = c + vec3(.006,.012,.021);
 	ROUGHNESS = 0.90;
 	METALLIC = 0.0;
 	SPECULAR = 0.20;
-	vec3 nm = texture(bark_nor, UV).rgb * 2.0 - 1.0;
-	NORMAL_MAP = nm;
+	NORMAL_MAP = texture(bark_nor, UV).rgb;
 	NORMAL_MAP_DEPTH = bark_normal_scale;
 }

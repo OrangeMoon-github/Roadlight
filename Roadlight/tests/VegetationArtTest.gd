@@ -20,12 +20,35 @@ func check_mesh(mesh:ArrayMesh):
 				check(false,"Invalid plant vertex %d"%i)
 				break
 
+func check_bark(mesh:ArrayMesh):
+	var data=mesh.surface_get_arrays(0)
+	var tangents=data[Mesh.ARRAY_TANGENT]
+	check(tangents!=null and tangents.size()==data[Mesh.ARRAY_VERTEX].size()*4,"Bark follows UV frame")
+	var mat=mesh.surface_get_material(0)
+	var relief=mat.get_shader_parameter("bark_nor")
+	check(relief!=null and relief.get_width()==512,"Painted bark relief")
+
+func check_crown(mesh:ArrayMesh):
+	var data=mesh.surface_get_arrays(1)
+	var tex=mesh.surface_get_material(1).get_shader_parameter("leaf_tex")
+	check(tex.get_width()*3==tex.get_height()*4,"4 by 3 foliage atlas")
+	var uv=data[Mesh.ARRAY_TEX_UV]
+	for i in range(0,uv.size(),6):
+		var tile=(uv[i]*Vector2(4,3)).floor()
+		for j in 6:
+			var local=uv[i+j]*Vector2(4,3)-tile
+			if local.x<.01 or local.x>.99 or local.y<.01 or local.y>.99:
+				check(false,"Branch crosses a neighbouring atlas cell")
+				return
+
 func _initialize():
 	var parent=Node3D.new()
 	for i in 8:
 		var wild=Art._get_deciduous(i,false).mesh
 		var street=Art._get_deciduous(i,true).mesh
 		check_mesh(wild)
+		check_bark(wild)
+		check_crown(wild)
 		check_mesh(street)
 		check(wild.get_surface_count()==2 and street.get_surface_count()==3,"Planter surfaces")
 		check(wild==Art._get_deciduous(i,false).mesh,"Wild mesh cache")
@@ -38,6 +61,7 @@ func _initialize():
 		var fir=Art.conifer(parent,Vector3.ZERO,6.0,i)
 		check(fir.mesh==Art._get_fir(i).mesh,"Conifer variant %d"%i)
 		check_mesh(fir.mesh)
+		check_bark(fir.mesh)
 		check(fir.get_child_count()==1 and fir.get_child(0).mesh==Art._tree_lod_mesh(i,true),"Fir LOD %d"%i)
 		check(fir.get_child(0).mesh.get_aabb().encloses(fir.mesh.get_aabb()),"Fir atlas frame %d"%i)
 	for cell in [-1,3,4,5,6]:

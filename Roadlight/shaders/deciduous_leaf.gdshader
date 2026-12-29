@@ -1,59 +1,61 @@
 shader_type spatial;
-render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
-// Hand-painted deciduous leaf-spray cards. Learns from the grass cards: no outline,
-// one unified green-gold foliage mass per tree, separated mainly by sunlight wrap,
-// warm backlit translucency and selective glints instead of per-card colour patches.
+render_mode cull_disabled, depth_draw_opaque;
+
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 leaf_tint : source_color = vec3(0.93, 0.97, 0.88);
 uniform vec3 backlight_tint : source_color = vec3(0.86, 1.0, 0.68);
-uniform float alpha_cut = 0.30;
-
 uniform float tree_height = 6.4;
 uniform float wind_strength = 1.0;
 uniform float flutter = 1.0;
-
-varying vec3 wpos;
-varying float gust;
-varying float lightness;
+varying vec3 crown_normal;
+varying float wash;
+varying float canopy_depth;
 
 void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float phase = origin.x * 0.37 + origin.z * 0.53;
+	// Keep both faces on the same branch lighting field. Static bend matches bark.
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	float phase = dot(origin.xz, vec2(0.37,0.53));
 	float h = clamp(VERTEX.y / max(tree_height, 0.1), 0.0, 1.0);
-	float bend = pow(h, 1.55) * wind_strength;
-	// Static crown pose (no TIME wind): keeps foliage shadows perfectly stable.
-	gust = 0.82;
-	float wave = 0.5 + 0.5 * sin(phase + h * 1.6);
-	vec3 wdir = normalize(vec3(0.72, 0.0, -0.62));
-	vec3 disp = wdir * (0.015 + 0.054 * wave) * bend * gust;
-	disp += vec3(wdir.z, 0.0, -wdir.x) * sin(phase * 1.4 + h * 4.0) * 0.006 * bend;
-	float tip = 1.0 - clamp(UV.y, 0.0, 1.0);
-	float fl = sin(phase * 2.1 + VERTEX.x * 6.3 + VERTEX.z * 5.1 + VERTEX.y * 3.7);
-	disp += vec3(0.55, 0.18, -0.4) * fl * (0.016 * flutter) * (0.30 + 0.70 * tip) * wind_strength;
-	VERTEX += disp;
+	float bend = pow(h,1.55) * wind_strength;
+	float wave = 0.5 + 0.5 * sin(phase+h*1.6);
+	vec3 dir = normalize(vec3(0.72,0.,-0.62));
+	VERTEX += dir * (0.015 + 0.054 * wave) * bend * 0.82;
+	VERTEX += vec3(dir.z,0.,-dir.x) * sin(phase*1.4+h*4.) * 0.006 * bend;
+	VERTEX.x += sin(phase + VERTEX.y*3.7) * flutter * 0.006 * bend;
+	crown_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
+	canopy_depth = min(0.19,0.15 * length(MODEL_MATRIX[1].xyz)) * smoothstep(0.,0.48,h);
 }
 
 void fragment() {
-	vec4 tx = texture(leaf_tex, UV);
-	float px = max(length(dFdx(UV)), length(dFdy(UV))) * 1536.0;
-	float ta = tx.a * (1.0 + max(log2(max(px, 1.0)), 0.0) * 0.10);
-	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
-	ALPHA = min(1.0, ta);
-	lightness = smoothstep(0.11,0.48,tx.g);
-	// Ultramarine in the shade, warm leaf edges in direct light.
-	vec3 paint = tx.rgb * leaf_tint * COLOR.rgb;
-	ALBEDO = paint * vec3(0.62,0.88,1.21) + vec3(0.003,0.018,0.034);
-	ROUGHNESS = 0.88;
-	SPECULAR = 0.12;
+	vec4 leaf = texture(leaf_tex, UV);
+	float lod = max(length(dFdx(UV)),length(dFdy(UV))) * 1536.0;
+	ALPHA_SCISSOR_THRESHOLD = mix(0.45,0.25,smoothstep(2.,21.,lod));
+	// A frond seen edge-on should break into dabs, not a stretched
+	// line. Derivatives use the physical face, not the crown normal.
+	vec3 face = cross(dFdx(VERTEX),dFdy(VERTEX));
+	float facing = abs(dot(face,VIEW)) * inversesqrt(max(dot(face,face),1e-18));
+	wash = smoothstep(0.21,0.54,leaf.g);
+	ALPHA = leaf.a * mix(0.2+0.24*wash,1.0,smoothstep(.01,.17,facing));
+	NORMAL = normalize(crown_normal);
+	// Sample light a little nearer to the envelope of the cluster. Only
+	// shading changes: the cutout and its cast shadow stay at the leaf.
+	LIGHT_VERTEX += NORMAL * canopy_depth;
+	vec3 paint = leaf.rgb * leaf_tint * COLOR.rgb;
+	ALBEDO = paint * vec3(0.56,0.84,1.04) + vec3(0.001,0.018,0.045);
+	ROUGHNESS = 0.93;
+	SPECULAR = 0.04;
 }
 
 void light() {
-	float d = dot(normalize(NORMAL),LIGHT) + (lightness-0.5)*0.24;
-	float pool = smoothstep(-0.22,0.16,d);
-	float edge = smoothstep(0.53,0.78,d);
-	float through = pow(max(dot(-VIEW,LIGHT),0.0),3.0);
-	vec3 light_paint = vec3(0.18,0.22,0.25) + vec3(0.85,0.42,0.17)*pool
-		+ vec3(0.72,0.28,0.06)*edge + backlight_tint*vec3(1.55,0.77,0.2)*through*(0.36+lightness);
-	DIFFUSE_LIGHT += light_paint*LIGHT_COLOR*ATTENUATION/PI;
+	float d = dot(NORMAL,LIGHT) + (wash-.5)*.27;
+	float broad = smoothstep(-.24,.47,d);
+	float tips = smoothstep(.41,.83,d);
+	float through = pow(max(dot(-VIEW,LIGHT),0.),3.);
+	vec3 key = vec3(.11,.19,.22) + vec3(.91,.43,.13)*broad + vec3(.64,.23,.04)*tips;
+	key += backlight_tint*vec3(1.75,.92,.14)*through*(.46+wash);
+	// Approximate the diffuse sky bounce between thin leaves. Keep local
+	// lamps fully occluded and retain strong shade inside the crown.
+	float fill = LIGHT_IS_DIRECTIONAL ? 0.13 + 0.19*broad : 0.0;
+	vec3 transmitted = mix(vec3(fill)*vec3(.54,.93,1.23),vec3(1.),ATTENUATION);
+	DIFFUSE_LIGHT += key*LIGHT_COLOR*transmitted/PI;
 }

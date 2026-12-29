@@ -1,13 +1,13 @@
 extends Node
-## Offline atlas for the bent sprays in VegetationArt. Each cell is a small
-## branch, not one enlarged leaf. Paint the two planes of each blade separately.
-const CELL=512
+## Offline, original foliage atlas. Columns are species. Rows hold dense
+## shade leaves, open branch fans and single terminal twigs (or rowan fruit).
+const CELL=384
 var rng=RandomNumberGenerator.new()
 var brush=Node2D.new()
 
 func _ready():
 	var vp=SubViewport.new()
-	vp.size=Vector2i(2,3)*CELL*2
+	vp.size=Vector2i(4,3)*CELL*2
 	vp.transparent_bg=true
 	add_child(vp)
 	vp.add_child(brush)
@@ -17,103 +17,96 @@ func _ready():
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var atlas=vp.get_texture().get_image()
-	atlas.resize(2*CELL,3*CELL,Image.INTERPOLATE_BILINEAR)
-	var result=atlas.save_png("res://assets/textures/vegetation/orchard_sprays.png")
-	get_tree().quit(result)
+	atlas.resize(4*CELL,3*CELL,Image.INTERPOLATE_BILINEAR)
+	atlas.fix_alpha_edges()
+	get_tree().quit(atlas.save_png("res://assets/textures/vegetation/orchard_sprays.png"))
 
-func stroke(root:Vector2,end:Vector2,w:float,ink:Color):
-	var side=(end-root).normalized().orthogonal()*w
-	brush.draw_colored_polygon(PackedVector2Array([root-side,root+side,end+side*.19,end-side*.19]),ink)
+func stroke(p:Vector2,q:Vector2,w:float,ink:Color):
+	var side=(q-p).normalized().orthogonal()*w
+	brush.draw_colored_polygon(PackedVector2Array([p-side,p+side,q+side*.35,q-side*.35]),ink)
 
-func blade(p:Vector2,tip:Vector2,kind:int,tone:float):
-	var axis=tip-p
-	var wing=axis.orthogonal()*[.347,.412,.424,.245,.28,.278][kind]*rng.randf_range(.82,1.13)
-	var bend=rng.randf_range(-.34,.34)
-	var cold=Color(["417356","396e58","397356","416e4d","315742","639341"][kind])
-	var warm=Color(["b5cc54","a2c965","c1d45e","bed158","78a856","e0da65"][kind])
-	var color=cold.lerp(warm,clampf(tone+rng.randf_range(-.13,.12),.04,.95))
-	for sign_ in [-1.,1.]:
-		var points=PackedVector2Array([p])
-		var colors=PackedColorArray([color.darkened(.23)])
-		var base=color.lightened(.058) if sign_>0. else color.darkened(.115)
-		for j in range(1,12):
-			var t=j/12.
-			var k=pow(sin(t*PI),.64 if kind==1 else .8)
-			if kind==2:k*=1.55-1.14*t
-			if kind==0:k*=1.27-.62*t
-			k*=rng.randf_range(.94,1.05)
-			if j%2 and kind in [0,2,3]:k*=.90
-			points.append(p+axis*t+wing*(sign_*k+bend*sin(PI*t)))
-			colors.append(base.lerp(warm,.22*t))
-		points.append(tip)
-		colors.append(base.lerp(warm,.35))
-		points.append(p+axis*.5+wing*bend*.75)
-		colors.append(base)
-		brush.draw_polygon(points,colors)
-	var mid=p+axis*.5+wing*bend*.75
-	stroke(p,mid,axis.length()*.018,color.lightened(.14))
-	stroke(mid,tip,axis.length()*.012,color.lightened(.14))
-	for j in 2:
-		var start=p.lerp(mid,.53+.37*j)
-		stroke(start,start+axis*.17+wing*.74,axis.length()*.012,color.lightened(.18))
-		stroke(start,start+axis*.14-wing*.69,axis.length()*.013,color.darkened(.16))
-	if rng.randf()<.3:stroke(mid+wing*.51,mid+wing*.29+axis*.32,axis.length()*.034,color.lerp(Color("fff5a8"),.42))
+func leaf(p:Vector2,d:Vector2,kind:int,wash:float):
+	var wing=d.orthogonal()*[.264,.342,.363,.186][kind]*rng.randf_range(.73,1.07)
+	var bend=wing*rng.randf_range(-.53,.53)
+	var key=clampf(wash+rng.randf_range(-.16,.14),0.,1.)
+	var shadow=Color(["477e62","3b785c","33755e","407a63"][kind])
+	var sun=Color(["bdce65","a9ca6b","b6cd51","b6c854"][kind])
+	var tone=shadow.lerp(sun,key)
+	var mid=p+d*.48+bend
+	for side in [-1.,1.]:
+		var ink=tone.lerp(sun,.14) if side>0 else tone.darkened(.076)
+		var pts=PackedVector2Array([p])
+		var cols=PackedColorArray([tone.darkened(.23)])
+		for j in range(1,8):
+			var t=j*.125
+			var belly=pow(sin(PI*t),.6 if kind==1 else .82)
+			if kind==2:belly*=1.52-1.15*t
+			if kind==0:belly*=1.32-.63*t
+			var pos=p+d*t+(wing*side*belly*rng.randf_range(.90,1.08)+bend*sin(t*PI))
+			pts.append(pos)
+			cols.append(ink.lerp(sun,.24*t))
+		pts.append(p+d)
+		cols.append(tone.lerp(Color("f6ed92"),.13+key*.12))
+		pts.append(mid)
+		cols.append(ink)
+		brush.draw_polygon(pts,cols)
+	if key>.52:
+		stroke(p+d*.12+bend*.4,mid,d.length()*.022,tone.lerp(sun,.48))
+	if key>.72 and rng.randf()<.53:
+		stroke(mid+wing*.51,mid+d*.31+wing*.22-bend*.38,d.length()*.046,tone.lerp(Color("ffefa0"),.6))
 
-func spray(kind:int):
-	var root=Vector2(256,494)
-	var tip=Vector2(255+rng.randf_range(-30,30),89)
-	stroke(root,tip,5.,Color("685438"))
-	var rows=5 if kind in [0,2,5] else 6
-	for j in rows:
-		var f=float(j)/rows
-		for side in [-1.,1.]:
-			var p=root.lerp(tip,.095+.85*f+rng.randf_range(-.04,.04))
-			var reach=(120.+sin(PI*f)*87.)*(1.-.25*f)
-			var d=Vector2(side*reach,-rng.randf_range(73.,122.))
-			var split=p+d*.40
-			stroke(p,split,2.9,Color("667138"))
-			var tone=.17+.51*f
-			blade(p+d*.17,p+d*.49+Vector2(-side*22,-71),kind,tone)
-			blade(split,p+d+Vector2(side*11,29),kind,tone+.07)
-			if kind!=5:blade(p+d*.35,p+d*.78-Vector2(0,47),kind,tone+.12)
-	blade(tip+Vector2(0,61),tip-Vector2(0,67),kind,.81)
+func twig(root:Vector2,tip:Vector2,kind:int,rows:int,size:float,wash:float):
+	var d=tip-root
+	var bow=d.orthogonal()*rng.randf_range(-.16,.16)
+	var last=root
+	var angle=rng.randf_range(.73,1.23)
+	for k in rows:
+		var t=(k+1.)/rows
+		var point=root+d*t+bow*sin(t*PI)
+		var tangent=(point-last).normalized()
+		stroke(last,point,size*(.036-.019*t),Color("62824b"))
+		for sign_ in [-1.,1.]:
+			var ray=tangent.rotated(sign_*(angle+.16-.3*t+rng.randf_range(-.2,.2)))
+			var v=last.lerp(point,rng.randf_range(.22,.94))
+			var length=size*rng.randf_range(.78,1.13)*(1.1-.26*t)
+			leaf(v,ray*length,kind,wash+.24*t)
+		last=point
+	leaf(tip,d.normalized()*size*.72,kind,wash+.35)
 
-# Small overlapping strokes, with gaps at the edges. Keep all ink inside
-# the cell so lower mips never borrow from a neighbouring species.
-func bough(kind:int):
-	var root=Vector2(256,452)
-	for j in 17:
-		var angle=2.4*j+kind*.77
-		var hub=Vector2(252,258)+Vector2(cos(angle),sin(angle))*sqrt(j/16.)*146.
-		var slope=(hub-Vector2(256,329)).normalized()
-		stroke(root,hub,3.4,Color("415539"))
-		for k in 12:
-			var ray=slope.rotated(rng.randf_range(-2.15,2.15))
-			var p=hub+ray*rng.randf_range(0.,35.)
-			var tip=p+ray*rng.randf_range(36.,68.)-Vector2(0,9)
-			if tip.x<30 or tip.y<30 or tip.x>482 or tip.y>482:continue
-			blade(p,tip,kind,.13+.54*(1.-tip.y/512.)+sin(angle*5.)*.085)
-	for j in 18:
-		var a=j*2.4
-		var p=Vector2(256,238)+Vector2(cos(a),sin(a))*rng.randf_range(91,189)
-		var d=Vector2.RIGHT.rotated(a-.64)
-		blade(p,p+d*43.,kind,.82)
+func fan(kind:int,row:int):
+	var root=Vector2(192,336)
+	if row==2:
+		if kind==3:
+			for i in 12:
+				var p=Vector2(196,167)+Vector2.RIGHT.rotated(i*2.4)*sqrt(i)*38.
+				stroke(root,p,3.,Color("778443"))
+				brush.draw_circle(p,35.,Color("a64632"))
+				brush.draw_circle(p+Vector2(3,-6),29.,Color("eb6131"))
+				brush.draw_circle(p+Vector2(10,-15),7.,Color("ffc461"))
+		else:
+			twig(root,Vector2(211,88),kind,5,83.,.43)
+		return
+	var count=16 if row==0 else 8
+	for i in count:
+		var angle=i*2.39996+kind*.87
+		var offset=Vector2(cos(angle),sin(angle))*sqrt((i+.5)/count)
+		var v=Vector2(192,183)+offset*Vector2(128,120)
+		var dir=(offset+Vector2(0,-.42)).normalized()
+		var start=v-dir*rng.randf_range(72,132)
+		if row==1:start=start.lerp(root,.48)
+		var shade=.17+.3*(1.-v.y/CELL)+.13*sin(i*4.6)
+		if row==1:shade+=.15
+		stroke(root.lerp(start,.27),start,1.5,Color("61834b"))
+		twig(start,v,kind,5 if row==0 else 4,49. if kind!=3 else 54.,shade)
+	if row==0:
+		for i in 8:
+			var a=2.4*i
+			var v=Vector2(192,200)+Vector2(cos(a),sin(a))*85.
+			twig(v+Vector2(0,69),v,kind,3,45.,.38+.21*cos(a))
 
 func paint():
-	rng.seed=72904
-	for i in 6:
-		brush.draw_set_transform(Vector2(i%2,i/2)*CELL)
-		if i<4:
-			bough(i)
-			continue
-		if i==5:
-			spray(i)
-			continue
-		for side in [-1.,1.]:
-			blade(Vector2(256,470),Vector2(256+side*204,270),4,.45)
-		for j in 14:
-			var center=Vector2(256,211)+Vector2.RIGHT.rotated(j*2.4)*sqrt(float(j))*40.
-			stroke(Vector2(256,490),center,5.,Color("746036"))
-			brush.draw_circle(center,49.,Color("973026"))
-			brush.draw_circle(center+Vector2(5,-6),42.,Color("eb582d"))
-			brush.draw_circle(center+Vector2(14,-20),11.,Color("ffb853"))
+	rng.seed=65179
+	for row in 3:
+		for kind in 4:
+			brush.draw_set_transform(Vector2(kind,row)*CELL)
+			fan(kind,row)
