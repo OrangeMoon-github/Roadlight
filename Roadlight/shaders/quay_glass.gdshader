@@ -16,6 +16,11 @@ void vertex(){ world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
 uniform float ssr_strength : hint_range(0.0, 3.0) = 1.0;
 uniform sampler2D ssr_depth : hint_depth_texture, filter_nearest, repeat_disable;
 vec3 glass_ssr(vec3 wpos, vec3 rdir, mat4 view_m, mat4 proj_m, mat4 inv_proj, int max_steps, float step_mul, out float hit_out) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// GLES declares depth/screen samplers after helper functions. Keep sky glints.
+	hit_out = 0.0;
+	return vec3(0.0);
+#else
 	hit_out = 0.0;
 	if (max_steps <= 0) { return vec3(0.0); }
 	vec3 ro = wpos + rdir * 0.05;
@@ -48,6 +53,7 @@ vec3 glass_ssr(vec3 wpos, vec3 rdir, mat4 view_m, mat4 proj_m, mat4 inv_proj, in
 		t += max(0.42, t * 0.20) * step_mul;
 	}
 	return vec3(0.0);
+#endif
 }
 
 void fragment(){

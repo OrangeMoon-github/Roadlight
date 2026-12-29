@@ -133,7 +133,7 @@ func _ready():
 	var mesh_count=m.find_children("*","MeshInstance3D",true,false).size()
 	check(mesh_count>350,"three detailed towns, POIs and props built (%d meshes)"%mesh_count)
 	check(m.get_node_or_null("LakesideMainStreet")!=null,"Lakeside main street has a crisp asphalt overlay mesh")
-	check(m.find_child("LakesideInnModel",true,false)!=null,"Lakeside Inn GLB model is placed in town")
+	check(m.find_child("LakesideInnModel",true,false)!=null,"Lakeside Inn model is placed in town")
 	var inn_mesh_count=0
 	var inn=m.find_child("LakesideInnModel",true,false)
 	if inn:

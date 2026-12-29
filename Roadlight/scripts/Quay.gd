@@ -2,6 +2,9 @@ extends RefCounted
 ## Local batches share a single coordinate frame for the visual model,
 ## fixtures and compound collision. No interior teleport or scene swap.
 const ROOT="res://assets/quay/"
+const LIDO="res://assets/lido/"
+const ROOMS=preload("res://shaders/lido_window.gdshader")
+const VEG=preload("res://scripts/VegetationArt.gd")
 const PAINT=preload("res://shaders/quay.gdshader")
 const GLASS=preload("res://shaders/quay_glass.gdshader")
 const CLOTH=preload("res://shaders/cloth_flag.gdshader")
@@ -27,17 +30,28 @@ static func build(parent:Node3D):
 	var district=Node3D.new()
 	district.name="SouthernQuay"
 	parent.add_child(district)
+	_build_lamp_fixtures(district)
+	var rooms=ShaderMaterial.new()
+	rooms.shader=ROOMS
+	district.set_meta("rooms",rooms)
+	district.set_meta("quay_finish",finish)
+	var lido=JSON.parse_string(FileAccess.get_file_as_string(LIDO+"district.json"))
+	catalog.erase("lodge")
+	catalog.merge(lido)
 	for id in catalog:
-		var spec=catalog[id]
+		var site=catalog[id]
+		var source=site.get("prototype",id)
+		var spec=catalog[source]
+		var path=(LIDO if lido.has(id) else ROOT)+source
 		var local=Node3D.new()
-		local.name=id
-		local.position=vec(spec.at,0)
-		local.rotation.y=spec.yaw
+		local.name="LakesideInnModel" if id=="LakesideInn" else id
+		local.position=vec(site.at,0)
+		local.rotation.y=site.yaw
 		district.add_child(local)
 		for part in spec.batches:
 			var mesh=MeshInstance3D.new()
 			mesh.name=part
-			var src_mesh=load(ROOT+id+"_"+part+".res")
+			var src_mesh=load(path+"_"+part+".res")
 			# the old rigid W/LAKE flag panels are stripped from the lamp meshes and replaced
 			# with animated cloth flags below (same artwork, same position, gentle wind motion)
 			if part=="detail" and (str(id)=="lamps0" or str(id)=="lamps1"):
@@ -45,18 +59,30 @@ static func build(parent:Node3D):
 			else:
 				mesh.mesh=src_mesh
 			mesh.material_override=panes if part=="glass" else finish
-			if part=="glass":mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if part=="parallax":mesh.material_override=rooms
+			if part=="lampglass":mesh.material_override=district.get_meta("lamp_glass_mat")
+			if part=="wick":mesh.material_override=district.get_meta("lamp_wick_mat")
+			if part=="walk":
+				var pavement=StaticBody3D.new()
+				pavement.collision_layer=1
+				pavement.collision_mask=0
+				var cs=CollisionShape3D.new()
+				cs.shape=src_mesh.create_trimesh_shape()
+				local.add_child(pavement)
+				pavement.add_child(cs)
+			if part in ["lampglass","parallax","wick","glass"]:mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# near-detail ranges: interiors/glass/lamp detail culled much earlier; full shell replaced by far LOD
-			var lod_path=ROOT+str(id)+"_shell_lod.res"
+			var lod_path=path+"_shell_lod.res"
 			var has_shell_lod=(part=="shell" and ResourceLoader.exists(lod_path))
 			if part=="room":mesh.visibility_range_end=72.0
-			elif part=="glass":mesh.visibility_range_end=105.0
+			elif part in ["glass","lampglass","wick"]:mesh.visibility_range_end=105.0
 			elif part=="detail":mesh.visibility_range_end=125.0
+			elif part=="parallax":mesh.visibility_range_end=217.0
 			elif has_shell_lod:mesh.visibility_range_end=95.0
 			else:mesh.visibility_range_end=650.0
 			mesh.visibility_range_end_margin=8.
 			# interiors / glass / surface detail are excluded from the extra water-reflection camera render
-			if part in ["glass","detail","room"]:mesh.layers=16
+			if part in ["glass","lampglass","wick","parallax","detail","room"]:mesh.layers=16
 			local.add_child(mesh)
 			if has_shell_lod:
 				var far=MeshInstance3D.new()
@@ -71,6 +97,13 @@ static func build(parent:Node3D):
 				far.visibility_range_end_margin=20.0
 				far.extra_cull_margin=2.0
 				local.add_child(far)
+		for tree in site.get("trees",[]):
+			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
+		for g in site.get("gardens",[]):
+			var pos=vec(g,0)
+			VEG.shrub(local,pos,.59,"ef9375" if pos.x<0 else "ffbc42")
+			for offset in [-.69,0.,.69]:
+				VEG.flower_clump(local,pos+Vector3(offset,0,0),"ef9375" if pos.x<0 else "ffbc42",.74)
 		var groups={}
 		for b in spec.boxes:
 			var layer=1 if b[15] else 32
@@ -89,6 +122,7 @@ static func build(parent:Node3D):
 		for a in spec.lights:
 			var light=OmniLight3D.new()
 			light.position=vec(a,0)
+			if id=="LakesideInn":light.set_meta("indoor",true)
 			light.omni_range=a[3]
 			light.light_energy=a[4]
 			light.light_color=Color(a[5])
@@ -103,7 +137,6 @@ static func build(parent:Node3D):
 	if fill!=null:district.add_child(fill)
 	_build_cloth_flags(district)
 	_build_contact_shadows(catalog,district)
-	_build_lamp_fixtures(district)
 	return district
 
 static func _build_contact_shadows(catalog:Dictionary,district:Node3D)->void:

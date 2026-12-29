@@ -79,6 +79,9 @@ def save():
         a[:,:,9]=1
         a[:,:,10]=cols[:,None,3]
         a[:,:,11]=np.clip(.86+.14*(a[:,:,1]-a[:,:,1].min(axis=1)[:,None]),.86,1)
+        if k=="parallax":
+            # Unit pane coordinates after Godot winding conversion.
+            a[:,:,10:]=np.tile([[0,0],[1,1],[1,0],[0,0],[0,1],[1,1]],(len(n)//2,1)).reshape(-1,3,2)
         a=a.reshape(-1,12)
         # Compact identical vertices before serialisation.
         a[:,:6]=np.round(a[:,:6],5)+0.

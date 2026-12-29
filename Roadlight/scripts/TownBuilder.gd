@@ -215,7 +215,7 @@ static func build(map:Node3D):
 # ---------------- LAKESIDE ----------------
 static func _build_lakeside(map:Node3D,t:Dictionary):
 	Quay.build(map)
-	_build_lakeside_inn(map,t)
+	_add_walk_ramp(map,Vector3(15.22,.01,-69.60),Vector3(15.22,3.36,-75.30),1.42,Vector3.RIGHT)
 	_build_lakeside_tavern(map,t)
 	_fuel_pump(map,t,159,206.5)
 	_yard_stuff(map,t,207,200,11)
@@ -230,10 +230,13 @@ static func _build_lakeside(map:Node3D,t:Dictionary):
 		for z in [-41,-16,35]:
 			TownLife.bench(map,Vector3(side*6.25,.06,z),side*PI*.5)
 		for z in range(-87,47,9):
-			if abs(z+22)<6 or abs(z-22)<6 or abs(z+66)<6:continue
+			if (side<0 and z<-44) or abs(z+22)<6 or abs(z-22)<6 or abs(z+66)<6:continue
 			TownLife.tree(map,Vector3(side*(40.0+sin(z)*1.5),0,z),1.56+.46*cos(z),absi(z)%2)
 	for tp in [[42,220],[34,196],[120,232],[278,232],[300,176],[306,138],[270,236],[44,52],[84,40],[116,44],[128,232],[270,44],[300,108]]:
-		TownLife.tree(map,lp(t,tp[0],tp[1]),1.3+.25*sin(tp[0]*1.3+tp[1]))
+		var p=lp(t,tp[0],tp[1])
+		if map.is_paved_ground(p.x,p.z):continue
+		p.y=map.height_at(p.x,p.z)
+		TownLife.tree(map,p,1.3+.25*sin(tp[0]*1.3+tp[1]))
 	# lake jetty at actual Lake Waka shore (west of town)
 	_build_waka_jetty(map)
 
@@ -332,34 +335,6 @@ static func _attach_lakeside_tavern_fixture_lights(inst:Node3D,cn:String)->void:
 			_fixture_light(inst,Vector3(0,0.34,0),Color(1.0,0.52,0.22),0.45,2.4,1.3,"StillFireLight")
 		"smoker":
 			_fixture_light(inst,Vector3(0,0.40,0.33),Color(1.0,0.46,0.20),0.35,2.0,1.3,"SmokerGlowLight")
-
-static func _build_lakeside_inn(map:Node3D,t:Dictionary)->void:
-	# Lakeside Inn: fixed external model (GLB). Imported orientation: +Z is the street/front,
-	# +X is the building's right (world south after -90 deg Y rotation). The old box inn + its
-	# facade overlays were removed; keep a matching collision body on layer 32.
-	var root=Node3D.new(); root.name="LakesideInn"
-	map.add_child(root)
-	root.position=Vector3(21.0,float(t.y),-80.0)
-	root.rotation.y=-PI*0.5
-	var ps=load("res://assets/models/lakeside/lakeside_inn.glb")
-	var model:Node3D=null
-	if ps:
-		model=ps.instantiate(); model.name="LakesideInnModel"; root.add_child(model)
-		# unified glass material for the inn windows
-		_apply_glass_overrides(model)
-	else:
-		push_error("lakeside_inn.glb missing")
-	if model:
-		# skip decorative merged shells (signs/flowers/lanterns/window frames) that can snag the capsule
-		_add_model_mesh_collision(model,["Signs","Decor","Windows"])
-	# walkable ramp over the long external stone staircase into the 2F veranda
-	_add_walk_ramp(map,Vector3(15.22,float(t.y)+0.01,-69.60),Vector3(15.22,float(t.y)+3.36,-75.30),1.42,Vector3(1,0,0))
-	# practical lights mounted at the inn's visible hanging lanterns (ground lobby & 2F lounge)
-	for lp in [Vector3(-4.9,2.34,-0.2),Vector3(4.9,2.34,0.6),Vector3(1.3,2.34,3.3),Vector3(-4.6,5.70,0.6),Vector3(4.2,5.70,0.0),Vector3(1.3,5.70,3.2)]:
-		_fixture_light(root,lp,Color(1.0,0.76,0.48),1.15,5.4,1.25,"LanternLight")
-	# small candle lights on the lobby tables and 2F side table
-	for lp in [Vector3(5.15,0.98,2.02),Vector3(5.25,0.98,-1.73),Vector3(-3.75,0.98,2.47),Vector3(5.2,4.0,2.55)]:
-		_fixture_light(root,lp,Color(1.0,0.72,0.42),0.30,2.0,1.4,"CandleLight")
 
 static func _build_lakeside_tavern(map:Node3D,t:Dictionary)->void:
 	# Standalone tavern GLB placed in the open lot between the cafe terrace and RV lot.
@@ -462,6 +437,17 @@ static func _build_waka_jetty(map:Node3D):
 	var enamel=PB.metal("235653",.45,.58)
 	var brass=PB.metal("d69d58",.47,.69)
 	var wick=map.get_node("SouthernQuay").get_meta("lamp_wick_mat",brass)
+	var lens=map.get_node("SouthernQuay").get_meta("lamp_glass_mat",brass)
+	# Short hinged gangway between the sloping diagonal pier and the fixed promenade.
+	var foot=Vector3(entry.x-.66,g.position.y+.704,entry.y)
+	var lip=Vector3(-403.07,-6.336,entry.y)
+	var gangway=_add_walk_ramp(map,foot,lip,2.58,Vector3.BACK)
+	gangway.name="PontileGangway"
+	var span=foot.distance_to(lip)
+	for i in 9:
+		TownArch._mats(gangway,Vector3(span*((i+.5)/9.-.5),.012,0),Vector3(span/9.-.006,.096,2.58),timber)
+	for edge in [-1.,1.]:
+		TownArch._mats(gangway,Vector3(0,.039,edge*1.27),Vector3(span,.074,.058),brass)
 	var deck=G.wall(g,Vector3(0,.59,10),Vector3(4.2,.22,62.))
 	deck.collision_layer=32
 	var boards=[]
@@ -487,7 +473,9 @@ static func _build_waka_jetty(map:Node3D):
 				bands.append(Transform3D(Basis.from_scale(Vector3(.144,.094,.144)),Vector3(x,y,z)))
 			fittings.append(Transform3D(Basis.from_scale(Vector3(.154,.045,.154)),Vector3(x,1.79,z)))
 			if k%3==0 or k==10:
-				var bulb=TownArch._mcyl(g,Vector3(x,1.967,z),.109,.3,wick)
+				var globe=TownArch._mcyl(g,Vector3(x,1.967,z),.128,.315,lens)
+				globe.cast_shadow=0
+				var bulb=TownArch._mcyl(g,Vector3(x,1.967,z),.051,.256,wick)
 				bulb.cast_shadow=0
 				TownArch._mcyl(g,Vector3(x,2.145,z),.166,.052,enamel)
 				TownArch._mcyl(g,Vector3(x,2.195,z),.075,.058,brass)

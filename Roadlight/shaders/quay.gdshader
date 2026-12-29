@@ -7,6 +7,7 @@ varying flat float finish;
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform vec4 cloud_shadow = vec4(0.000052, 0.40, 2250.0, 0.72);
 uniform vec2 cloud_wind = vec2(11.0, -7.0);
+uniform float local_hour = 9.0;
 uniform float cloud_time = 0.0;
 uniform vec3 cloud_sun = vec3(0.45, 0.62, 0.35);
 varying float cloud_cov;
@@ -29,6 +30,14 @@ float wash(vec2 q){
     return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.0),b.x),b.y);
 }
 void vertex(){
+    if(UV.x>12.5 && UV.x<14.5){
+        vec3 centre=vec3(0.,19.331,-3.27);
+        vec3 delta=VERTEX-centre;
+        vec3 axis=abs(delta.x)>abs(delta.z)?vec3(sign(delta.x),0.,0.):vec3(0.,0.,sign(delta.z));
+        float phi=-TAU*local_hour*(UV.x<13.5?1.:1./12.);
+        VERTEX=centre+delta*cos(phi)+cross(axis,delta)*sin(phi)+axis*dot(axis,delta)*(1.-cos(phi));
+        NORMAL=NORMAL*cos(phi)+cross(axis,NORMAL)*sin(phi)+axis*dot(axis,NORMAL)*(1.-cos(phi));
+    }
     local=VERTEX;
     normal_local=NORMAL;
     finish=UV.x;
@@ -49,6 +58,15 @@ void fragment(){
         rough=.315+tooth*.065;
         metal=.52;
         grain+=.045*sin(p.y*16.+broad);
+    }else if(finish_id==11.){
+        float phase=fract(.17*TIME-.062*local.x+.031*local.y-.046*local.z);
+        float sweep=1.-smoothstep(.0,.147,abs(phase-.5));
+        glow=1.02+.16*sin(TIME*2.11)+2.38*sweep;
+        rough=.25;
+    }else if(finish_id==12.){
+        metal=.32;
+        rough=.447+.044*tooth;
+        grain+=.063*cos(local.y*27.+.08*tooth);
     }else if(finish_id==2.||finish_id==9.){
         glow=finish_id==2.?2.15:.49;
         rough=.31;
@@ -58,21 +76,29 @@ void fragment(){
         float blur=max(length(dFdx(uv)),length(dFdy(uv)));
         uv.x+=brick?mod(floor(uv.y),2.)*.5:0.;
         vec2 st=fract(uv);
-        vec2 d=min(st,1.-st)*(brick?vec2(2.3,1.):vec2(1.));
+        vec2 d=min(st,1.-st)*(brick?vec2(2.3,1.):vec2(finish_id==7.?1.34:1.,1.));
         float r=min(d.x,d.y);
-        float width=brick?.029:.006;
+        float width=brick?.042:.012;
         float fade=1.-smoothstep(.16,1.,blur);
         float joint=1.-smoothstep(width*.43,width*.98+blur*.29,r);
         float rand=hash(floor(uv));
-        grain+=((rand-.5)*(brick?.265:.088))*fade;
-        grain+=fade*(smoothstep(.96,1.,st.y)*.28+smoothstep(.965,1.,st.x)*.13-joint*.49);
-        paint=mix(paint,vec3(.57,.398,.293),joint*fade*(brick?.26:0.));
-        rough=finish_id==4.?.285:.78;
-        vec2 b=sign(st-.5)*(1.-smoothstep(vec2(0.),vec2(width+blur*.31),d));
-        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*(n.y>.7?vec3(b.x,0.,b.y):(n.x>.7?vec3(0.,b.y,b.x):vec3(b,0.)))*.17*fade);
+        grain+=((rand-.5)*(brick?.168:.084))*fade;
+        // Broad chamfer and recessed matte mortar. Fade sub-pixel relief before it shimmers.
+        float chamfer=brick?.094:.024;
+        float ridge=(1.-smoothstep(width*.55,chamfer+blur*.38,r))*fade;
+        grain+=.072*ridge-.34*joint*fade;
+        paint=mix(paint,vec3(.35,.241,.167),joint*fade*(brick?.42:.15));
+        rough=(finish_id==4.?.285:.69)+.16*joint+.066*tooth;
+        vec2 b=sign(st-.5)*(1.-smoothstep(vec2(width*.48),vec2(chamfer+blur*.28),d));
+        b*=fade*(1.-.92*joint)*(brick?.54:.35);
+        b+=vec2(tooth,broad)*.044*fade;
+        vec3 offset=n.y>.7?vec3(b.x,0.,b.y):(n.x>.7?vec3(0.,b.y,b.x):vec3(b,0.));
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*offset);
     }else if(finish_id==5.){
         grain+=.14*(wash(vec2(p.x*1.66,p.y*41.+broad*1.81))-.5);
-        rough=.42;
+        float fibre=wash(vec2(p.x*2.31,p.y*102.+broad*4.1));
+        rough=.354+.146*fibre;
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*(n.y>.7?vec3(0,0,1):vec3(0,1,0))*(fibre-.5)*.081);
     }else if(finish_id==8.){
         grain+=.12*(wash(p*77.)-.5);
         rough=.87;

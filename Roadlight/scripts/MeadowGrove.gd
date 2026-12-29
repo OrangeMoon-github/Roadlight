@@ -78,7 +78,7 @@ func setup(groups:Dictionary,shore):
 	for key in groups:
 		for item in groups[key]:
 			var p=Vector3(item.x,item.y,item.z)
-			if shore.replaces(p):continue
+			if shore.replaces(p) or shore.map.is_lido_paved(p.x,p.z):continue
 			# Retain the high mountain and western needle forests.
 			var belt=sin(p.x*.037+sin(p.z*.021)*2.6)+.47*sin(p.z*.043)
 			var cold=smoothstep(112.,354.,p.y)+.49*(1.-smoothstep(-2200.,-700.,p.x))

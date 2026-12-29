@@ -27,11 +27,20 @@ def fan(x,y,z,r,c):
         pole((x,y,z),(x+r*cos(a),y+r*sin(a),z),.018,c)
     arc(x,y,z,r*.39,.038,.055,c)
 
+def bulb(x,y,z,r,h):
+    old=mesh.kind
+    batch('lampglass')
+    lathe(x,y,z,[(-.5*h,.28*r),(-.38*h,.8*r),(-.14*h,r),(.27*h,.97*r),(.5*h,.56*r)],ivory,0,10)
+    batch('wick')
+    lathe(x,y,z,[(-.32*h,.18*r),(-.17*h,.43*r),(.13*h,.37*r),(.4*h,.19*r)],warm,0,8)
+    batch(old)
+    cyl(x,y+.51*h,z,r*.68,h*.16,copper,1,10)
+
 def sconce(x,y,z):
     box(x,y,z,.32,1.04,.14,ink,1,.045)
     for h,r in [(-.39,.1),(-.29,.15),(.29,.15),(.38,.1)]:
         cyl(x,y+h,z+.12,r,.08,gold,1)
-    cyl(x,y,z+.12,.129,.54,ivory,2)
+    bulb(x,y,z+.12,.129,.54)
     for s in S:box(x+s*.094,y,z+.22,.019,.64,.02,copper,1)
 
 def medallion(x,y,z,r,word,color):
@@ -123,7 +132,7 @@ def canopy(x,y,z,w,d,c,lit=False):
         box(x,y+dy,z+d/2,w,h,d,co,1,.017)
         for s in S:cyl(x+s*w*.5,y+dy,z+d/2,d*.5,h,co,1,28)
     for i in range(int(w/.32)):
-        cyl(x-w*.5+.18+i*.32,y-.11,z+d-.23,.065,.077,ivory,2 if lit else 9)
+        bulb(x-w*.5+.18+i*.32,y-.118,z+d-.23,.065,.106)
     for s in S:
         pole((x+s*w*.43,y+.45,z+d-.15),(x+s*w*.43,y+1.16,z),.033,ink)
 
@@ -230,7 +239,7 @@ def facade(key,w,d,h,wall,accent,title,short,lit):
 def lamp(x,y,z):
     cyl(x,y-.33,z,.023,.66,ink,1)
     lathe(x,y-.69,z,[(0,.38),(.06,.38),(.18,.21),(.21,.103),(.29,.085)],gold,1,20)
-    lathe(x,y-.81,z,[(0,.18),(.06,.31),(.12,.31)],ivory,2,20)
+    bulb(x,y-.778,z,.28,.232)
     light(x,y-.99,z,5.75,1.47)
 
 def table(x,y,z):
@@ -272,7 +281,7 @@ def booth(x,z,co):
                 cyl(a*.433,.865,b*.217,.135,.026,white,10,20)
                 lathe(a*.69,.854,b*.27,[(0,.046),(.03,.014),(.11,.014),(.14,.056),(.211,.055)],ice,1)
         lathe(0,.84,0,[(0,.105),(.05,.091),(.26,.02),(.29,.14)],gold,1)
-        lathe(0,1.1,0,[(0,.167),(.22,.099)],ivory,2)
+        bulb(0,1.205,0,.143,.225)
 
 def shelf(x,y,z,key,w=2.36):
     with at(x,y,z):
@@ -673,7 +682,7 @@ with at(0,0,5.25):
         pole((-1.36+s*1.68,3.95,0),(-1.36+s*1.68,3.53,1.11),.033,gold)
     box(-1.36,3.39,.7,3.93,.22,1.53,'224e48',1,.06)
     for y in [3.31,3.47]:box(-1.36,y,1.47,3.82,.032,.048,gold,1)
-    for i in range(11):cyl(-3.06+i*.34,3.25,1.29,.062,.09,ivory,2)
+    for i in range(11):bulb(-3.06+i*.34,3.221,1.29,.062,.111)
 batch('room')
 kit=json.load(open('assets/models/lakeside/tavern/components/manifest.json'))
 for item in kit['placements']:
@@ -691,7 +700,7 @@ for item in kit['placements']:
                 cyl(px+.313,.151,s*.13,.052,.047,'982f42',10)
         for px in ([-.54,.54] if long else [0]):
             lathe(px,0,0,[(0,.111),(.024,.111),(.048,.05),(.21,.028),(.235,.058)],gold,1)
-            lathe(px,.228,0,[(0,.14),(.17,.078),(.19,.078)],ivory,2,16)
+            bulb(px,.32,0,.12,.198)
             light(px,.48,0,1.94,.68,'ffbe72')
 for x in [-6.4,-2.15,2.1,6.35]:
     for z in [-2.44,2.44]:
@@ -737,7 +746,7 @@ for z in [-31,-48,-61]:
             pole((a,5.29+.038*a*a,0),(b,5.29+.038*b*b,0),.022,ink)
             if z==-31 and abs(a)<3:continue
             cyl(a,5.22+.038*a*a,0,.044,.157,ink,1,8)
-            lathe(a,5.018+.038*a*a,0,[(0,.036),(.05,.098),(.14,.098),(.2,.046)],ivory,2,8)
+            bulb(a,5.076+.038*a*a,0,.098,.185)
 with at(0,5.92,-31):
     for s in S:
         pole((s*5.9,.57,0),(s*2.57,.57,0),.07,ink)
@@ -762,7 +771,7 @@ with at(-8.5,0,0):
         cyl(0,y,0,r,.735 if y==3.51 else .119,col,1,36)
     for i in range(7):
         a=pi*i/12
-        cyl(-.86*sin(a),2.91,.86*cos(a),.067,.092,ivory,2)
+        bulb(-.86*sin(a),2.9,.86*cos(a),.067,.112)
     lathe(0,4.08,0,[(0,.84),(.46,.58),(6.96,.58),(7.22,.77),(7.53,.77),(8.51,.26),(8.7,.23)],'923444',1,24)
     for y,r in [(4.33,.76),(4.74,.615),(11.05,.74),(11.38,.81),(11.68,.76),(12.04,.57)]:
         cyl(0,y,0,r,.115,gold,1,24)
@@ -772,8 +781,8 @@ with at(-8.5,0,0):
     with at(0,0,0,-pi/2):
         box(-6.78,3.53,.52,13.56,.91,1.03,ink,1,.071)
         for h in [3.13,3.94]:box(-6.73,h,1.046,13.46,.042,.036,gold,1)
-        for i in range(30):cyl(-.98-i*.422,3.032,.88,.073,.095,ivory,2)
-        letters(-6.76,3.51,1.06,9.6,.46,'R I V O L I    •    P I C T U R E S',coral,2,deco)
+        for i in range(30):bulb(-.98-i*.422,3.002,.88,.073,.137)
+        letters(-6.76,3.51,1.06,9.6,.46,'R I V O L I    •    P I C T U R E S',coral,11,deco)
         for i in range(4):
             with at(-2.76-i*2.77,1.71,.26):
                 box(0,0,0,1.82,2.3,.23,ink,1,.048)

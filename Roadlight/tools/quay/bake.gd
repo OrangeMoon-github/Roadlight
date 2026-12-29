@@ -14,10 +14,11 @@ func _initialize():
 	if src.is_empty():src="quay_bake"
 	var raw=FileAccess.get_file_as_string(src+"/district.json")
 	var data=JSON.parse_string(raw)
-	var output="res://assets/quay/"
+	var output="res://assets/lido/" if "lido" in OS.get_cmdline_user_args() else "res://assets/quay/"
 	DirAccess.make_dir_recursive_absolute(output)
 	var total=0
 	for key in data:
+		if data[key].has("prototype"):continue
 		for batch in data[key].batches:
 			var id=key+"_"+batch
 			var f=FileAccess.open(src+"/"+id+".meshbin",FileAccess.READ)

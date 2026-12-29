@@ -86,6 +86,10 @@ func _ready():
 	var landing=pier.to_global(Vector3(0,.7,39.))
 	add_probe("Waka shore -> pier tip",pier.to_global(Vector3(0,1.6,-23)),[landing],
 		func(p):return p.distance_to(landing)<.38)
+	var promenade=Vector3(-400,-6.33,-87.88)
+	add_probe("Waka pier -> gangway -> ferry shelter",pier.to_global(Vector3(0,1.35,-16.)),
+		[Vector3(-404.52,-6.59,-87.88),promenade],
+		func(p):return p.distance_to(promenade)<.39)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true

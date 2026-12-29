@@ -103,6 +103,9 @@ var day_cycle_enabled:bool=true
 var day_length:float=720.0   # real seconds for a full 24h day/night cycle (12 min)
 var night_lights:Array=[]
 var volumetric_scale:float=1.0
+var lido_mask=PackedByteArray()
+var room_material:ShaderMaterial
+var quay_finish:ShaderMaterial
 var lamp_glass_mat:ShaderMaterial
 var lamp_wick_mat:ShaderMaterial
 var ground_fog_mats:Array=[]
@@ -220,6 +223,10 @@ func _load_data():
 	var f=FileAccess.open(DATA+meta.height_file,FileAccess.READ)
 	var bytes=f.get_buffer(f.get_length())
 	height_data=bytes.to_float32_array()
+	lido_mask=FileAccess.get_file_as_bytes("res://assets/lido/paved.bin")
+	var changes=JSON.parse_string(FileAccess.get_file_as_string("res://assets/lido/grade.json"))
+	for edit in changes:height_data[int(edit[0])]=float(edit[1])
+	bytes=height_data.to_byte_array()
 	# float heightfield texture for water depth / shore blending in shaders
 	var himg=Image.create_from_data(gw,gh,false,Image.FORMAT_RF,bytes)
 	height_tex=ImageTexture.create_from_image(himg)
@@ -335,7 +342,12 @@ func near_town(x:float,z:float,pad:float=170.0)->bool:
 		if Vector2(x-float(t.x),z-float(t.z)).length()<pad:return true
 	return false
 
+func is_lido_paved(x:float,z:float)->bool:
+	if x< -440. or x>=40. or z< -160. or z>=32. or lido_mask.is_empty():return false
+	return lido_mask[(floori(z)+160)*480+floori(x)+440]!=0
+
 func is_paved_ground(x:float,z:float)->bool:
+	if is_lido_paved(x,z):return true
 	# Cover the angled jetty, padded for the grass field's coarse placement grid.
 	if waka_shore and absf(x-waka_shore.mouth.x)<46.:
 		var offset=Vector2(x,z)-waka_shore.mouth
@@ -435,11 +447,13 @@ func _collect_night_lights()->void:
 	night_lights.clear()
 	for n in find_children("*","OmniLight3D",true,false):
 		if n is OmniLight3D:
-			night_lights.append([n,float(n.light_energy),float(n.light_volumetric_fog_energy),float(n.omni_range)])
+			night_lights.append([n,float(n.light_energy),float(n.light_volumetric_fog_energy),float(n.omni_range),n.get_meta("indoor",false)])
 
 func _collect_lamp_materials()->void:
 	var q=get_node_or_null("SouthernQuay")
 	if q!=null:
+		room_material=q.get_meta("rooms",null)
+		quay_finish=q.get_meta("quay_finish",null)
 		lamp_glass_mat=q.get_meta("lamp_glass_mat",null)
 		lamp_wick_mat=q.get_meta("lamp_wick_mat",null)
 
@@ -1001,6 +1015,8 @@ func _light(hour:float,dt:float):
 		wm.set_shader_parameter("cloud_style",Vector4(cloud_state.density,cloud_state.erosion,cloud_state.type,cloud_state.evolution))
 		wm.set_shader_parameter("cloud_detail_ready",1.0)
 	# town / shop / street lamp lights: dimmed off by day, warm and glowing at night
+	if room_material!=null:room_material.set_shader_parameter("night",lamp_fac)
+	if quay_finish!=null:quay_finish.set_shader_parameter("local_hour",hour)
 	if lamp_glass_mat!=null:lamp_glass_mat.set_shader_parameter("glow",lamp_fac)
 	if lamp_wick_mat!=null:lamp_wick_mat.set_shader_parameter("glow",lamp_fac)
 	var lamp_base=lerpf(0.04,5.4,lamp_fac)
@@ -1021,7 +1037,7 @@ func _light(hour:float,dt:float):
 				if l.omni_range!=br:l.omni_range=br
 				var nf2=maxf(float(rec[2])*lerpf(0.12,2.0,lamp_fac),0.0)
 				if absf(l.light_volumetric_fog_energy-nf2)>0.002:l.light_volumetric_fog_energy=nf2
-			var ne=be*lk
+			var ne=be*(lerpf(.86,1.84,lamp_fac) if rec[4] else lk)
 			if absf(l.light_energy-ne)>0.0005:l.light_energy=ne
 	# midnight / early-dawn street ground fog: full 00:00-06:00, fading in ~22:30, gone by ~08:30
 	var dh_dawn=absf(fposmod(hour-3.0+12.0,24.0)-12.0)
@@ -1195,6 +1211,17 @@ func _build_terrain():
 		var raw_c=FileAccess.get_file_as_bytes(DATA+"t3d_control.bin")
 		if raw_h.size()>=T3D_COLS*T3D_ROWS*4 and raw_c.size()>=T3D_COLS*T3D_ROWS*4:
 			var himg=Image.create_from_data(T3D_COLS,T3D_ROWS,false,Image.FORMAT_RF,raw_h)
+			# Preserve sub-grid terrain detail outside the street's graded corridor.
+			for iz in range(980,1027):
+				for ix in range(1943,2035):
+					var x=T3D_ORIGIN.x+ix*T3D_SPACING
+					var z=T3D_ORIGIN.z+iz*T3D_SPACING
+					var t=-x
+					var centre=-66.-28.*smoothstep(88.,156.,t)+21.*smoothstep(181.,281.,t)-7.*smoothstep(284.,355.,t)
+					var weight=(1.-smoothstep(31.,60.,absf(z-centre)))*(1.-smoothstep(384.,406.,t))*smoothstep(56.,72.,t)
+					if weight>0.:
+						var h=lerpf(himg.get_pixel(ix,iz).r,height_at(x,z),weight)
+						himg.set_pixel(ix,iz,Color(h,0,0))
 			var cimg=Image.create_from_data(T3D_COLS,T3D_ROWS,false,Image.FORMAT_RF,raw_c)
 			t3d.data.import_images([himg,cimg,null],T3D_ORIGIN,0.0,1.0)
 		else:
@@ -1537,6 +1564,7 @@ func _build_roads():
 		var faces=PackedVector3Array()
 		for i in n-1:
 			var a=rows[i];var b=rows[i+1]
+			if kind=="trail" and is_lido_paved(a.c.x,a.c.z):continue
 			var u0=float(a["dist"]);var u1=float(b["dist"])
 			for strip in [[a["l"],b["l"],a["c"],b["c"],0.0,0.5],[a["c"],b["c"],a["r"],b["r"],0.5,1.0]]:
 				var al:Vector3=strip[0];var bl:Vector3=strip[1];var ac:Vector3=strip[2];var bc:Vector3=strip[3]
@@ -1867,7 +1895,7 @@ func _build_pois():
 
 # ---------------- vegetation ----------------
 func _add_batch(k:String,pos:Vector3,size:Vector3,col:Color,basis:Basis=Basis.IDENTITY):
-	if waka_shore.replaces(pos):return
+	if is_lido_paved(pos.x,pos.z) or waka_shore.replaces(pos):return
 	if !_batch.has(k):_batch[k]=[]
 	_batch[k].append([Transform3D(basis*Basis.from_scale(size),pos),col])
 
@@ -2168,7 +2196,7 @@ func _build_vegetation():
 		var log_xf=[]
 		for i in 460:
 			var x=rng.randf_range(min_x+180,max_x-180);var z=rng.randf_range(min_z+180,max_z-180)
-			if near_town(x,z,150.0) or near_road(x,z,4.5) or is_water_any(x,z):continue
+			if is_lido_paved(x,z) or near_town(x,z,150.0) or near_road(x,z,4.5) or is_water_any(x,z):continue
 			var y=height_at(x,z)
 			if y>520.0 or y<float(water_levels["sea"])+2.0:continue
 			if absf(height_at(x+2.0,z)-y)>1.3 or absf(height_at(x,z+2.0)-y)>1.3:continue
