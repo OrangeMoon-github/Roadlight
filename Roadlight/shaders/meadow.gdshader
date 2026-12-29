@@ -34,7 +34,7 @@ float cloud_cover(vec3 p) {
 	vec3 dir = normalize(cloud_sun);
 	float t = (cloud_shadow.z - p.y) / max(dir.y, 0.15);
 	vec2 q = (p.xz + dir.xz * t + cloud_wind * cloud_time) * cloud_shadow.x;
-	float shape = textureLod(cloud_noise, q, 2.0).r + 0.35 * textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r - 0.15;
+	float shape = textureLod(cloud_noise, q, 2.0).r * 0.72 + textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r * 0.56 - 0.12;
 	return clamp((shape - (1.0 - cloud_shadow.y)) * 7.0, 0.0, 1.0) * smoothstep(0.0, 0.14, dir.y);
 }
 
@@ -121,7 +121,9 @@ void fragment() {
 		ROUGHNESS = mix(0.91, 0.32, wet);
 	}
 	// Cloud shadow: a little of it also dims the ambient term.
-	c *= 1.0 - 0.14 * cloud_shadow.w * cloud;
+	c *= 1.0 - 0.24 * cloud_shadow.w * cloud;
+	float cs=clamp(cloud_shadow.w*cloud,0.0,1.0);
+	c *= mix(vec3(1.0), vec3(0.70,0.78,0.92), cs*0.6);
 	ALBEDO = c;
 }
 

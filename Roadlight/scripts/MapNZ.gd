@@ -113,10 +113,23 @@ var godray_layer:CanvasLayer
 var godray_rect:ColorRect
 var godray_mat:ShaderMaterial
 var godray_base_strength:float=0.0
+var cloud_gap_strength:float=0.0
+var cloud_shadow_params:=Vector4(0.000052,0.40,2250.0,0.72)
+var cloud_sun_dir:=Vector3(0.45,0.62,0.35)
+var terrain_cloud_shadow:MeshInstance3D
+var terrain_cloud_shadow_mat:ShaderMaterial
+var _tcs_center:=Vector2(1e9,1e9)
+const TCS_CELL:=24.0
+const TCS_HALF:=14
+var _cloud_registered={}
+const CLOUD_SHADOW_SHADERS=["res://shaders/deciduous_leaf.gdshader","res://shaders/fir_needle.gdshader","res://shaders/deciduous_tree_lod.gdshader","res://shaders/planter_foliage.gdshader","res://shaders/quay.gdshader","res://shaders/finish.gdshader"]
 var sun_toward_dir=Vector3(.6,.7,-.5)
 var sky=ShaderMaterial.new()
 var env=Environment.new()
 var sun=DirectionalLight3D.new()
+# Aerodynamic/aerial perspective: distance + height based atmospheric haze blended toward the sky horizon.
+var aerial_perspective_enabled:=true
+var aerial_perspective_strength:=1.0
 var weather_time=0.
 var cloud_mats=[]
 var journey_active=false
@@ -126,6 +139,9 @@ var _built=false
 var _batch={}
 var _meshes={}
 var waka_shore
+const BN_SIZE:=256
+var blue_noise:=PackedByteArray()
+var forest_layout_stats={}
 var _tree_sets=[]
 var _tree_bark
 var _tree_leaf
@@ -193,6 +209,7 @@ func _ready():
 	add_child(grass_field)
 	grass_field.setup(self)
 	_collect_night_lights()
+	_register_cloud_shadow_materials()
 	_built=true
 
 func _load_data():
@@ -381,7 +398,7 @@ func cloud_volume()->Texture3D:
 func cloud_receiver(mat:ShaderMaterial):
 	mat.set_shader_parameter("cloud_noise",cloud_tex)
 	mat.set_shader_parameter("cloud_wind",cloud_state.wind)
-	mat.set_shader_parameter("cloud_sun",Vector3(0.45,0.62,0.35))
+	mat.set_shader_parameter("cloud_sun",cloud_sun_dir)
 	mat.set_shader_parameter("cloud_shadow",Vector4(cloud_state.scale,cloud_state.cover,cloud_state.base+cloud_state.thick*.5,cloud_state.shadow))
 	cloud_mats.append(mat)
 
@@ -510,11 +527,15 @@ func _build_environment():
 	env.ambient_light_sky_contribution=.42
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
 	env.fog_enabled=true
-	env.fog_sky_affect=.11
-	env.fog_sun_scatter=.24
-	env.fog_aerial_perspective=.18
-	env.fog_height=1.5
-	env.fog_height_density=.002
+	env.fog_sky_affect=.14
+	env.fog_mode=Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin=34.0
+	env.fog_depth_end=4800.0
+	env.fog_depth_curve=1.10
+	env.fog_sun_scatter=.36
+	env.fog_aerial_perspective=.84
+	env.fog_height=22.0
+	env.fog_height_density=.0012
 	env.volumetric_fog_enabled=true
 	env.volumetric_fog_length=2800.
 	env.volumetric_fog_detail_spread=1.45
@@ -555,12 +576,15 @@ func _build_environment():
 	add_child(sun)
 	sun.shadow_enabled=true
 	# --- shadow stability tuning ---
-	# Tighter max distance + rebalanced cascades -> higher texel density near the player (less crawl/shimmer).
-	sun.directional_shadow_max_distance=150.
+	# Longer shadow draw distance (150 -> 200 -> 220 m). The first three cascade split distances
+	# stay ~13.5 / 36 / 75 m so near/mid texel density and stability are unchanged; only the last
+	# cascade stretches to 220 m. Trees cast real 3D shadows near the player and cheap shadow-only
+	# proxy canopies out to this range (see VegetationArt / MeadowGrove).
+	sun.directional_shadow_max_distance=220.
 	sun.directional_shadow_blend_splits=true
-	sun.directional_shadow_split_1=.09
-	sun.directional_shadow_split_2=.24
-	sun.directional_shadow_split_3=.50
+	sun.directional_shadow_split_1=.06136
+	sun.directional_shadow_split_2=.16364
+	sun.directional_shadow_split_3=.34091
 	# Lower bias/normal-bias keeps shadow edges attached instead of pulsing/sliding with view angle.
 	sun.shadow_bias=.06
 	sun.shadow_normal_bias=1.6
@@ -683,8 +707,15 @@ func _update_god_rays():
 	var strength:=0.0
 	var sun_uv:=Vector2(0.5,0.25)
 	var vp=get_viewport()
+	var cam:=(vp.get_camera_3d() if vp!=null else null)
+	if cam!=null:
+		var xf:=cam.global_transform
+		godray_mat.set_shader_parameter("cam_pos",xf.origin)
+		godray_mat.set_shader_parameter("cam_right",xf.basis.x.normalized())
+		godray_mat.set_shader_parameter("cam_up",xf.basis.y.normalized())
+		godray_mat.set_shader_parameter("cam_fwd",-xf.basis.z.normalized())
+		godray_mat.set_shader_parameter("tan_half",tan(deg_to_rad(cam.fov)*0.5))
 	if vp!=null and godray_base_strength>0.001:
-		var cam=vp.get_camera_3d()
 		if cam!=null:
 			var fwd=-cam.global_transform.basis.z
 			var ahead=fwd.dot(sun_toward_dir)
@@ -701,8 +732,67 @@ func _update_god_rays():
 	godray_mat.set_shader_parameter("sun_uv",sun_uv)
 	godray_mat.set_shader_parameter("sun_strength",strength)
 	godray_mat.set_shader_parameter("time",weather_time)
+	godray_mat.set_shader_parameter("cloud_noise",cloud_tex)
+	godray_mat.set_shader_parameter("cloud_shadow",cloud_shadow_params)
+	godray_mat.set_shader_parameter("cloud_wind",cloud_state.wind)
+	godray_mat.set_shader_parameter("cloud_time",weather_time)
+	godray_mat.set_shader_parameter("cloud_gap",cloud_gap_strength if strength>0.001 else 0.0)
 	if godray_rect!=null:
 		godray_rect.visible=strength>0.001
+
+func _update_terrain_cloud_shadow()->void:
+	# Terrain3D has its own shader, so terrain cloud shadows use a lightweight terrain-following
+	# overlay grid (world-space, snapped around the camera, rebuilt only when the camera moves far).
+	var vp=get_viewport()
+	if vp==null:return
+	var cam=vp.get_camera_3d()
+	if cam==null:return
+	if terrain_cloud_shadow_mat==null:
+		terrain_cloud_shadow_mat=ShaderMaterial.new()
+		terrain_cloud_shadow_mat.shader=preload("res://shaders/terrain_cloud_shadow.gdshader")
+		terrain_cloud_shadow_mat.render_priority=-20
+	if terrain_cloud_shadow==null:
+		terrain_cloud_shadow=MeshInstance3D.new()
+		terrain_cloud_shadow.name="TerrainCloudShadow"
+		terrain_cloud_shadow.material_override=terrain_cloud_shadow_mat
+		terrain_cloud_shadow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		terrain_cloud_shadow.layers=1<<19
+		terrain_cloud_shadow.extra_cull_margin=8.0
+		add_child(terrain_cloud_shadow)
+	terrain_cloud_shadow_mat.set_shader_parameter("cloud_noise",cloud_tex)
+	terrain_cloud_shadow_mat.set_shader_parameter("cloud_wind",cloud_state.wind)
+	terrain_cloud_shadow_mat.set_shader_parameter("cloud_time",weather_time)
+	terrain_cloud_shadow_mat.set_shader_parameter("cloud_shadow",cloud_shadow_params)
+	terrain_cloud_shadow_mat.set_shader_parameter("cloud_sun",cloud_sun_dir)
+	var cx:float=round(cam.global_position.x/TCS_CELL)*TCS_CELL
+	var cz:float=round(cam.global_position.z/TCS_CELL)*TCS_CELL
+	if absf(cx-_tcs_center.x)<TCS_CELL*0.75 and absf(cz-_tcs_center.y)<TCS_CELL*0.75:
+		return
+	_tcs_center=Vector2(cx,cz)
+	var n:=TCS_HALF*2+1
+	var verts:=PackedVector3Array();verts.resize(n*n)
+	var use_t3d:=t3d!=null and t3d.data!=null
+	for iz in n:
+		var z:float=cz+float(iz-TCS_HALF)*TCS_CELL
+		for ix in n:
+			var x:float=cx+float(ix-TCS_HALF)*TCS_CELL
+			var h:float=0.0
+			if use_t3d:
+				h=float(t3d.data.get_height(Vector3(x,0.0,z)))
+			if !is_finite(h) or absf(h)>4000.0:h=height_at(x,z)
+			verts[iz*n+ix]=Vector3(x,h+0.10,z)
+	var idx:=PackedInt32Array()
+	for iz in TCS_HALF*2:
+		for ix in TCS_HALF*2:
+			var a:=iz*n+ix;var b:=a+1;var c:=a+n;var d:=c+1
+			idx.append_array([a,b,c,b,d,c])
+	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=verts
+	arrays[Mesh.ARRAY_INDEX]=idx
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	terrain_cloud_shadow.mesh=mesh
+	terrain_cloud_shadow.visible=true
 
 func _build_color_tone_filter():
 	tone_layer=CanvasLayer.new()
@@ -756,6 +846,11 @@ func set_tone_filter_bands(n:int)->void:
 	if tone_mat!=null:
 		tone_mat.set_shader_parameter("band_count",float(clampi(n,2,10)))
 
+func set_aerial_perspective(enabled:bool,strength:float=1.0)->void:
+	aerial_perspective_enabled=enabled
+	aerial_perspective_strength=clampf(strength,0.0,1.0)
+	_light(day_hour,0.0)
+
 func _light(hour:float,dt:float):
 	weather_time+=dt
 	_step_cloud_preset(dt)
@@ -792,6 +887,29 @@ func _light(hour:float,dt:float):
 	if mood>0.001:
 		sun.light_energy*=lerpf(1.0,0.70,mood)
 		env.ambient_light_color=env.ambient_light_color.lerp(Color("8795a8"),mood*0.35)
+	# ---- aerial perspective ----
+	# Far terrain/mountains fade into the horizon sky color with distance (aerial perspective),
+	# while valley haze is thicker low down and thins toward peaks; sun-side haze warms at golden hour.
+	if aerial_perspective_enabled:
+		var ap:=clampf(aerial_perspective_strength,0.0,1.0)
+		var dusk_mix:=clampf(warm*0.5+twilight*0.4,0.0,1.0)
+		var cloudy_mix:=clampf(mood*0.72+warm*0.16+night_strength*0.12,0.0,1.0)
+		env.fog_mode=Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin=lerpf(64.0,34.0,ap)*lerpf(1.0,0.68,dusk_mix)
+		env.fog_depth_end=lerpf(6800.0,4800.0,ap)*lerpf(1.0,0.76,cloudy_mix)
+		env.fog_depth_curve=lerpf(1.0,1.10,ap)+0.16*clampf(mood*0.65+night_strength*0.35,0.0,1.0)
+		env.fog_height=lerpf(12.0,22.0,ap)+6.0*night_strength
+		env.fog_height_density=(0.0004+0.0008*ap)+0.0007*clampf(mood*0.55+night_strength*0.4,0.0,1.0)
+		env.fog_aerial_perspective=clampf((0.18+0.64*ap)+0.06*f+0.05*twilight-0.20*night_strength+0.08*mood,0.10,0.94)
+		env.fog_sun_scatter=clampf((0.24+0.12*ap)+0.16*amber+0.14*twilight-0.10*night_strength+0.12*mood,0.08,0.68)
+		env.fog_sky_affect=.11+0.04*ap
+	else:
+		env.fog_mode=Environment.FOG_MODE_EXPONENTIAL
+		env.fog_sun_scatter=.24
+		env.fog_aerial_perspective=.18
+		env.fog_height=1.5
+		env.fog_height_density=.002
+		env.fog_sky_affect=.11
 	var zenith_col=Color("070d22").lerp(Color("1173cb"),f).lerp(Color("7286a4"),mood*0.38)
 	var horizon_col=env.fog_light_color.lerp(Color("a7b6c4"),mood*0.30)
 	var cloud_col=horizon_col.lerp(sun.light_color,f*.97).lerp(Color("d9dee4"),mood*0.35)
@@ -811,6 +929,7 @@ func _light(hour:float,dt:float):
 	# screen-space Tyndall shafts: active while the daytime sun is above the horizon
 	sun_toward_dir=day_dir
 	godray_base_strength=clampf(smoothstep(-.08,.04,h)*lerpf(0.28,0.82,clampf(warm+twilight*0.35,0.0,1.0))*lerpf(1.0,0.45,mood),0.0,1.0)
+	cloud_gap_strength=clampf(smoothstep(-.06,.05,h)*lerpf(0.55,1.0,clampf(warm+twilight*0.45,0.0,1.0))*lerpf(1.0,0.40,mood),0.0,1.0)
 	if godray_mat!=null:
 		godray_mat.set_shader_parameter("ray_color",Color("fff2d8").lerp(Color("ffd39a"),clampf(amber+twilight*.3,0.0,0.8)))
 	sky.set_shader_parameter("night_factor",night_strength)
@@ -855,8 +974,17 @@ func _light(hour:float,dt:float):
 	sky.set_shader_parameter("cam_pos",cam)
 	for m in cloud_mats:
 		m.set_shader_parameter("cloud_time",weather_time)
-	var shadow=Vector4(cloud_state.scale,cloud_state.cover,cloud_state.base+cloud_state.thick*.5,cloud_state.shadow*f)
-	for m in cloud_mats:m.set_shader_parameter("cloud_shadow",shadow)
+	# Slightly boosted shadow strength so large cloud banks read clearly on terrain, roofs,
+	# trees and water while remaining subtle in clear weather presets.
+	var shadow=Vector4(cloud_state.scale,cloud_state.cover,cloud_state.base+cloud_state.thick*.5,clampf(cloud_state.shadow*f*1.22,0.0,1.0))
+	cloud_shadow_params=shadow
+	# sky clouds move toward the actual sun/moon; ground cloud shadows follow the same direction
+	cloud_sun_dir=day_dir if h>0.0 else day_dir
+	for m in cloud_mats:
+		m.set_shader_parameter("cloud_shadow",shadow)
+		m.set_shader_parameter("cloud_sun",cloud_sun_dir)
+		m.set_shader_parameter("cloud_wind",cloud_state.wind)
+		m.set_shader_parameter("cloud_time",weather_time)
 	sky.set_shader_parameter("cloud_shadow",shadow)
 	for wm in water_mats:
 		wm.set_shader_parameter("sky_zenith",zenith_col)
@@ -926,6 +1054,7 @@ func _process(dt):
 	_update_glass_camera()
 	_update_water_surface()
 	_light(day_hour,dt)
+	_update_terrain_cloud_shadow()
 	_update_god_rays()
 	_update_mountain_cloud_overlay()
 	_update_terrain_lod(dt)
@@ -1191,7 +1320,7 @@ func _build_water_reflection()->void:
 	water_refl_cam=Camera3D.new()
 	water_refl_cam.name="WaterReflectionCam"
 	water_refl_cam.environment=env
-	water_refl_cam.cull_mask=0xFFFFF & ~(4|8|16)   # skip trees/water/Quay interior & glass details (invisible at low-res reflection)
+	water_refl_cam.cull_mask=0xFFFFF & ~(4|8|16|(1<<19))   # skip trees/water/Quay interior/glass & terrain cloud shadow overlay in reflection
 	water_refl_cam.near=0.05
 	water_refl_cam.far=4200.0
 	water_refl_vp.add_child(water_refl_cam)
@@ -1813,6 +1942,73 @@ func _load_glb_mesh(path:String)->Mesh:
 	inst.free()
 	return mesh
 
+# Register cloud-shadow-capable ShaderMaterials (trees, far LODs, planters, Quay buildings,
+# props) with the shared cloud weather uniforms. Runs once after all world nodes are built.
+func _register_cloud_shadow_materials()->void:
+	for n in find_children("*","GeometryInstance3D",true,false):
+		var mats:Array=[]
+		if n is MeshInstance3D:
+			if n.material_override!=null:mats.append(n.material_override)
+			if n.mesh!=null:
+				for si in n.mesh.get_surface_count():mats.append(n.mesh.surface_get_material(si))
+		elif n is MultiMeshInstance3D:
+			if n.material_override!=null:mats.append(n.material_override)
+			if n.multimesh!=null and n.multimesh.mesh!=null:
+				for si in n.multimesh.mesh.get_surface_count():mats.append(n.multimesh.mesh.surface_get_material(si))
+		for m in mats:
+			if m is ShaderMaterial:
+				var sm:ShaderMaterial=m
+				var sh=sm.shader
+				if sh==null:continue
+				var path:String=str(sh.resource_path)
+				if path in CLOUD_SHADOW_SHADERS:
+					var id:int=sm.get_instance_id()
+					if _cloud_registered.has(id):continue
+					_cloud_registered[id]=true
+					cloud_receiver(sm)
+
+# ---------------- blue-noise forest layout helpers ----------------
+func _load_forest_blue_noise()->void:
+	if blue_noise.size()>=BN_SIZE*BN_SIZE*2:return
+	var path:="res://data/noise/blue_noise_256.bin"
+	if FileAccess.file_exists(path):
+		var b:=FileAccess.get_file_as_bytes(path)
+		if b.size()>=BN_SIZE*BN_SIZE*2:blue_noise=b
+
+func _bn_rank(gx:int,gz:int,ox:int=0,oz:int=0)->float:
+	if blue_noise.size()>=BN_SIZE*BN_SIZE*2:
+		var x:=posmod(gx+ox,BN_SIZE);var z:=posmod(gz+oz,BN_SIZE)
+		var i:=(z*BN_SIZE+x)*2
+		return float(int(blue_noise[i]) | (int(blue_noise[i+1])<<8))/65535.0
+	# fallback: deterministic hash if the baked rank texture is missing
+	return fposmod(sin(float(gx+ox)*12.9898+float(gz+oz)*78.233)*43758.5453,1.0)
+
+func _cell_hash01(gx:int,gz:int,seed_:int)->float:
+	return fposmod(sin(float(gx)*127.1+float(gz)*311.7+float(seed_)*74.7)*43758.5453,1.0)
+
+func _tree_spacing_radius(key:String,h:float)->float:
+	if key.begins_with("fir_tall"):return 2.05+0.025*clampf(h-8.0,0.0,7.0)
+	if key.begins_with("pine_small"):return 1.75+0.018*clampf(h-4.0,0.0,6.0)
+	if key.begins_with("fir_small"):return 1.15+0.04*clampf(h-1.5,0.0,4.0)
+	return 1.2
+
+func _forest_spacing_ok(spatial:Dictionary,x:float,z:float,radius:float)->bool:
+	const CS:=10.0
+	var cx:=int(floor(x/CS));var cz:=int(floor(z/CS))
+	for oz in range(-1,2):
+		for ox in range(-1,2):
+			var key:=Vector2i(cx+ox,cz+oz)
+			if !spatial.has(key):continue
+			for rec in spatial[key]:
+				var dx:=x-float(rec[0]);var dz:=z-float(rec[1]);var rr:=radius+float(rec[2])
+				if dx*dx+dz*dz<rr*rr:return false
+	return true
+
+func _forest_spacing_add(spatial:Dictionary,x:float,z:float,radius:float)->void:
+	var key:=Vector2i(int(floor(x/10.0)),int(floor(z/10.0)))
+	if !spatial.has(key):spatial[key]=[]
+	spatial[key].append([x,z,radius])
+
 func _build_vegetation():
 	# materials / meshes
 	var foliage=StandardMaterial3D.new();foliage.vertex_color_use_as_albedo=true;foliage.roughness=.92;foliage.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -1820,62 +2016,85 @@ func _build_vegetation():
 	for k in ["ponga","cabbage_top","flax"]:_meshes[k].surface_set_material(0,foliage)
 	var cyl=CylinderMesh.new();cyl.height=1.;cyl.top_radius=.44;cyl.bottom_radius=.5;cyl.radial_segments=6;cyl.material=StandardMaterial3D.new();cyl.material.albedo_color=Color("6a5846")
 	_meshes["trunk"]=cyl
+	# ---- blue-noise forest distribution ----
+	# Base forest & understory: one jittered 16 m candidate cell per blue-noise rank sample;
+	# thresholds are the old seeded density probabilities scaled to the cell candidate count,
+	# so overall density/gates stay familiar but clumps/voids are replaced by blue-noise spacing.
+	# Grove stands: local 6 m candidate cells inside each stand ellipse are ranked by
+	# blue-noise/density (denser core, feathered irregular edge) and the best valid "want"
+	# points are kept; a spatial hash enforces species/height-based minimum spacing.
+	_load_forest_blue_noise()
 	var rng=RandomNumberGenerator.new();rng.seed=20261226
-	# Retain the placement sequence (including the old sprite keys) so a
-	# change of art never rerolls the other seeded scenery.
 	var tree_batches={}
-	for key in PolyTrees.SPRITES: tree_batches[key]=PackedVector4Array()
-	var tries=0
-	var total=0
-	while total<42000 and tries<460000:
-		tries+=1
-		var x=rng.randf_range(min_x+150,max_x-150);var z=rng.randf_range(min_z+150,max_z-150)
-		# cheap gate first: region density + grove noise + town-edge boost before expensive exclusion checks
-		var west=x<-1800.0
-		var p=0.92 if west else (0.56 if x<-500.0 else 0.26)
-		if west or (x>-500.0 and x<900.0 and z>-2000.0 and z<2200.0): p*=1.15
-		var grove=sin(x*0.0043+z*0.0037+sin(z*0.0026)*1.7)*0.5+0.5
-		p*=0.42+0.95*smoothstep(0.15,0.68,grove)
-		var td=1e9
-		for t in towns: td=minf(td,Vector2(x-float(t.x),z-float(t.z)).length())
-		if td<1100.0: p*=1.0+1.0*clampf(1.0-(td-170.0)/930.0,0.0,1.0)
-		if rng.randf()>p:continue
-		if td<170.0 or near_road(x,z,6.5) or is_water_any(x,z):continue
-		var y=height_at(x,z)
-		if y>640.0 or y<float(water_levels["sea"])+2.0:continue
-		var roll=rng.randf();var key:String;var h:float
-		if roll<0.46:
-			key="fir_tall_"+["a","b","c"][rng.randi()%3]
-			h=rng.randf_range(8.6,14.8)*(1.14 if west else 0.98)
-		elif roll<0.72:
-			key="pine_small_"+["a","b","c"][rng.randi()%3]
-			h=rng.randf_range(5.0,10.2)
-		else:
-			key="fir_small_"+["a","b","c"][rng.randi()%3]
-			h=rng.randf_range(2.2,5.4)
-		rng.randi() # Retain the old per-tree tint draw.
-		tree_batches[key].append(Vector4(x,y-.06,z,h))
-		total+=1
-	# understory: extra young firs & pines between the big trees
-	var young=0;var ytries=0
-	while young<9000 and ytries<220000:
-		ytries+=1
-		var x=rng.randf_range(min_x+150,max_x-150);var z=rng.randf_range(min_z+150,max_z-150)
-		var west=x<-1800.0
-		var grove=sin(x*0.0043+z*0.0037+sin(z*0.0026)*1.7)*0.5+0.5
-		var pp=(0.80 if west else (0.50 if x<-500.0 else 0.28))*(0.34+0.88*smoothstep(0.20,0.72,grove))
-		var td=1e9
-		for t in towns: td=minf(td,Vector2(x-float(t.x),z-float(t.z)).length())
-		if td<700.0: pp*=1.25
-		if rng.randf()>pp:continue
-		if td<150.0 or near_road(x,z,5.0) or is_water_any(x,z):continue
-		var y=height_at(x,z)
-		if y>520.0 or y<float(water_levels["sea"])+2.0:continue
-		var key="fir_small_"+["a","b","c"][rng.randi()%3] if rng.randf()<0.55 else "pine_small_"+["a","b","c"][rng.randi()%3]
-		var h=rng.randf_range(1.6,4.2)
-		rng.randi() # Retain the old per-tree tint draw.
-		tree_batches[key].append(Vector4(x,y-.04,z,h))
-		young+=1
+	for key in PolyTrees.SPRITES:tree_batches[key]=PackedVector4Array()
+	var forest_spatial={}
+	var total=0;var young=0;var grove_total=0
+	var cell:=16.0
+	var bx0:=int(floor((min_x+150.0)/cell));var bx1:=int(floor((max_x-150.0)/cell))
+	var bz0:=int(floor((min_z+150.0)/cell));var bz1:=int(floor((max_z-150.0)/cell))
+	var map_area:=maxf(1.0,(max_x-min_x-300.0)*(max_z-min_z-300.0))
+	# Old loops used hard caps of 42k canopy + 9k understory over random tries; calibrate the
+	# blue-noise thresholds to keep that overall density while removing clumps/overlaps.
+	var main_scale:=460000.0*cell*cell/map_area*0.188
+	var young_scale:=220000.0*cell*cell/map_area*0.150
+	for gz in range(bz0,bz1+1):
+		var zc:=(float(gz)+0.5)*cell
+		for gx in range(bx0,bx1+1):
+			var xc:=(float(gx)+0.5)*cell
+			var west:=xc<-1800.0
+			var p_main:=0.92 if west else (0.56 if xc<-500.0 else 0.26)
+			if west or (xc>-500.0 and xc<900.0 and zc>-2000.0 and zc<2200.0):p_main*=1.15
+			var grove:=sin(xc*0.0043+zc*0.0037+sin(zc*0.0026)*1.7)*0.5+0.5
+			p_main*=0.42+0.95*smoothstep(0.15,0.68,grove)
+			var td:=1e9
+			for t in towns:
+				var dtx:=xc-float(t.x);var dtz:=zc-float(t.z)
+				var dd:=sqrt(dtx*dtx+dtz*dtz)
+				if dd<td:td=dd
+			if td<1100.0:p_main*=1.0+1.0*clampf(1.0-(td-170.0)/930.0,0.0,1.0)
+			var p_young:=(0.80 if west else (0.50 if xc<-500.0 else 0.28))*(0.34+0.88*smoothstep(0.20,0.72,grove))
+			if td<700.0:p_young*=1.25
+			# --- main canopy tree ---
+			var placed_main:=false
+			if _bn_rank(gx,gz,0,0)<clampf(p_main*main_scale,0.0,0.94):
+				var x:=xc+(_cell_hash01(gx,gz,11)-0.5)*cell*0.56
+				var z:=zc+(_cell_hash01(gx,gz,29)-0.5)*cell*0.56
+				if td>=170.0 and !near_road(x,z,6.5) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
+					var y:=height_at(x,z)
+					if y<=640.0 and y>=float(water_levels["sea"])+2.0:
+						var roll:=rng.randf();var key:String;var h:float
+						if roll<0.46:
+							key="fir_tall_"+["a","b","c"][rng.randi()%3]
+							h=rng.randf_range(8.6,14.8)*(1.14 if west else 0.98)
+						elif roll<0.72:
+							key="pine_small_"+["a","b","c"][rng.randi()%3]
+							h=rng.randf_range(5.0,10.2)
+						else:
+							key="fir_small_"+["a","b","c"][rng.randi()%3]
+							h=rng.randf_range(2.2,5.4)
+						rng.randi() # retained per-tree tint draw
+						var rad:=_tree_spacing_radius(key,h)
+						if _forest_spacing_ok(forest_spatial,x,z,rad):
+							_forest_spacing_add(forest_spatial,x,z,rad)
+							tree_batches[key].append(Vector4(x,y-.06,z,h))
+							total+=1
+							placed_main=true
+			if placed_main:continue
+			# --- understory young tree (same blue-noise cell field, salted rank) ---
+			if _bn_rank(gx,gz,97,151)<clampf(p_young*young_scale,0.0,0.90):
+				var x:=xc+(_cell_hash01(gx,gz,41)-0.5)*cell*0.56
+				var z:=zc+(_cell_hash01(gx,gz,53)-0.5)*cell*0.56
+				if td>=150.0 and !near_road(x,z,5.0) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
+					var y:=height_at(x,z)
+					if y<=520.0 and y>=float(water_levels["sea"])+2.0:
+						var key="fir_small_"+["a","b","c"][rng.randi()%3] if rng.randf()<0.55 else "pine_small_"+["a","b","c"][rng.randi()%3]
+						var h:=rng.randf_range(1.6,4.2)
+						rng.randi() # retained per-tree tint draw
+						var rad:=_tree_spacing_radius(key,h)
+						if _forest_spacing_ok(forest_spatial,x,z,rad):
+							_forest_spacing_add(forest_spatial,x,z,rad)
+							tree_batches[key].append(Vector4(x,y-.04,z,h))
+							young+=1
 	# dense cold-climate conifer stands near towns / lake / foothills so forests read as real stands
 	var grove_centers=[]
 	for t in towns:
@@ -1886,17 +2105,41 @@ func _build_vegetation():
 		var gx=rng.randf_range(min_x+450,max_x-450);var gz=rng.randf_range(min_z+450,max_z-450)
 		if gx<-1200.0 or rng.randf()<0.42:
 			grove_centers.append([gx,gz,rng.randf_range(65.0,140.0),rng.randf_range(65.0,140.0),int(rng.randf_range(150.0,240.0))])
+	var grove_cell:=6.0
 	for gc in grove_centers:
 		var cx:float=gc[0];var cz:float=gc[1];var rx:float=gc[2];var rz:float=gc[3];var want:int=gc[4]
-		var placed=0;var gt=0
-		while placed<want and gt<want*3:
+		# irregular outline: warp normalized ellipse radius with low-frequency noise
+		var gx0:=int(floor((cx-rx)/grove_cell));var gx1:=int(floor((cx+rx)/grove_cell))
+		var gz0:=int(floor((cz-rz)/grove_cell));var gz1:=int(floor((cz+rz)/grove_cell))
+		var cands:Array=[]
+		for cgz in range(gz0,gz1+1):
+			var zc:=(float(cgz)+0.5)*grove_cell
+			var v:=(zc-cz)/rz
+			for cgx in range(gx0,gx1+1):
+				var xc:=(float(cgx)+0.5)*grove_cell
+				var u:=(xc-cx)/rx
+				var rr2:=u*u+v*v
+				if rr2>=1.0:continue
+				var edge_n:=0.86+0.20*sin(xc*0.061+zc*0.047+sin(zc*0.031)*1.7)
+				if sqrt(rr2)>=edge_n:continue
+				var rn:=sqrt(rr2)/maxf(edge_n,0.01)
+				# blue-noise importance sampling: thin feathered edge, denser core
+				var dens:=clampf(1.12-0.88*smoothstep(0.20,1.0,rn),0.08,1.0)
+				var rank:=_bn_rank(cgx,cgz,211,73)
+				var prio:=rank/maxf(dens,0.04)
+				var x:=xc+(_cell_hash01(cgx,cgz,71)-0.5)*grove_cell*0.5
+				var z:=zc+(_cell_hash01(cgx,cgz,83)-0.5)*grove_cell*0.5
+				cands.append([prio,x,z])
+		cands.sort_custom(func(a,b):return float(a[0])<float(b[0]))
+		var placed:=0;var gt:=0
+		for c in cands:
+			if placed>=want or gt>=want*6:break
 			gt+=1
-			var a=rng.randf()*TAU;var rr=sqrt(rng.randf())
-			var x=cx+cos(a)*rr*rx;var z=cz+sin(a)*rr*rz
-			if near_town(x,z,170.0) or near_road(x,z,5.5) or is_water_any(x,z):continue
-			var y=height_at(x,z)
+			var x:float=c[1];var z:float=c[2]
+			if near_town(x,z,170.0) or near_road(x,z,5.5) or is_water_any(x,z) or waka_shore.replaces(Vector3(x,0.0,z)):continue
+			var y:=height_at(x,z)
 			if y>600.0 or y<float(water_levels["sea"])+2.0:continue
-			var roll=rng.randf();var key:String;var h:float
+			var roll:=rng.randf();var key:String;var h:float
 			if roll<0.55:
 				key="fir_tall_"+["a","b","c"][rng.randi()%3]
 				h=rng.randf_range(8.8,14.6)
@@ -1906,9 +2149,13 @@ func _build_vegetation():
 			else:
 				key="fir_small_"+["a","b","c"][rng.randi()%3]
 				h=rng.randf_range(2.2,5.0)
-			rng.randi() # Retain the old per-tree tint draw.
+			rng.randi() # retained per-tree tint draw
+			var rad:=_tree_spacing_radius(key,h)
+			if !_forest_spacing_ok(forest_spatial,x,z,rad):continue
+			_forest_spacing_add(forest_spatial,x,z,rad)
 			tree_batches[key].append(Vector4(x,y-.06,z,h))
-			placed+=1
+			placed+=1;grove_total+=1
+	forest_layout_stats={"main":total,"young":young,"grove":grove_total,"grove_centers":grove_centers.size(),"cells":(bx1-bx0+1)*(bz1-bz0+1),"main_scale":main_scale,"young_scale":young_scale}
 	var grove_renderer=preload("res://scripts/MeadowGrove.gd").new()
 	add_child(grove_renderer)
 	grove_renderer.setup(tree_batches,waka_shore)

@@ -57,3 +57,19 @@
 - `before_unstable.png`：修复前（风摆树影 + 旧参数）
 - `after_stable_static.png`：修复后（静态树冠 + 新阴影参数 + SSIL 关闭）
 - `before_after_compare.png`：同一区域局部对比（BEFORE / AFTER）
+
+## 阴影绘制距离与树木阴影延伸（150m → 200m → 220m + 阴影代理）
+- 太阳平行光 `directional_shadow_max_distance`: **150 → 200 → 220m**；
+- 前三段级联的实际分裂距离保持约 **13.5m / 36m / 75m**（`split_1=.06136`、`split_2=.16364`、`split_3=.34091`，相对 220m 最大距离）；仅第 4 段级联从 75–150m 延伸到 **75–220m**；
+- 阴影偏移、法线偏移、blur、过渡起点比例（`fade_start=.85`，约 **187–220m** 淡出）与 4096 阴影图集保持不变；
+- **树木阴影代理（解决“稍微远一点就没树影”）**：
+  - 之前近景 3D 树在 LOD 切换后会停止投射阴影：落叶树近景网格在约 86m 截止、针叶约 64m，之后只剩不投影的 billboard LOD，导致 86m 外树木完全没有阴影，即使太阳阴影距离已到 200m；
+  - 新增低成本 **shadows-only 代理几何**（`GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY`，仅进入阴影图、不参与颜色绘制/反射）：
+    - 行道树：`VegetationArt._add_tree_shadow_proxy()`，按树 AABB 生成低模球冠（落叶）/圆锥（针叶）；
+    - 森林：`MeadowGrove` 新增 `ShadowCanopy`（低模球体）与 `ShadowCone`（8 边圆锥）两个 MultiMesh 阴影批次，按树种类本地变换批量投射；
+  - 代理可见距离：落叶 **78–220m**、针叶 **56–220m**，与近景网格截止（86m/64m）保留约 8m 重叠避免阴影断层；代理低位/低面数，实测山谷视角约 161 + 31 个代理实例，性能开销很小；
+- 前后对比预览：`docs/previews/environment/shadow_distance/`
+  - `compare_valley.png`、`compare_farlod.png`（150m → 200m 阴影距离）
+  - `compare_tree_shadow_valley.png`、`compare_tree_shadow_farlod.png`（近景截止 → 220m 代理阴影）
+  - `tree_shadow_proxy_on_off.png`（冻结云层同帧开关阴影代理：远处树列在草地上出现对应斜向树影）
+- 回归测试全部通过（TownPhysicsTest 34、BuildGameplayTest 27、AxleTest 24、NZMapTest 66、DeepBuildTest 122、EditorGroundTest 239）。

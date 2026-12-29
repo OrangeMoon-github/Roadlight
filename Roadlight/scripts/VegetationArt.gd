@@ -10,6 +10,15 @@ const FIR_LOD_TEX="res://assets/textures/vegetation/conifer_lod_atlas.png"
 const DECI_LOD_TEX="res://assets/textures/vegetation/deciduous_lod_atlas.png"
 const DECI_BARK={"birch":"res://assets/textures/vegetation/bark_birch.png","aspen":"res://assets/textures/vegetation/bark_aspen.png","linden":"res://assets/textures/vegetation/bark_linden.png","rowan":"res://assets/textures/vegetation/bark_rowan.png"}
 const UP=Vector3.UP
+const DECI_LOD_START:=58.0
+const DECI_LOD_END:=82.0
+const FIR_LOD_START:=42.0
+const FIR_LOD_END:=60.0
+# Shadow-only canopy proxies carry tree shadows past the near 3D mesh cutoff (86m/64m) out to the
+# sun's 220m directional shadow range without drawing full foliage.
+const DECI_SHADOW_START:=78.0
+const FIR_SHADOW_START:=56.0
+const TREE_SHADOW_END:=220.0
 
 static var _fir_cache={}
 static var _deci_cache={}
@@ -40,6 +49,8 @@ static func _needle_material()->ShaderMaterial:
 		_needle_mat.shader=preload("res://shaders/fir_needle.gdshader")
 		_needle_mat.set_shader_parameter("needle_tex",load(FIR_TEX))
 		_needle_mat.set_shader_parameter("tree_height",6.4)
+		_needle_mat.set_shader_parameter("lod_fade_start",FIR_LOD_START)
+		_needle_mat.set_shader_parameter("lod_fade_end",FIR_LOD_END)
 	return _needle_mat
 
 static func _garden_material()->ShaderMaterial:
@@ -538,6 +549,8 @@ static func _deci_leaf_material(species:String)->ShaderMaterial:
 	m.shader=preload("res://shaders/deciduous_leaf.gdshader")
 	m.set_shader_parameter("leaf_tex",load(DECI_LEAF_TEX))
 	m.set_shader_parameter("tree_height",6.4)
+	m.set_shader_parameter("lod_fade_start",DECI_LOD_START)
+	m.set_shader_parameter("lod_fade_end",DECI_LOD_END)
 	var fl:=1.0
 	var bt:=Color(0.86,1.0,0.72)
 	var lt:=Color(1.0,1.0,0.96)
@@ -681,15 +694,26 @@ static func _spine(kind:int,H:float,sv:float,sweep:Vector3,t:float,lean:float)->
 
 # A strip follows a single branch. Its outer leaves have their own silhouette
 # and never fold back across the centre of a card. UVs have a mip-safe gutter.
+# Normals are leaf-cluster spherical normals (ellipsoid gradient around the
+# crown/lobe centre) with a small amount of per-frond detail so each cluster
+# shades as one soft rounded volume instead of a stack of flat cards.
 static func _frond(v:Array,n:Array,c:Array,u:Array,idx:Array,root:Vector3,axis:Vector3,
-		span:Vector3,bow:Vector3,cell:int,normal:Vector3,tone:Color)->void:
+		span:Vector3,bow:Vector3,cell:int,normal:Vector3,tone:Color,
+		sphere_center:Vector3,sphere_r:Vector3)->void:
 	var b=v.size()
 	for j in 3:
 		var t=j*.5
 		var pivot=root+axis*t+bow*(1. if j==1 else 0.)
 		for s in [-1.,1.]:
-			v.append(pivot+span*s)
-			n.append((normal+span.normalized()*s*.24+axis.normalized()*(t-.5)*.44).normalized())
+			var p:Vector3=pivot+span*s
+			v.append(p)
+			var detail=(normal+span.normalized()*s*.24+axis.normalized()*(t-.5)*.44).normalized()
+			var sph:=Vector3((p.x-sphere_center.x)/maxf(sphere_r.x,.04),
+				(p.y-sphere_center.y)/maxf(sphere_r.y,.04),
+				(p.z-sphere_center.z)/maxf(sphere_r.z,.04))
+			if sph.length_squared()<1e-5:sph=detail
+			else:sph=sph.normalized()
+			n.append((sph*.88+detail*.12+UP*.04).normalized())
 			c.append(tone.lerp(Color(.98,1.,.73),.28*t))
 			u.append(Vector2((cell%4+.5+.486*s)*.25,(floorf(cell*.25)+.986-.972*t)/3.))
 	idx.append_array([b,b+2,b+1,b+1,b+2,b+3,b+2,b+4,b+3,b+3,b+4,b+5])
@@ -714,26 +738,29 @@ static func _crown(v:Array,n:Array,c:Array,u:Array,idx:Array,center:Vector3,r:Ve
 			var w=1.26+.12*cos(a*3.)
 			var axis=along*r*w
 			var span=along.cross(ray)*r*w*.53
-			_frond(v,n,c,u,idx,center+ray*r*.46-axis*.5,axis,span,ray*r*.124,kind,facing,tint)
+			_frond(v,n,c,u,idx,center+ray*r*.46-axis*.5,axis,span,ray*r*.124,kind,facing,tint,center,r)
 		else:
 			var lean=[-.38,.42,.11,-.12][kind]+.18*sin(a*3.)
 			var axis=(ray+outer*.15+UP*lean+width*.22*sin(2.7*a)).normalized()
 			var span=width.rotated(ray,1.48*cos(a*1.7))
 			var size=r.x*(.74+.098*sin(phase+4.2*i))
 			var start=center+ray*r*.36
-			_frond(v,n,c,u,idx,start,axis*size,span*size*.53,UP*size*.064,kind+4,facing,tint)
+			_frond(v,n,c,u,idx,start,axis*size,span*size*.53,UP*size*.064,kind+4,facing,tint,center,r)
 			if i%2==0:
 				var tip=(axis+span*.53).normalized()
 				_frond(v,n,c,u,idx,start+axis*size*.46,tip*size*.51,span.rotated(axis,1.38)*size*.23,
-					UP*size*.03,8+kind%3,facing,tint.lerp(Color.WHITE,.19))
+					UP*size*.03,8+kind%3,facing,tint.lerp(Color.WHITE,.19),center,r)
 
 static func _soften_normals(verts:Array,normals:Array,colors:Array,H:float,R:float):
-	# Overall crown volume and sky exposure unify the smaller leaf clusters.
+	# Keep most of each leaf cluster's spherical normal (soft volumetric lobes),
+	# with only a light whole-tree radial/up bias so neighbouring lobes still
+	# share one canopy light direction. Also bake sky-exposure darkening.
 	for i in verts.size():
 		var p=verts[i]
 		var radial=Vector3(p.x/R,(p.y-H*.62)/(H*.27),p.z/R)
 		var exposure=smoothstep(.42,1.62,radial.length())
-		normals[i]=(normals[i]*.71+radial*.49+UP*.095).normalized()
+		var global_dir:=radial.normalized() if radial.length_squared()>1e-5 else UP
+		normals[i]=(normals[i]*.84+global_dir*.16+UP*.05).normalized()
 		colors[i]=colors[i].lerp(Color(.18,.52,.73),.46*(1.-exposure))
 
 static func _build_deciduous(variant:int,with_planter:bool=true)->Dictionary:
@@ -811,7 +838,7 @@ static func _build_deciduous(variant:int,with_planter:bool=true)->Dictionary:
 				# Tie adjacent crowns together, avoiding exposed flat spots between lobes.
 				_crown(nv,nn,nc,nu,ni,end.lerp(pivot,.55)-d*rad*.35+UP*rad*.52,crown_r*.75,kind,a+.67,10,tint,d)
 			if kind==3 and j==0:
-				_frond(nv,nn,nc,nu,ni,end+d*rad*.61,(d*.17-UP*.32),side*.16,d*.032,11,d,white)
+				_frond(nv,nn,nc,nu,ni,end+d*rad*.61,(d*.17-UP*.32),side*.16,d*.032,11,d,white,end+d*rad*.3,crown_r)
 	_soften_normals(nv,nn,nc,H,R)
 	var mesh=_wood_mesh(bv,bn,bc,bu,bi,_deci_bark_material(species))
 	_commit_surface(mesh,nv,nn,nc,nu,ni,_deci_leaf_material(species),true)
@@ -827,6 +854,9 @@ static func _tree_lod_material(path:String)->ShaderMaterial:
 		var mat=ShaderMaterial.new()
 		mat.shader=preload("res://shaders/deciduous_tree_lod.gdshader")
 		mat.set_shader_parameter("lod_tex",load(path))
+		var fir_lod:bool=(path==FIR_LOD_TEX)
+		mat.set_shader_parameter("lod_fade_start",FIR_LOD_START if fir_lod else DECI_LOD_START)
+		mat.set_shader_parameter("lod_fade_end",FIR_LOD_END if fir_lod else DECI_LOD_END)
 		_lod_materials[path]=mat
 	return _lod_materials[path]
 
@@ -847,19 +877,13 @@ static func _tree_lod_mesh(variant:int,fir:bool)->ArrayMesh:
 	const Y0=-0.8
 	const Y1=Y0+FH
 	var v=[];var n=[];var u=[];var idx=[]
-	# plane A (facing Z)
+	# Single quad; the LOD shader turns it into a Y-billboard facing the camera. No crossed-plane
+	# double overdraw or angular "wing" silhouette, and half the vertex/fragment cost.
 	v.append(Vector3(-FW*0.5,Y0,0.0));n.append(Vector3(0,1,0));u.append(Vector2(u0,v1))
 	v.append(Vector3(FW*0.5,Y0,0.0));n.append(Vector3(0,1,0));u.append(Vector2(u1,v1))
 	v.append(Vector3(FW*0.5,Y1,0.0));n.append(Vector3(0,1,0));u.append(Vector2(u1,v0))
 	v.append(Vector3(-FW*0.5,Y1,0.0));n.append(Vector3(0,1,0));u.append(Vector2(u0,v0))
 	idx.append_array([0,1,2,0,2,3])
-	# plane B (crossed 90 degrees, facing X)
-	var b=4
-	v.append(Vector3(0.0,Y0,-FW*0.5));n.append(Vector3(0,1,0));u.append(Vector2(u0,v1))
-	v.append(Vector3(0.0,Y0,FW*0.5));n.append(Vector3(0,1,0));u.append(Vector2(u1,v1))
-	v.append(Vector3(0.0,Y1,FW*0.5));n.append(Vector3(0,1,0));u.append(Vector2(u1,v0))
-	v.append(Vector3(0.0,Y1,-FW*0.5));n.append(Vector3(0,1,0));u.append(Vector2(u0,v0))
-	idx.append_array([b,b+1,b+2,b,b+2,b+3])
 	var mesh=ArrayMesh.new()
 	_commit_surface(mesh,v,n,[],u,idx,_tree_lod_material(FIR_LOD_TEX if fir else DECI_LOD_TEX),false)
 	_tree_lod_cache[key]=mesh
@@ -879,18 +903,55 @@ static func deciduous(map:Node3D,pos:Vector3,target_height:float,variant:int=0,w
 	_attach_tree_lod(map,mi,var_i,false)
 	return mi
 
+static func _add_tree_shadow_proxy(map:Node3D,mi:MeshInstance3D,variant:int,fir:bool)->void:
+	var entry=_get_fir(variant) if fir else _get_deciduous(variant,false)
+	var aabb:=(entry.mesh as Mesh).get_aabb()
+	var proxy:=MeshInstance3D.new()
+	proxy.name="FirShadowProxy" if fir else "DeciduousShadowProxy"
+	var local_xf:Transform3D
+	if fir:
+		var cone:=CylinderMesh.new()
+		cone.top_radius=.035;cone.bottom_radius=.5;cone.height=1.0;cone.radial_segments=8;cone.rings=1
+		proxy.mesh=cone
+		var w:=maxf(aabb.size.x,aabb.size.z)*0.78
+		var hh:=aabb.size.y*0.80
+		var cy:=aabb.position.y+aabb.size.y*0.48
+		local_xf=Transform3D(Basis.from_scale(Vector3(w,hh,w)),Vector3((aabb.position.x+aabb.end.x)*.5,cy,(aabb.position.z+aabb.end.z)*.5))
+	else:
+		var sph:=SphereMesh.new()
+		sph.radius=.5;sph.height=1.0;sph.radial_segments=10;sph.rings=5
+		proxy.mesh=sph
+		var w:=maxf(aabb.size.x,aabb.size.z)*0.80
+		var hh:=aabb.size.y*0.56
+		var cy:=aabb.position.y+aabb.size.y*0.68
+		local_xf=Transform3D(Basis.from_scale(Vector3(w,hh,w)),Vector3((aabb.position.x+aabb.end.x)*.5,cy,(aabb.position.z+aabb.end.z)*.5))
+	proxy.transform=mi.transform*local_xf
+	proxy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	proxy.layers=1
+	proxy.visibility_range_begin=FIR_SHADOW_START if fir else DECI_SHADOW_START
+	proxy.visibility_range_begin_margin=0.0
+	proxy.visibility_range_end=TREE_SHADOW_END
+	proxy.visibility_range_end_margin=0.0
+	proxy.extra_cull_margin=2.0
+	map.add_child(proxy)
+
 static func _attach_tree_lod(map:Node3D,mi:MeshInstance3D,variant:int,fir:bool)->void:
-	mi.visibility_range_end=98.0
-	mi.visibility_range_end_margin=8.0
+	var fade_start:=FIR_LOD_START if fir else DECI_LOD_START
+	var fade_end:=FIR_LOD_END if fir else DECI_LOD_END
+	# Overlapping ranges around the shader crossfade window: both meshes stay alive while the
+	# complementary dither masks hand pixels from the 3D tree to the billboard LOD.
+	mi.visibility_range_end=fade_end+4.0
+	mi.visibility_range_end_margin=0.0
 	mi.extra_cull_margin=1.5
 	map.add_child(mi)
+	_add_tree_shadow_proxy(map,mi,variant,fir)
 	var lod=MeshInstance3D.new()
 	lod.name="FirFarLOD" if fir else "DeciduousFarLOD"
 	lod.mesh=_tree_lod_mesh(variant,fir)
 	lod.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lod.layers=1
-	lod.visibility_range_begin=90.0
-	lod.visibility_range_begin_margin=8.0
+	lod.visibility_range_begin=maxf(fade_start-4.0,0.0)
+	lod.visibility_range_begin_margin=0.0
 	lod.visibility_range_end=460.0
 	lod.visibility_range_end_margin=20.0
 	lod.extra_cull_margin=2.0

@@ -7,7 +7,24 @@ uniform vec3 backlight_tint : source_color = vec3(0.86, 1.0, 0.68);
 uniform float tree_height = 6.4;
 uniform float wind_strength = 1.0;
 uniform float flutter = 1.0;
+uniform float lod_fade_start = 58.0;
+uniform float lod_fade_end = 82.0;
+
+uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
+uniform vec4 cloud_shadow = vec4(0.000052, 0.40, 2250.0, 0.72);
+uniform vec2 cloud_wind = vec2(11.0, -7.0);
+uniform float cloud_time = 0.0;
+uniform vec3 cloud_sun = vec3(0.45, 0.62, 0.35);
+varying float cloud_cov;
+float cloud_cover_at(vec3 p) {
+	vec3 dir = normalize(cloud_sun);
+	float t = (cloud_shadow.z - p.y) / max(dir.y, 0.15);
+	vec2 q = (p.xz + dir.xz * t + cloud_wind * cloud_time) * cloud_shadow.x;
+	float shape = textureLod(cloud_noise, q, 2.0).r * 0.72 + textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r * 0.56 - 0.12;
+	return clamp((shape - (1.0 - cloud_shadow.y)) * 6.0, 0.0, 1.0) * smoothstep(0.0, 0.14, dir.y);
+}
 varying vec3 crown_normal;
+varying float lod_fade;
 varying float wash;
 varying float canopy_depth;
 
@@ -22,11 +39,19 @@ void vertex() {
 	VERTEX += dir * (0.015 + 0.054 * wave) * bend * 0.82;
 	VERTEX += vec3(dir.z,0.,-dir.x) * sin(phase*1.4+h*4.) * 0.006 * bend;
 	VERTEX.x += sin(phase + VERTEX.y*3.7) * flutter * 0.006 * bend;
+	// Vertex normals are baked leaf-cluster spherical normals (VegetationArt _frond):
+	// every leaf lobe uses an ellipsoid-gradient normal field so it lights as a soft ball.
+	cloud_cov = cloud_cover_at(origin);
 	crown_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
 	canopy_depth = min(0.19,0.15 * length(MODEL_MATRIX[1].xyz)) * smoothstep(0.,0.48,h);
+	// Dither crossfade with the distant billboard LOD (complementary mask in LOD shader).
+	float lod_d = length(MODEL_MATRIX[3].xyz - CAMERA_POSITION_WORLD);
+	lod_fade = 1.0 - smoothstep(lod_fade_start, lod_fade_end, lod_d);
 }
 
 void fragment() {
+	float lod_n = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	if (lod_n > lod_fade) discard;
 	vec4 leaf = texture(leaf_tex, UV);
 	float lod = max(length(dFdx(UV)),length(dFdy(UV))) * 1536.0;
 	ALPHA_SCISSOR_THRESHOLD = mix(0.45,0.25,smoothstep(2.,21.,lod));
@@ -41,6 +66,8 @@ void fragment() {
 	// shading changes: the cutout and its cast shadow stay at the leaf.
 	LIGHT_VERTEX += NORMAL * canopy_depth;
 	vec3 paint = leaf.rgb * leaf_tint * COLOR.rgb;
+	float cloud_shade = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
+	paint *= mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
 	ALBEDO = paint * vec3(0.56,0.84,1.04) + vec3(0.001,0.018,0.045);
 	ROUGHNESS = 0.93;
 	SPECULAR = 0.04;
@@ -51,8 +78,9 @@ void light() {
 	float broad = smoothstep(-.24,.47,d);
 	float tips = smoothstep(.41,.83,d);
 	float through = pow(max(dot(-VIEW,LIGHT),0.),3.);
-	vec3 key = vec3(.11,.19,.22) + vec3(.91,.43,.13)*broad + vec3(.64,.23,.04)*tips;
-	key += backlight_tint*vec3(1.75,.92,.14)*through*(.46+wash);
+	float cloud_vis = 1.0 - 0.62 * clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
+	vec3 key = vec3(.11,.19,.22) + (vec3(.91,.43,.13)*broad + vec3(.64,.23,.04)*tips) * cloud_vis;
+	key += backlight_tint*vec3(1.75,.92,.14)*through*(.46+wash) * cloud_vis;
 	// Approximate the diffuse sky bounce between thin leaves. Keep local
 	// lamps fully occluded and retain strong shade inside the crown.
 	float fill = LIGHT_IS_DIRECTIONAL ? 0.13 + 0.19*broad : 0.0;

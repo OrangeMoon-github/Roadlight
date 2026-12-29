@@ -30,7 +30,7 @@ float cloud_cover(vec3 p) {
 	vec3 dir = normalize(cloud_sun);
 	float t = (cloud_shadow.z - p.y) / max(dir.y, 0.15);
 	vec2 q = (p.xz + dir.xz * t + cloud_wind * cloud_time) * cloud_shadow.x;
-	float shape = textureLod(cloud_noise, q, 2.0).r + 0.35 * textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r - 0.15;
+	float shape = textureLod(cloud_noise, q, 2.0).r * 0.72 + textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r * 0.56 - 0.12;
 	return clamp((shape - (1.0 - cloud_shadow.y)) * 7.0, 0.0, 1.0) * smoothstep(0.0, 0.14, dir.y);
 }
 float hash21(vec2 p) {
@@ -109,7 +109,9 @@ void fragment() {
 	c *= vec3(1.015, 1.045, 0.90);
 	// match near blade gust sheen (warm, upper blades)
 	c *= 1.0 + 0.05 * gust * smoothstep(0.12, 0.85, h);
-	c *= 1.0 - 0.11 * cloud_shadow.w * cover;
+	c *= 1.0 - 0.20 * cloud_shadow.w * cover;
+	float cs=clamp(cloud_shadow.w*cover,0.0,1.0);
+	c *= mix(vec3(1.0), vec3(0.70,0.78,0.92), cs*0.55);
 	ALBEDO = c;
 	ROUGHNESS = 0.53;
 	SPECULAR = 0.46;
@@ -121,7 +123,7 @@ void light() {
 	float d = dot(n, LIGHT);
 	float band = smoothstep(-0.45, 0.35, d);
 	float f = 0.32 + 0.36 * band;
-	float sun = ATTENUATION * (1.0 - cloud_shadow.w * cover * 0.38);
+	float sun = ATTENUATION * (1.0 - cloud_shadow.w * cover * 0.58);
 	float uv = 1.0 - UV.y;
 	float open = 0.62 + 0.38 * smoothstep(0.0, 0.55, uv);
 	float tip = smoothstep(0.38, 0.96, uv);

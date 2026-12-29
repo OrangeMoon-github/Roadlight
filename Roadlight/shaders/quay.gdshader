@@ -4,6 +4,20 @@ varying vec3 local;
 varying vec3 normal_local;
 varying flat float finish;
 
+uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
+uniform vec4 cloud_shadow = vec4(0.000052, 0.40, 2250.0, 0.72);
+uniform vec2 cloud_wind = vec2(11.0, -7.0);
+uniform float cloud_time = 0.0;
+uniform vec3 cloud_sun = vec3(0.45, 0.62, 0.35);
+varying float cloud_cov;
+float cloud_cover_at(vec3 p) {
+	vec3 dir = normalize(cloud_sun);
+	float t = (cloud_shadow.z - p.y) / max(dir.y, 0.15);
+	vec2 q = (p.xz + dir.xz * t + cloud_wind * cloud_time) * cloud_shadow.x;
+	float shape = textureLod(cloud_noise, q, 2.0).r * 0.72 + textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r * 0.56 - 0.12;
+	return clamp((shape - (1.0 - cloud_shadow.y)) * 6.0, 0.0, 1.0) * smoothstep(0.0, 0.14, dir.y);
+}
+
 float hash(vec2 p){
     vec3 p3=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
     p3+=dot(p3,p3.yzx+33.33);
@@ -18,6 +32,7 @@ void vertex(){
     local=VERTEX;
     normal_local=NORMAL;
     finish=UV.x;
+    cloud_cov=cloud_cover_at((MODEL_MATRIX*vec4(VERTEX,1.0)).xyz);
 }
 void fragment(){
     vec3 n=abs(normal_local);
@@ -63,7 +78,8 @@ void fragment(){
         rough=.87;
     }else if(finish_id==10.){rough=.21;}
     // Restrained sky bounce keeps dark enamel readable in the shaded arcade.
-    ALBEDO=paint*grain*mix(.5,1.,UV.y);
+    float cloud_shade=clamp(cloud_cov*cloud_shadow.w,0.0,1.0);
+    ALBEDO=paint*grain*mix(.5,1.,UV.y)*mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
     ROUGHNESS=rough;
     METALLIC=metal;
     EMISSION=paint*(glow+vec3(.092,.096,.118)*grain);

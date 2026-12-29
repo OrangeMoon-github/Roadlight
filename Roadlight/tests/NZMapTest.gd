@@ -99,6 +99,13 @@ func _ready():
 	check(remaining==0,"shore batches empty beyond visibility range")
 	shore._update(car.position)
 	check_meadow(m)
+	var cpaths={}
+	for cm in m.cloud_mats:
+		if cm is ShaderMaterial and cm.shader!=null:cpaths[cm.shader.resource_path]=true
+	check(cpaths.has("res://shaders/quay.gdshader") and cpaths.has("res://shaders/deciduous_leaf.gdshader") and cpaths.has("res://shaders/fir_needle.gdshader") and cpaths.has("res://shaders/deciduous_tree_lod.gdshader") and cpaths.has("res://shaders/road_current.gdshader") and cpaths.has("res://shaders/map_water.gdshader"),"cloud shadow receivers cover trees, town buildings, roads and water")
+	check(m.terrain_cloud_shadow!=null and m.terrain_cloud_shadow.mesh!=null and m.terrain_cloud_shadow.visible,"terrain-following cloud shadow overlay mesh is built")
+	var cg=m.godray_mat.get_shader_parameter("cloud_gap")
+	check(cg!=null and float(cg)>=0.0 and m.godray_mat.get_shader_parameter("cloud_noise")!=null,"cloud-gap god ray uniforms are bound")
 	# --- steering: full U-turn at low speed on the town pad ---
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose();p.seat()
 	await ticks(6)
@@ -187,15 +194,63 @@ func check_meadow(m):
 		expected+=cell.size()
 		if sample==null:sample=cell[0]
 	check(expected>10000,"Forest is populated from the world seed")
-	var eye=sample[1].origin
+	var stats:Dictionary=m.forest_layout_stats
+	check(stats.get("main",0)>30000 and stats.get("young",0)>5000 and stats.get("grove",0)>5000,"Blue-noise forest layers generate canopy, understory and groves")
+	check(m.blue_noise.size()>=256*256*2,"Tileable 256 blue-noise rank field is loaded")
+	# Validate minimum trunk spacing from the generated placement (8 m hash, 3x3 neighbourhood).
+	var sp_grid:Dictionary={}
+	var close_pairs:=0
+	var min_d2:=1e9
+	for cell in forest.tiles.values():
+		for item in cell:
+			var pose:Transform3D=item[1]
+			var px:float=pose.origin.x;var pz:float=pose.origin.z
+			var hx:=int(floor(px/8.0));var hz:=int(floor(pz/8.0))
+			for oz in range(-1,2):
+				for ox in range(-1,2):
+					var hk:=Vector2i(hx+ox,hz+oz)
+					if !sp_grid.has(hk):continue
+					for rec in sp_grid[hk]:
+						var dx:float=px-float(rec[0]);var dz:float=pz-float(rec[1])
+						var d2:float=dx*dx+dz*dz
+						if d2<min_d2:min_d2=d2
+						if d2<2.0*2.0:close_pairs+=1
+			var gk:=Vector2i(hx,hz)
+			if !sp_grid.has(gk):sp_grid[gk]=[]
+			sp_grid[gk].append([px,pz])
+	check(close_pairs==0 and min_d2>2.0*2.0,"Blue-noise forest enforces minimum tree spacing")
+	var eye:Vector3=sample[1].origin
 	forest._update(eye)
-	var rendered=0
-	var wanted=0
+	# Near 3D trees and billboard LODs intentionally overlap inside the dither-crossfade band
+	# (mirror MeadowGrove constants); outside it each tree is submitted to exactly one batch.
+	var batch_expected=[]
+	for i in forest.batches.size():batch_expected.append(0)
+	var overlap=0
+	var single=0
 	for cell in forest.tiles.values():
 		for entry in cell:
-			if eye.distance_to(entry[1].origin)<=forest.FAR:wanted+=1
-	for mm in forest.batches:rendered+=mm.visible_instance_count
-	check(rendered==wanted and forest.batches[sample[0]].visible_instance_count>0,"Forest near/far split draws each tree once")
+			var p:Vector3=entry[1].origin
+			var dist:float=eye.distance_to(p)
+			if dist>forest.FAR:continue
+			var kind:int=entry[0]
+			var near_end:float=64.0 if kind>=8 else 86.0
+			var lod_begin:float=38.0 if kind>=8 else 54.0
+			var near:bool=dist<near_end
+			var far:bool=dist>lod_begin
+			if near:batch_expected[kind]+=1
+			if far:batch_expected[kind+forest.TYPES]+=1
+			if near and far:overlap+=1
+			elif near or far:single+=1
+	var rendered=0
+	var per_batch=true
+	for i in forest.batches.size():
+		var mm=forest.batches[i]
+		rendered+=mm.visible_instance_count
+		if mm.visible_instance_count!=batch_expected[i]:per_batch=false
+	var wanted=0
+	for c in batch_expected:wanted+=c
+	check(per_batch and rendered==wanted and forest.batches[sample[0]].visible_instance_count>0,"Forest near/far split draws expected batches")
+	check(overlap>0 and rendered==single+overlap*2,"Forest LOD crossfade overlaps only inside transition band")
 	forest._update(Vector3(0,2500,0))
 	var cleared=true
 	for mm in forest.batches:

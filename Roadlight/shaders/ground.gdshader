@@ -18,7 +18,7 @@ float cloud_cover(vec3 p) {
 	vec3 dir = normalize(cloud_sun);
 	float t = (cloud_shadow.z - p.y) / max(dir.y, 0.15);
 	vec2 q = (p.xz + dir.xz * t + cloud_wind * cloud_time) * cloud_shadow.x;
-	float shape = textureLod(cloud_noise, q, 2.0).r + 0.35 * textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r - 0.15;
+	float shape = textureLod(cloud_noise, q, 2.0).r * 0.72 + textureLod(cloud_noise, q * 3.7 + vec2(0.31, 0.77), 3.5).r * 0.56 - 0.12;
 	return clamp((shape - (1.0 - cloud_shadow.y)) * 7.0, 0.0, 1.0) * smoothstep(0.0, 0.14, dir.y);
 }
 
@@ -59,7 +59,8 @@ void fragment() {
 	sand = mix(sand, vec3(0.30, 0.30, 0.28) * (0.7 + 0.6 * grit), smoothstep(0.8, 0.86, grit) * 0.75);
 	c = mix(c, sand, COLOR.b);
 	// The cloud dims the ground as a whole; the blades cut only their direct light.
-	ALBEDO = c * (1.0 - 0.55 * cloud_shadow.w * cloud_cover(wpos));
+	float csh = clamp(cloud_shadow.w * cloud_cover(wpos), 0.0, 1.0);
+	ALBEDO = c * (1.0 - 0.55 * csh) * mix(vec3(1.0), vec3(0.68, 0.76, 0.90), csh * 0.7);
 	float rough = mix(0.93, 0.9, COLOR.g);
 	rough = mix(rough, mix(0.84, 0.22, wet), COLOR.b);
 	ROUGHNESS = rough;
