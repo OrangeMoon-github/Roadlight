@@ -11,10 +11,10 @@ void vertex() {
 	float phase = origin.x * 0.61 + origin.z * 0.43;
 	float h = clamp(VERTEX.y / max(plant_height, 0.15), 0.0, 1.2);
 	float w = pow(h, 1.35) * wind_strength;
-	float wave = 0.55 + 0.45 * sin(TIME * 1.05 + phase + h * 1.8);
+	float wave = 0.55 + 0.45 * sin(phase + h * 1.8);
 	vec3 wdir = normalize(vec3(0.72, 0.0, -0.62));
 	VERTEX += wdir * 0.030 * wave * w;
-	VERTEX += vec3(wdir.z, 0.0, -wdir.x) * sin(TIME * 2.2 + phase * 1.7 + VERTEX.x * 6.0 + VERTEX.z * 5.0) * 0.012 * w;
+	VERTEX += vec3(wdir.z, 0.0, -wdir.x) * sin(phase * 1.7 + VERTEX.x * 6.0 + VERTEX.z * 5.0) * 0.012 * w;
 }
 
 void fragment() {
@@ -22,10 +22,6 @@ void fragment() {
 	float px = max(length(dFdx(UV)), length(dFdy(UV))) * 1024.0;
 	ALPHA = tx.a * (1.0 + max(log2(max(px, 1.0)), 0.0) * 0.18);
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
-	if (COLOR.a < 0.5) {
-		tx = vec4(1.0);
-		ALPHA = 1.0;
-	}
 	vec3 c = tx.rgb * COLOR.rgb;
 	ALBEDO = c;
 	ROUGHNESS = 0.78;

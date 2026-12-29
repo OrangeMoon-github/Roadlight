@@ -52,12 +52,27 @@ var ground_data:PackedByteArray
 var ground_w:=0
 var ground_h:=0
 var ground_ref:=Color(0.5,0.6,0.5)
-var grass_mask:=PackedByteArray()
-const GRASS_MASK_W:=2048
-const GRASS_MASK_H:=1536
+var grass_mask:=PackedByteArray()        # legacy 8 m binary fallback
+var grass_mask_soft:=PackedByteArray()   # 4 m soft terrain-material grass weight (0..255)
+# 4 m soft terrain-material weight grid derived from Terrain3D control map
+const GRASS_MASK_W:=4096
+const GRASS_MASK_H:=3072
 const GRASS_MASK_X0:=-8192.0
 const GRASS_MASK_Z0:=-4096.0
-const GRASS_MASK_CELL:=8.0
+const GRASS_MASK_CELL:=4.0
+const GRASS_SOFT_CUTOFF:=0.30
+# legacy 8 m binary mask constants (fallback when soft mask is unavailable)
+const GRASS_OLD_W:=2048
+const GRASS_OLD_H:=1536
+const GRASS_OLD_CELL:=8.0
+# ---- natural edge transition (option A v2): wider gradient + slight dry/soil tone + pioneer tufts ----
+const EDGE_WIDTH:=2.6          # base metres from boundary until grass reaches full height/density
+const EDGE_WIDTH_VAR:=0.9      # noise variation (+/-) so transition band is not a straight ruler line
+const EDGE_MIN_HEIGHT:=0.30    # grass at the boundary = 30% of normal height
+const EDGE_MIN_WIDTH:=0.66     # ... 66% of normal blade/card width
+const EDGE_MIN_DENSITY:=0.42   # ... keep ~42% of tufts/cards (rest skipped)
+const EDGE_DRY_TINT:=Color("b5a05f")   # faint dry-grass / soil warmth blended in near edges
+const PIONEER_CHANCE:=0.055    # sparse tiny pioneer tufts just outside soft boundaries
 
 func setup(m):
 	map=m
@@ -250,16 +265,35 @@ func _load_masks():
 				var idx:=(py*ground_w+px)*4
 				sr+=float(ground_data[idx]);sg+=float(ground_data[idx+1]);sb+=float(ground_data[idx+2]);cnt+=1
 		if cnt>0:ground_ref=Color(sr/255.0/float(cnt),sg/255.0/float(cnt),sb/255.0/float(cnt))
-	# terrain-material mask (8 m grid): 3D grass only grows on tea pasture / tussock / soil, never on rock/snow/scree
-	var gm_bytes=FileAccess.get_file_as_bytes("res://data/map/grass_mask.bin")
-	if gm_bytes.size()>=GRASS_MASK_W*GRASS_MASK_H:
-		grass_mask=gm_bytes
+	# terrain-material grass mask: prefer the 4 m soft weight grid (terrain layer blend aware)
+	var soft_bytes=FileAccess.get_file_as_bytes("res://data/map/grass_mask_soft.bin")
+	if soft_bytes.size()>=GRASS_MASK_W*GRASS_MASK_H:
+		grass_mask_soft=soft_bytes
+	else:
+		var gm_bytes=FileAccess.get_file_as_bytes("res://data/map/grass_mask.bin")
+		if gm_bytes.size()>=GRASS_OLD_W*GRASS_OLD_H:
+			grass_mask=gm_bytes
+
+func _grass_weight_at(x:float,z:float)->float:
+	if grass_mask_soft.is_empty():
+		return 1.0 if _grass_mask_ok(x,z) else 0.0
+	var fx:float=(x-GRASS_MASK_X0)/GRASS_MASK_CELL-0.5
+	var fz:float=(z-GRASS_MASK_Z0)/GRASS_MASK_CELL-0.5
+	if fx<0.0 or fz<0.0 or fx>=float(GRASS_MASK_W-1) or fz>=float(GRASS_MASK_H-1):return 0.0
+	var ix:=int(floor(fx));var iz:=int(floor(fz))
+	var tx:=fx-float(ix);var tz:=fz-float(iz)
+	var i0:=iz*GRASS_MASK_W+ix
+	var i1:=i0+GRASS_MASK_W
+	var a:=float(grass_mask_soft[i0])*(1.0-tx)+float(grass_mask_soft[i0+1])*tx
+	var b:=float(grass_mask_soft[i1])*(1.0-tx)+float(grass_mask_soft[i1+1])*tx
+	return lerpf(a,b,tz)/255.0
 
 func _grass_mask_ok(x:float,z:float)->bool:
-	var gx:=int(floor((x-GRASS_MASK_X0)/GRASS_MASK_CELL))
-	var gz:=int(floor((z-GRASS_MASK_Z0)/GRASS_MASK_CELL))
-	if gx<0 or gz<0 or gx>=GRASS_MASK_W or gz>=GRASS_MASK_H:return false
-	return grass_mask[gz*GRASS_MASK_W+gx]!=0
+	# legacy 8 m binary fallback
+	var gx:=int(floor((x-GRASS_MASK_X0)/GRASS_OLD_CELL))
+	var gz:=int(floor((z-GRASS_MASK_Z0)/GRASS_OLD_CELL))
+	if gx<0 or gz<0 or gx>=GRASS_OLD_W or gz>=GRASS_OLD_H:return false
+	return grass_mask[gz*GRASS_OLD_W+gx]!=0
 
 func _ground_ratio(x:float,z:float)->Color:
 	if ground_w<=0:return Color(1,1,1)
@@ -278,24 +312,14 @@ func _alpha_at(mask:Dictionary,x:float,z:float)->int:
 	var data:PackedByteArray=mask.data
 	return int(data[(py*w+px)*4+3])
 
-func _allowed(x:float,z:float)->bool:
-	# 1) Bind grass to the actual ground material everywhere (town + countryside):
-	#    Terrain3D material mask only allows tea pasture / tussock / soil layers;
-	#    rock, snow, scree, shingle beaches and lake beds never grow 3D grass.
-	if not grass_mask.is_empty():
-		if not _grass_mask_ok(x,z):return false
-	# 2) water
+# Hard obstacles (no grass at all): water, paved/built ground, decks, roads, town built masks, steep slopes.
+func _ground_clear(x:float,z:float,road_extra:float)->bool:
 	if map.is_water_any(x,z):return false
-	# 3) physical paved/built ground (new Lakeside Quay meshes: asphalt, service lanes,
-	#    pavement blocks, courtyards, floors; plus physical main-street ribbon)
 	if map.has_method("is_paved_ground"):
 		if map.is_paved_ground(x,z):return false
-	# 4) explicit geometry-only decks/yards
 	for r in exclude_rects:
 		if r.has_point(Vector2(x,z)):return false
-	# 5) mapped road network (highways / sealed / gravel / 4wd / trails)
-	if map.near_road(x,z,2.6):return false
-	# 6) town ground decals (Tussock/Southfield): built surfaces carry alpha>26
+	if map.near_road(x,z,road_extra):return false
 	for i in map.towns.size():
 		var t=map.towns[i]
 		var dx=absf(x-float(t.x));var dz=absf(z-float(t.z))
@@ -305,13 +329,29 @@ func _allowed(x:float,z:float)->bool:
 				# dilate built-surface mask a little so blades never sprout on painted curb edges
 				for o in [Vector2.ZERO,Vector2(0.55,0),Vector2(-0.55,0),Vector2(0,0.55),Vector2(0,-0.55),Vector2(0.4,0.4),Vector2(-0.4,0.4),Vector2(0.4,-0.4),Vector2(-0.4,-0.4)]:
 					if _alpha_at(m,x+o.x,z+o.y)>26:return false
-	if grass_mask.is_empty():
+	if grass_mask_soft.is_empty() and grass_mask.is_empty():
 		var hy=map.height_at(x,z)
 		if hy>150.0:return false
 	var sx=map.height_at(x+1.2,z)-map.height_at(x-1.2,z)
 	var sz=map.height_at(x,z+1.2)-map.height_at(x,z-1.2)
 	if sx*sx+sz*sz>2.3:return false
 	return true
+
+func _allowed(x:float,z:float)->bool:
+	# 1) Bind grass to the actual ground material everywhere (town + countryside):
+	#    4 m soft Terrain3D weight (pasture/tussock/soil/bush); rock, snow, shingle, scree never grow grass.
+	if not grass_mask_soft.is_empty():
+		if _grass_weight_at(x,z)<GRASS_SOFT_CUTOFF:return false
+	elif not grass_mask.is_empty():
+		if not _grass_mask_ok(x,z):return false
+	# 2-7) water, paved, decks, road setback (1.4m lets edge-falloff grass tuck near shoulder), town masks, slope
+	return _ground_clear(x,z,1.4)
+
+# Sparse tiny pioneer tufts are allowed slightly further out than main grass (0.55m road clearance),
+# but still never on water, pavement, decks or town built surfaces.
+func _pioneer_allowed(x:float,z:float)->bool:
+	if not grass_mask_soft.is_empty() and _grass_weight_at(x,z)<0.08:return false
+	return _ground_clear(x,z,0.55)
 
 # conservative spot test on the fine per-chunk occupancy grid: cells touching a disallowed
 # neighbour (road/pavement/lake edge) are re-validated at the exact spot so no blade/card
@@ -326,7 +366,122 @@ func _spot_ok(ag:PackedByteArray,gs:int,x0:float,z0:float,csz:float,x:float,z:fl
 	if edge:return _allowed(x,z)
 	return true
 
-func _tint_for(x:float,z:float,rng:RandomNumberGenerator)->Color:
+# Extended occupancy grid (with margin outside the chunk) + distance-to-disallowed field.
+# One pass serves both exact spot validation and the natural edge falloff profile.
+func _build_edge_grid(x0:float,z0:float,gs:int,csz:float)->Dictionary:
+	var margin:=int(ceil(3.0/csz))
+	var gw:=gs+margin*2
+	var ox:=x0-float(margin)*csz
+	var oz:=z0-float(margin)*csz
+	var occ:=PackedByteArray();occ.resize(gw*gw)
+	var dist:=PackedFloat32Array();dist.resize(gw*gw)
+	var INF:=1e6
+	for gz in gw:
+		var wz:float=oz+(float(gz)+0.5)*csz
+		for gx in gw:
+			var wx:float=ox+(float(gx)+0.5)*csz
+			var i:=gz*gw+gx
+			if _allowed(wx,wz):
+				occ[i]=1;dist[i]=INF
+			else:
+				occ[i]=0;dist[i]=0.0
+	# two-pass chamfer distance to nearest disallowed cell (cells)
+	for gz in gw:
+		for gx in gw:
+			var i:=gz*gw+gx
+			var d:=dist[i]
+			if d<=0.0:continue
+			if gx>0:d=minf(d,dist[i-1]+1.0)
+			if gz>0:
+				d=minf(d,dist[i-gw]+1.0)
+				if gx>0:d=minf(d,dist[i-gw-1]+1.41421356)
+				if gx<gw-1:d=minf(d,dist[i-gw+1]+1.41421356)
+			dist[i]=d
+	for gz in range(gw-1,-1,-1):
+		for gx in range(gw-1,-1,-1):
+			var i:=gz*gw+gx
+			var d:=dist[i]
+			if d<=0.0:continue
+			if gx<gw-1:d=minf(d,dist[i+1]+1.0)
+			if gz<gw-1:
+				d=minf(d,dist[i+gw]+1.0)
+				if gx<gw-1:d=minf(d,dist[i+gw+1]+1.41421356)
+				if gx>0:d=minf(d,dist[i+gw-1]+1.41421356)
+			dist[i]=d
+	return {"occ":occ,"dist":dist,"gw":gw,"csz":csz,"ox":ox,"oz":oz}
+
+func _spot_ok_grid(grid:Dictionary,x:float,z:float)->bool:
+	var gw:int=int(grid.gw);var csz:float=float(grid.csz)
+	var gx:int=clampi(int((x-float(grid.ox))/csz),0,gw-1)
+	var gz:int=clampi(int((z-float(grid.oz))/csz),0,gw-1)
+	var occ:PackedByteArray=grid.occ
+	var i:=gz*gw+gx
+	if occ[i]==0:return false
+	var edge:bool=(gx==0 or gz==0 or gx==gw-1 or gz==gw-1)
+	if not edge:
+		if occ[i-1]==0 or occ[i+1]==0 or occ[i-gw]==0 or occ[i+gw]==0:edge=true
+	if edge:return _allowed(x,z)
+	return true
+
+func _pioneer_grid_ok(grid:Dictionary,x:float,z:float)->bool:
+	var gw:int=int(grid.gw);var csz:float=float(grid.csz)
+	var gx:int=clampi(int((x-float(grid.ox))/csz),0,gw-1)
+	var gz:int=clampi(int((z-float(grid.oz))/csz),0,gw-1)
+	var occ:PackedByteArray=grid.occ
+	if occ[gz*gw+gx]!=0:return false
+	var near:=false
+	for oz in range(-1,2):
+		for ox in range(-1,2):
+			if ox==0 and oz==0:continue
+			var xx:=clampi(gx+ox,0,gw-1);var zz:=clampi(gz+oz,0,gw-1)
+			if occ[zz*gw+xx]!=0:near=true;break
+		if near:break
+	if !near:return false
+	return _pioneer_allowed(x,z)
+
+# Returns Vector3(height_mul, width_mul, density_keep) for a world position.
+# Height drops first/hardest, width and density taper more gently; a low-frequency noise perturbs
+# the band so edges break up organically instead of forming a uniform "mown" stripe.
+func _edge_profile(grid:Dictionary,x:float,z:float)->Vector3:
+	var gw:int=int(grid.gw);var csz:float=float(grid.csz)
+	var fx:float=(x-float(grid.ox))/csz-0.5
+	var fz:float=(z-float(grid.oz))/csz-0.5
+	var x0i:=clampi(int(floor(fx)),0,gw-2)
+	var z0i:=clampi(int(floor(fz)),0,gw-2)
+	var tx:=clampf(fx-float(x0i),0.0,1.0)
+	var tz:=clampf(fz-float(z0i),0.0,1.0)
+	var dist:PackedFloat32Array=grid.dist
+	var i:=z0i*gw+x0i
+	var d:=lerpf(lerpf(dist[i],dist[i+1],tx),lerpf(dist[i+gw],dist[i+gw+1],tx),tz)
+	var dist_m:=maxf(0.0,(d-0.5)*csz)
+	var n1:=sin(x*0.37+z*0.27+sin(z*0.17+1.3)*1.7)
+	var n2:=sin(x*0.83-z*0.61+2.1)
+	var noise:=clampf(0.5+0.36*n1+0.14*n2,0.0,1.0)
+	var hi:=EDGE_WIDTH+EDGE_WIDTH_VAR*noise
+	var t_dist:=smoothstep(0.05,hi,dist_m)
+	# Terrain-material blend alignment: in mixed soil/rock/grass zones (soft weight 0.30..0.86)
+	# grass also shrinks proportionally to how much actual grass material is under it.
+	var t:=t_dist
+	if not grass_mask_soft.is_empty():
+		var mat_t:=smoothstep(GRASS_SOFT_CUTOFF,0.86,_grass_weight_at(x,z))
+		t=minf(t_dist,mat_t)
+	return Vector3(lerpf(EDGE_MIN_HEIGHT,1.0,t),lerpf(EDGE_MIN_WIDTH,1.0,t),lerpf(EDGE_MIN_DENSITY,1.0,t))
+
+func _edge_hash(x:float,z:float)->float:
+	return fposmod(sin(x*12.9898+z*78.233)*43758.5453,1.0)
+
+func _card_edge_keep(ep:Vector3)->float:
+	# Cards have a solid root band in their texture: keep fewer of them near the very edge so short
+	# cards never read as isolated boxy clumps; near 3D blades still carry the boundary.
+	var k:=clampf((ep.x-EDGE_MIN_HEIGHT)/(1.0-EDGE_MIN_HEIGHT),0.0,1.0)
+	return ep.z*lerpf(0.30,1.0,k)
+
+func _edge_dry(c:Color,edge_h:float)->Color:
+	# Near boundaries blend a faint warm dry-grass / soil tone so short edge grass ties into dirt & shingle.
+	var t:=clampf((edge_h-EDGE_MIN_HEIGHT)/(1.0-EDGE_MIN_HEIGHT),0.0,1.0)
+	return c.lerp(EDGE_DRY_TINT,(1.0-t)*0.22)
+
+func _tint_for(x:float,z:float,rng:RandomNumberGenerator,edge_h:=1.0)->Color:
 	# One unified meadow hue: only gentle swathe warmth & tiny per-tuft brightness variation,
 	# so the mass of grass reads as one sunlit field instead of separate coloured tufts.
 	var sw=sin(x*0.055+z*0.036+sin(z*0.028+1.1)*1.6)*0.5+0.5
@@ -334,7 +489,7 @@ func _tint_for(x:float,z:float,rng:RandomNumberGenerator)->Color:
 	var b=rng.randf_range(0.965,1.035)
 	var gr=_ground_ratio(x,z)
 	c=Color(c.r*b*gr.r,c.g*b*gr.g,c.b*b*gr.b,1.0)
-	return c
+	return _edge_dry(c,edge_h)
 
 func _chunk_dist(cx:int,cz:int,center:Vector2)->float:
 	var x0=float(cx)*CHUNK;var z0=float(cz)*CHUNK
@@ -520,14 +675,10 @@ func _process(dt:float):
 func _build_chunk(key:Vector2i, near:bool):
 	var x0=float(key.x)*CHUNK;var z0=float(key.y)*CHUNK
 	var cx=x0+CHUNK*0.5;var cz=z0+CHUNK*0.5
-	# pre-sample the placement mask on a coarse grid once per chunk (avoids thousands of per-tuft terrain/road/water lookups)
+	# pre-sample placement mask + distance-to-edge field once per chunk (avoids thousands of per-tuft lookups)
 	var gs:int=16 if near else 12
 	var csz:=CHUNK/float(gs)
-	var ag:=PackedByteArray()
-	ag.resize(gs*gs)
-	for gz in gs:
-		for gx in gs:
-			ag[gz*gs+gx]=1 if _allowed(x0+(float(gx)+0.5)*csz,z0+(float(gz)+0.5)*csz) else 0
+	var grid:=_build_edge_grid(x0,z0,gs,csz)
 	var xf:Array[Transform3D]=[]
 	var tint:Array[Color]=[]
 	var ymin:=1e9
@@ -540,19 +691,33 @@ func _build_chunk(key:Vector2i, near:bool):
 		for i in count:
 			var x=x0+rng.randf()*CHUNK
 			var z=z0+rng.randf()*CHUNK
-			if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
+			if not _spot_ok_grid(grid,x,z):
+				# sparse tiny pioneer tufts just outside soft boundaries (never road/pavement/water/built ground)
+				if not _pioneer_grid_ok(grid,x,z):continue
+				if _edge_hash(x*0.71+1.3,z*0.83+4.7)>PIONEER_CHANCE:continue
+				var py=float(map.height_at(x,z))
+				var psc=rng.randf_range(0.18,0.30)
+				var pwr=rng.randf_range(0.72,0.98)
+				var prot=Basis(UP,rng.randf()*TAU)*Basis.from_scale(Vector3(pwr,psc,pwr))
+				xf.append(Transform3D(prot,Vector3(x-cx,py-0.025,z-cz)))
+				tint.append(_tint_for(x,z,rng,0.22))
+				ymin=minf(ymin,py-0.2);ymax=maxf(ymax,py+0.6)
+				continue
 			# natural clumping: denser, taller tufts in drifts with softer thinner pockets between them
 			var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 			var clump2=sin(x*0.47-z*0.39+1.1)*0.5+0.5
 			var cl=clampf(clump*0.62+clump2*0.38,0.0,1.0)
 			# more even fill: only 28% of attempts skipped in thin pockets (was 50%) so the meadow reads as one carpet
 			if rng.randf()>0.72+0.28*cl:continue
+			var ep:=_edge_profile(grid,x,z)
+			if ep.z<0.999 and _edge_hash(x*1.13+3.7,z*1.07+8.1)>ep.z:continue
 			var y=float(map.height_at(x,z))
 			var sw=sin(x*0.16+z*0.11+sin(z*0.07)*1.8)*0.5+0.5
 			var sc=rng.randf_range(0.66,0.94)*(0.86+0.22*sw)*(0.90+0.20*cl)
-			var rot=Basis(UP,rng.randf()*TAU)*Basis.from_scale(Vector3(rng.randf_range(0.9,1.1),sc,rng.randf_range(0.9,1.1)))
+			var wr=rng.randf_range(0.9,1.1)*ep.y
+			var rot=Basis(UP,rng.randf()*TAU)*Basis.from_scale(Vector3(wr,sc*ep.x,rng.randf_range(0.9,1.1)*ep.y))
 			xf.append(Transform3D(rot,Vector3(x-cx,y-0.025,z-cz)))
-			tint.append(_tint_for(x,z,rng))
+			tint.append(_tint_for(x,z,rng,ep.x))
 			ymin=minf(ymin,y-0.2);ymax=maxf(ymax,y+1.4)
 	# static billboard cards for mid/far LOD (no wind; colours match near blades & terrain)
 	# separate RNG so card placement is identical whether a chunk is built near or far
@@ -564,14 +729,17 @@ func _build_chunk(key:Vector2i, near:bool):
 	for i in ncard:
 		var x=x0+rng_c.randf()*CHUNK
 		var z=z0+rng_c.randf()*CHUNK
-		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
+		if not _spot_ok_grid(grid,x,z):continue
+		var ep:=_edge_profile(grid,x,z)
+		var ck:=_card_edge_keep(ep)
+		if ck<0.999 and _edge_hash(x*1.31+7.7,z*1.17+3.1)>ck:continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng_c.randf_range(0.94,1.24)*(0.90+0.20*clump)
 		var gr=_ground_ratio(x,z)
 		var b=rng_c.randf_range(0.975,1.025)
-		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.46,sc*0.72,sc)),Vector3(x-cx,y-0.02,z-cz)))
-		card_tint.append(Color(gr.r*b,gr.g*b,gr.b*b,1.0))
+		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.46*ep.x*ep.x,sc*0.72*ep.x,sc*ep.x*ep.x)),Vector3(x-cx,y-0.02,z-cz)))
+		card_tint.append(_edge_dry(Color(gr.r*b,gr.g*b,gr.b*b,1.0),ep.x))
 		ymin=minf(ymin,y-0.2);ymax=maxf(ymax,y+1.2)
 	if xf.is_empty() and card_xf.is_empty():
 		var prev_empty=chunks.get(key,null)
@@ -635,11 +803,7 @@ func _build_far_chunk(key:Vector2i):
 	var cx=x0+FAR_CHUNK*0.5;var cz=z0+FAR_CHUNK*0.5
 	var gs:=20
 	var csz:=FAR_CHUNK/float(gs)
-	var ag:=PackedByteArray()
-	ag.resize(gs*gs)
-	for gz in gs:
-		for gx in gs:
-			ag[gz*gs+gx]=1 if _allowed(x0+(float(gx)+0.5)*csz,z0+(float(gz)+0.5)*csz) else 0
+	var grid:=_build_edge_grid(x0,z0,gs,csz)
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(key)^0x77aa11
 	var card_xf:Array[Transform3D]=[]
@@ -649,14 +813,17 @@ func _build_far_chunk(key:Vector2i):
 	for i in ncard:
 		var x=x0+rng.randf()*FAR_CHUNK
 		var z=z0+rng.randf()*FAR_CHUNK
-		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
+		if not _spot_ok_grid(grid,x,z):continue
+		var ep:=_edge_profile(grid,x,z)
+		var ck:=_card_edge_keep(ep)
+		if ck<0.999 and _edge_hash(x*1.21+5.3,z*1.33+1.9)>ck:continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng.randf_range(0.78,1.04)*(0.90+0.20*clump)
 		var gr=_ground_ratio(x,z)
 		var b=rng.randf_range(0.975,1.025)
-		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.38,sc*0.80,sc)),Vector3(x-cx,y-0.02,z-cz)))
-		card_tint.append(Color(gr.r*b,gr.g*b,gr.b*b,1.0))
+		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.38*ep.x*ep.x,sc*0.80*ep.x,sc*ep.x*ep.x)),Vector3(x-cx,y-0.02,z-cz)))
+		card_tint.append(_edge_dry(Color(gr.r*b,gr.g*b,gr.b*b,1.0),ep.x))
 		ymin=minf(ymin,y-0.2);ymax=maxf(ymax,y+1.4)
 	if card_xf.is_empty():
 		far_chunks[key]=[]
@@ -687,11 +854,7 @@ func _build_horizon_chunk(key:Vector2i):
 	var cx=x0+HORIZON_CHUNK*0.5;var cz=z0+HORIZON_CHUNK*0.5
 	var gs:=30
 	var csz:=HORIZON_CHUNK/float(gs)
-	var ag:=PackedByteArray()
-	ag.resize(gs*gs)
-	for gz in gs:
-		for gx in gs:
-			ag[gz*gs+gx]=1 if _allowed(x0+(float(gx)+0.5)*csz,z0+(float(gz)+0.5)*csz) else 0
+	var grid:=_build_edge_grid(x0,z0,gs,csz)
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(key)^0x5b1f03
 	var card_xf:Array[Transform3D]=[]
@@ -701,14 +864,17 @@ func _build_horizon_chunk(key:Vector2i):
 	for i in ncard:
 		var x=x0+rng.randf()*HORIZON_CHUNK
 		var z=z0+rng.randf()*HORIZON_CHUNK
-		if not _spot_ok(ag,gs,x0,z0,csz,x,z):continue
+		if not _spot_ok_grid(grid,x,z):continue
+		var ep:=_edge_profile(grid,x,z)
+		var ck:=_card_edge_keep(ep)
+		if ck<0.999 and _edge_hash(x*1.41+2.9,z*1.27+6.1)>ck:continue
 		var y=float(map.height_at(x,z))
 		var clump=sin(x*0.24+z*0.16+sin(z*0.085+0.9)*1.9)*0.5+0.5
 		var sc=rng.randf_range(1.04,1.34)*(0.92+0.16*clump)
 		var gr=_ground_ratio(x,z)
 		var b=rng.randf_range(0.97,1.03)
-		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.38,sc*0.62,sc)),Vector3(x-cx,y-0.02,z-cz)))
-		card_tint.append(Color(gr.r*b,gr.g*b,gr.b*b,1.0))
+		card_xf.append(Transform3D(Basis.from_scale(Vector3(sc*1.38*ep.x*ep.x,sc*0.62*ep.x,sc*ep.x*ep.x)),Vector3(x-cx,y-0.02,z-cz)))
+		card_tint.append(_edge_dry(Color(gr.r*b,gr.g*b,gr.b*b,1.0),ep.x))
 		ymin=minf(ymin,y-0.2);ymax=maxf(ymax,y+2.0)
 	if card_xf.is_empty():
 		horizon_chunks[key]=[]

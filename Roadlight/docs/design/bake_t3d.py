@@ -335,6 +335,15 @@ gm=elig.reshape(ROWS//2,2,COLS//2,2).mean(axis=(1,3))
 gmask=(gm>=0.5).astype(np.uint8)
 gmask.tofile(os.path.join(OUT,'grass_mask.bin'))
 print('grass_mask saved',gmask.shape,'eligible ratio',round(float(gmask.mean()),3))
+# 4 m soft grass-eligibility weight (0..255): base/overlay Terrain3D blend, lightly smoothed
+over_all=((ctrl_all>>22)&31).astype(np.uint8)
+blend_all=((ctrl_all>>14)&255).astype(np.float32)/255.0
+elig_tab=np.zeros(32,dtype=np.float32)
+for _i in (0,1,5,6): elig_tab[_i]=1.0
+w_soft=elig_tab[base_all]*(1.0-blend_all)+elig_tab[over_all]*blend_all
+w_soft=gaussian_filter(w_soft.astype(np.float32),sigma=0.6,mode='nearest')
+np.clip(np.round(w_soft*255.0),0,255).astype(np.uint8).tofile(os.path.join(OUT,'grass_mask_soft.bin'))
+print('grass_mask_soft saved (4m)',ROWS,COLS)
 # ---- mountain volumetric fog mask (512x384 RGBA8, 32 m cells) ----
 # R = visual terrain height / 1400 m, G = alpine influence mask (reaches mountain feet), B = high rocky veil factor
 rocky=np.isin(base_all,[2,3,7]).astype(np.float32)

@@ -20,6 +20,7 @@ NetworkManager="*res://autoload/NetworkManager.gd"
 GameState="*res://autoload/GameState.gd"
 EventBus="*res://autoload/EventBus.gd"
 SaveSystem="*res://autoload/SaveSystem.gd"
+FilmGrain="*res://scripts/FilmGrain.gd"
 
 [display]
 
@@ -40,10 +41,10 @@ lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
 textures/default_filters/anisotropic_filtering_level=16
 anti_aliasing/quality/msaa_3d=2
 environment/screen_space_reflection/roughness_quality=3
-environment/volumetric_fog/volume_depth=128
-environment/volumetric_fog/volume_size=128
+environment/volumetric_fog/volume_depth=64
+environment/volumetric_fog/volume_size=64
 anti_aliasing/quality/use_debanding=true
-lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/16_bits=false
 environment/ssao/quality=3
 environment/ssao/half_size=false

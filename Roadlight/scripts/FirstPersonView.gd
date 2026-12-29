@@ -12,6 +12,7 @@ var invert_y:=false
 var bob_scale:=1.0
 var shake_scale:=1.0
 var sway_scale:=1.0
+var grain_scale:=0.5
 
 # ---- rig refs / bases ----
 var camera:Camera3D
@@ -71,6 +72,14 @@ func load_settings()->void:
 		bob_scale=clampf(float(cf.get_value("view","bob_scale",bob_scale)),0.0,1.5)
 		shake_scale=clampf(float(cf.get_value("view","shake_scale",shake_scale)),0.0,1.5)
 		sway_scale=clampf(float(cf.get_value("view","sway_scale",sway_scale)),0.0,1.5)
+		grain_scale=clampf(float(cf.get_value("view","grain_scale",grain_scale)),0.0,1.0)
+	_sync_film_grain()
+
+func _sync_film_grain()->void:
+	var tree=Engine.get_main_loop() as SceneTree
+	if tree==null:return
+	var fg=tree.root.get_node_or_null("FilmGrain")
+	if fg!=null and fg.has_method("set_strength"):fg.set_strength(grain_scale)
 
 func save_settings()->void:
 	var cf:=ConfigFile.new()
@@ -80,7 +89,9 @@ func save_settings()->void:
 	cf.set_value("view","bob_scale",bob_scale)
 	cf.set_value("view","shake_scale",shake_scale)
 	cf.set_value("view","sway_scale",sway_scale)
+	cf.set_value("view","grain_scale",grain_scale)
 	cf.save(CFG_PATH)
+	_sync_film_grain()
 
 func look_input(angles:Vector2,rel:Vector2)->Vector2:
 	var gain=sensitivity*lerpf(1.,ads_zoom,ads_blend)

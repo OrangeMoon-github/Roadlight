@@ -10,7 +10,7 @@ varying float wscale;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wcenter = (MODEL_MATRIX * vec4(0.0, 4.0, 0.0, 1.0)).xyz;
+	wcenter = (MODEL_MATRIX * vec4(0.0, 3.85, 0.0, 1.0)).xyz;
 	wscale = length(MODEL_MATRIX[0].xyz);
 }
 
@@ -26,7 +26,7 @@ void fragment() {
 	vec3 cam_right = normalize((INV_VIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
 	vec3 cam_up = normalize((INV_VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	vec3 d = wpos - wcenter;
-	float rad = max(2.35 * wscale, 0.3);
+	float rad = max(2.05 * wscale, 0.3);
 	float sx = clamp(dot(d, cam_right) / rad, -1.35, 1.35);
 	float sy = clamp(dot(d, cam_up) / rad, -1.35, 1.35);
 	float nz = sqrt(max(0.08, 1.18 - 0.62 * sx * sx - 0.48 * sy * sy));
@@ -37,7 +37,7 @@ void light() {
 	vec3 n = normalize(NORMAL);
 	float d = dot(n, LIGHT);
 	float band = smoothstep(-0.45, 0.35, d);
-	float f = 0.24 + 0.39 * band + 0.18 * smoothstep(0.46,0.74,d);
+	float f = 0.36 + 0.42 * band;
 	float sun = ATTENUATION;
 	DIFFUSE_LIGHT += LIGHT_COLOR * f * sun / PI;
 	float back = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 1.35);

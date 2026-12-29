@@ -15,8 +15,8 @@ void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float phase = floor(origin.x * 0.2) * 1.7 + floor(origin.z * 0.2) * 2.3;
 	float size = length(MODEL_MATRIX[1].xyz);
-	vec3 w = vec3(sin(TIME * 0.8 + phase), 0.0, cos(TIME * 0.63 + phase * 1.3)) * (0.03 * size);
-	float flutter = sin(TIME * 2.6 + wpos.x * 3.1 + wpos.y * 2.3 + wpos.z * 2.7) * 0.022 * size;
+	vec3 w = vec3(sin(phase), 0.0, cos(phase * 1.3)) * (0.03 * size);
+	float flutter = sin(wpos.x * 3.1 + wpos.y * 2.3 + wpos.z * 2.7) * 0.022 * size;
 	w += vec3(flutter, flutter * 0.5, -flutter * 0.7);
 	vec3 c0 = MODEL_MATRIX[0].xyz;
 	vec3 c1 = MODEL_MATRIX[1].xyz;

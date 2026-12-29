@@ -41,3 +41,7 @@
 
 ## 回归测试
 TownPhysicsTest 4、BuildGameplayTest 27、AxleTest 24、NZMapTest 42、DeepBuildTest 122、EditorGroundTest 239，全部 PASS。
+
+## 后续：边缘自然渐变（方案 A → v2）
+在保持草不跨入道路/铺装的前提下，新增距离场边缘过渡：靠近不可长草边界约 2.6–3.5m 内草高度最低 30%、更窄、密度约 42%，噪声打散毛边，近景草/卡片/远草/地平线统一使用；道路避让带由 2.6m 收窄到 1.4m 让短草贴近路肩。
+v2 进一步：`grass_mask` 升级为 4m 软材质权重（`data/map/grass_mask_soft.bin`，`tools/bake_grass_soft_mask.py`），按地形材质混合比例进一步缩放边缘草；边缘混入轻微干草/土色；在软边界外稀疏生成低矮先锋草（0.055 概率，不进入道路/铺装/水/城镇硬地）。详见 `docs/design/grass_edges_transition.md`，前后对比见 `docs/previews/environment/grass_edges/`。

@@ -85,6 +85,14 @@ var water_refl_vp:SubViewport
 var water_refl_cam:Camera3D
 var water_refl_tex_bound=false
 var water_refl_frame=0
+var water_refl_cam_xf:=Transform3D.IDENTITY
+var water_refl_cam_proj:=Projection.IDENTITY
+var water_refl_ready=false
+var water_refl_idle_tick:=0
+var water_refl_hidden_by_pitch=false
+var _glass_cam_xf:=Transform3D.IDENTITY
+var _glass_cam_fov:=0.0
+var _glass_cam_valid=false
 var terrain_mat:ShaderMaterial
 var road_mats={}
 var cloud_tex:Texture2D
@@ -532,7 +540,8 @@ func _build_environment():
 	env.ssao_intensity=2.7
 	env.ssao_power=2.1
 	env.ssao_light_affect=.34
-	env.ssil_enabled=true
+	# SSIL adds noisy screen-space bounce light that shimmers on shadow edges during camera/wind motion.
+	env.ssil_enabled=false
 	env.ssil_radius=2.2
 	env.ssil_intensity=.78
 	env.ssil_sharpness=.98
@@ -545,15 +554,19 @@ func _build_environment():
 	var we=WorldEnvironment.new();we.environment=env;add_child(we)
 	add_child(sun)
 	sun.shadow_enabled=true
-	sun.directional_shadow_max_distance=190.
+	# --- shadow stability tuning ---
+	# Tighter max distance + rebalanced cascades -> higher texel density near the player (less crawl/shimmer).
+	sun.directional_shadow_max_distance=150.
 	sun.directional_shadow_blend_splits=true
-	sun.directional_shadow_split_1=.08
-	sun.directional_shadow_split_2=.22
-	sun.directional_shadow_split_3=.48
-	sun.shadow_bias=.12
-	sun.shadow_normal_bias=2.6
-	sun.light_angular_distance=.32
-	sun.shadow_blur=1.
+	sun.directional_shadow_split_1=.09
+	sun.directional_shadow_split_2=.24
+	sun.directional_shadow_split_3=.50
+	# Lower bias/normal-bias keeps shadow edges attached instead of pulsing/sliding with view angle.
+	sun.shadow_bias=.06
+	sun.shadow_normal_bias=1.6
+	# 0 angular distance avoids noisy PCSS penumbra sampling; PCF blur gives a soft, stable edge.
+	sun.light_angular_distance=0.0
+	sun.shadow_blur=1.6
 	sun.directional_shadow_fade_start=.85
 	sun.light_specular=1.5
 	_build_mountain_mist()
@@ -893,12 +906,18 @@ func _light(hour:float,dt:float):
 	for fv in ground_fog_nodes:
 		fv.visible=fog_amt>0.002
 func _update_glass_camera()->void:
-	# glass SSR uses these view/projection matrices instead of inverting matrices per pixel
+	# glass SSR uses these view/projection matrices instead of inverting matrices per pixel.
+	# Only update when the camera actually moved/changed (idle frames skip both GDScript inverse and RS calls).
 	var vp=get_viewport()
 	if vp==null:return
 	var cam=vp.get_camera_3d()
 	if cam==null:return
-	RenderingServer.global_shader_parameter_set(&"glass_view_m",Projection(cam.global_transform.affine_inverse()))
+	var xf=cam.global_transform
+	if _glass_cam_valid and cam.fov==_glass_cam_fov and xf.is_equal_approx(_glass_cam_xf):return
+	_glass_cam_valid=true
+	_glass_cam_fov=cam.fov
+	_glass_cam_xf=xf
+	RenderingServer.global_shader_parameter_set(&"glass_view_m",Projection(xf.affine_inverse()))
 	RenderingServer.global_shader_parameter_set(&"glass_proj_m",Projection(cam.get_camera_projection()))
 
 func _process(dt):
@@ -1172,7 +1191,7 @@ func _build_water_reflection()->void:
 	water_refl_cam=Camera3D.new()
 	water_refl_cam.name="WaterReflectionCam"
 	water_refl_cam.environment=env
-	water_refl_cam.cull_mask=0xFFFFF & ~(4|8)
+	water_refl_cam.cull_mask=0xFFFFF & ~(4|8|16)   # skip trees/water/Quay interior & glass details (invisible at low-res reflection)
 	water_refl_cam.near=0.05
 	water_refl_cam.far=4200.0
 	water_refl_vp.add_child(water_refl_cam)
@@ -1189,12 +1208,45 @@ func _update_water_surface()->void:
 	var vs=get_viewport().get_visible_rect().size
 	if vs.x<2.0 or vs.y<2.0:return
 	var rsz=Vector2i(maxi(160,int(vs.x*0.42)),maxi(90,int(vs.y*0.42)))
-	if water_refl_vp.size!=rsz:water_refl_vp.size=rsz
-	water_refl_frame+=1
+	var xf=cam.global_transform
+	var fwd=-xf.basis.z
+	var up=xf.basis.y
 	var lvl=_nearest_water_level(cpos)
+	# 1) whole view frustum above the water horizon while camera is above water -> plane cannot be visible
+	var half_v=deg_to_rad(cam.fov)*0.5
+	var elev=asin(clampf(fwd.y,-1.0,1.0))
+	if cpos.y>lvl+0.2 and elev-half_v>0.02:
+		if water_refl_vp.render_target_update_mode!=SubViewport.UPDATE_DISABLED:
+			water_refl_vp.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		water_refl_hidden_by_pitch=true
+		return
+	# 2) adaptive schedule: keep texture + refl_vp matched; skip redundant low-value re-renders
+	var proj_main=cam.get_camera_projection()
+	var size_changed=water_refl_vp.size!=rsz
+	var just_visible=water_refl_hidden_by_pitch
+	var need=false
+	if !water_refl_ready or size_changed or just_visible:
+		need=true
+	else:
+		var pos_d=xf.origin.distance_to(water_refl_cam_xf.origin)
+		var ang_d=acos(clampf(fwd.dot(-water_refl_cam_xf.basis.z),-1.0,1.0))
+		var fov_d=absf(proj_main[1][1]-water_refl_cam_proj[1][1])
+		if pos_d>3.0 or ang_d>0.5 or fov_d>0.15:
+			need=true
+		else:
+			# fast movement/turn: every frame (no lag); walking/turning: every 2nd frame; idle breathing: every 8th frame
+			var interval=1 if (pos_d>0.28 or ang_d>0.05) else (2 if (pos_d>0.012 or ang_d>0.003 or fov_d>0.004) else 8)
+			water_refl_idle_tick+=1
+			need=(water_refl_idle_tick % interval)==0
+	if !need:return
+	water_refl_hidden_by_pitch=false
+	water_refl_ready=true
+	water_refl_idle_tick=0
+	water_refl_cam_xf=xf
+	water_refl_cam_proj=proj_main
+	if size_changed:water_refl_vp.size=rsz
+	water_refl_frame+=1
 	var eye=cpos
-	var fwd=-cam.global_transform.basis.z
-	var up=cam.global_transform.basis.y
 	var eye2=Vector3(eye.x,2.0*lvl-eye.y,eye.z)
 	var fwd2=Vector3(fwd.x,-fwd.y,fwd.z)
 	var up2=Vector3(up.x,-up.y,up.z)
@@ -1209,6 +1261,7 @@ func _update_water_surface()->void:
 		if !water_refl_tex_bound:
 			wm.set_shader_parameter("reflection_tex",water_refl_vp.get_texture())
 	water_refl_tex_bound=true
+	water_refl_vp.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _build_river_mesh(r:Dictionary,mat:Material)->MeshInstance3D:
 	var pts=r.pts;var ys=r.ys;var n=pts.size()

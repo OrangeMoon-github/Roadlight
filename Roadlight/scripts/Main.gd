@@ -95,6 +95,7 @@ func _ready():
 	grid.broken.connect(break_load)
 	ui=Hud.new()
 	add_child(ui)
+	ui.set_layer(2)   # keep HUD above the FilmGrain autoload layer (1)
 	_sync_view_ui()
 	combat=CombatSystem.new()
 	add_child(combat)
@@ -215,6 +216,7 @@ func menu(mode):
 			fps_view.bob_scale=1.0
 			fps_view.shake_scale=1.0
 			fps_view.sway_scale=1.0
+			fps_view.grain_scale=0.5
 			fps_view.save_settings()
 			_sync_view_ui()
 			return
@@ -238,6 +240,8 @@ func menu(mode):
 						fps_view.shake_scale=clampf(fps_view.shake_scale+0.1*dir,0.0,1.5)
 					"sway":
 						fps_view.sway_scale=clampf(fps_view.sway_scale+0.1*dir,0.0,1.5)
+					"grain":
+						fps_view.grain_scale=clampf(roundf((fps_view.grain_scale+0.1*dir)*10.0)/10.0,0.0,1.0)
 				fps_view.save_settings()
 				_sync_view_ui()
 				return
@@ -296,7 +300,9 @@ func play():
 
 func _sync_view_ui()->void:
 	if ui!=null and ui.view_panel!=null:
-		ui.refresh_view_settings(fps_view.base_fov,fps_view.sensitivity,fps_view.invert_y,fps_view.bob_scale,fps_view.shake_scale,fps_view.sway_scale)
+		ui.refresh_view_settings(fps_view.base_fov,fps_view.sensitivity,fps_view.invert_y,fps_view.bob_scale,fps_view.shake_scale,fps_view.sway_scale,fps_view.grain_scale)
+	var fg=get_node_or_null("/root/FilmGrain")
+	if fg!=null and fg.has_method("set_strength"):fg.set_strength(fps_view.grain_scale)
 
 func bench_access(p,k:int)->bool:
 	if !active or p==null or p!=combat.local_player() or p.sleeping or p.driving() or p.held>=0 or p.climb!=0.:return false

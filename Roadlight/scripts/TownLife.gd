@@ -1,4 +1,5 @@
 extends RefCounted
+const PolyTrees=preload("res://scripts/PolyTrees.gd")
 const Veg=preload("res://scripts/VegetationArt.gd")
 ## Town enrichment helpers with the rounded cartoon metal-trim language:
 ## raised plazas/sidewalks with metal rim tubes & rounded steps, tidy painted lawns,
@@ -196,20 +197,52 @@ static func fence(map:Node3D,t:Dictionary,a:Vector3,b:Vector3,kind:="picket")->v
 
 # ---------------- rounded props ----------------
 static func flower_clump(map:Node3D,pos:Vector3,col:String="f0b64d",s:=1.0)->void:
-	Veg.flower_clump(map,pos,col,float(s))
+	if _in_lakeside(pos):
+		Veg.flower_clump(map,pos,col,float(s))
+		return
+	for i in 5:
+		var a=float(i)*1.2566+pos.x*0.3
+		var p=pos+Vector3(cos(a)*0.22*s,0.22*s,sin(a)*0.22*s)
+		_oval(map,p,Vector3(0.30,0.26,0.30)*s,col if i%2==0 else "f5ecd6")
 
 static func bush(map:Node3D,pos:Vector3,s:=1.0,flower:="")->void:
-	Veg.shrub(map,pos,float(s),flower)
+	if _in_lakeside(pos):
+		Veg.shrub(map,pos,float(s),flower)
+		return
+	_oval(map,pos+Vector3(0,0.42*s,0),Vector3(0.98,0.88,0.98)*s,"4f8a45")
+	_oval(map,pos+Vector3(0.28*s,0.40*s,0.16*s),Vector3(0.74,0.70,0.74)*s,"5d9846")
+	_oval(map,pos+Vector3(-0.26*s,0.36*s,-0.12*s),Vector3(0.74,0.66,0.74)*s,"63a14d")
+	if flower!="":
+		for i in 4:
+			var a=float(i)*1.57
+			_oval(map,pos+Vector3(cos(a)*0.32*s,0.66*s,sin(a)*0.32*s),Vector3(0.22,0.20,0.22)*s,flower)
 
 static func tree(map:Node3D,pos:Vector3,s:=1.0,palette:=0,with_planter:=false)->void:
 	if _in_lakeside(pos):
 		var vv=posmod(int(palette)+absi(int(floor(pos.x*1.3+pos.z*2.7))),8)
 		Veg.deciduous(map,pos,5.35*float(s),vv,with_planter)
 		return
-	Veg.conifer(map,pos,4.4*float(s),posmod(int(palette),6))
+	# Poly Haven cold-climate conifer billboard (other towns)
+	var key=["fir_tall_c","fir_tall_b"][palette%2]
+	map.add_child(PolyTrees.billboard_node(key,pos,4.4*s,Color(0.92,0.98,0.96)))
 
 static func planter(map:Node3D,pos:Vector3,yaw:=0.0,w:=2.4,col:="9a6d45")->void:
-	Veg.planter(map,pos,float(yaw),float(w),str(col))
+	if _in_lakeside(pos):
+		Veg.planter(map,pos,float(yaw),float(w),str(col))
+		return
+	# round hand-painted wooden tub (other towns)
+	var g:Node3D=G.group(map,pos);g.rotation.y=yaw
+	var r=clampf(w*0.32,0.50,0.85);var h=0.62
+	TA._mcyl(g,Vector3(0,h*.5,0),r*0.92,h,_wood(col),Vector3.ZERO,16)
+	TA._mcyl(g,Vector3(0,h-0.04,0),r*1.04,0.12,_steel("b58a52"),Vector3.ZERO,16)
+	TA._torus(g,Vector3(0,h+0.035,0),Vector3.UP,r*1.04,0.045,_steel("c9a45a"))
+	TA._mcyl(g,Vector3(0,h+0.02,0),r*0.82,0.05,_flat("5d4634",0.9,0.0),Vector3.ZERO,16)
+	for k in 3:
+		var a=float(k)*TAU/3.0+0.4
+		_oval(g,Vector3(cos(a)*r*.34,h+0.22,sin(a)*r*.34),Vector3(r*.78,h*.66,r*.78),"5f9a4e" if k%2==0 else "4f8a45")
+	for k in 3:
+		var a=float(k)*TAU/3.0+1.25
+		_oval(g,Vector3(cos(a)*r*.42,h+0.44,sin(a)*r*.42),Vector3(0.30,0.27,0.30),"f0b64d" if k%2==0 else "e66b57")
 
 static func bench(map:Node3D,pos:Vector3,yaw:=0.0,col:="b88254")->void:
 	# rounded tube bench: metal frame + curved armrests

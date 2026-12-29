@@ -55,3 +55,56 @@
 ### 5.5 预览与验证
 - `docs/previews/environment/performance/`：`near_full_detail.png`（近景细节不变）、`mid_town.png`（中景）、`far_town_far_lod.png`（>130m 远景：Quay 外壳已切简化 LOD，玻璃/细节不绘制）。
 - 全部测试通过：TownPhysicsTest 34、BuildGameplayTest 27、AxleTest 24、NZMapTest 57、DeepBuildTest 122、EditorGroundTest 239（全部 exit 0，无失败）。
+
+## 阴影稳定性/性能（后续追加）
+- 关闭 SSIL（`env.ssil_enabled=false`）消除屏幕空间间接光噪点并减少 GPU 开销；
+- 方向光改用稳定 PCF（`light_angular_distance=0`、`shadow_blur=1.6`、`max_distance=150`、`bias=.06`、`normal_bias=1.6`）；树/盆栽风摆冻结以保证阴影稳定。详见 `docs/design/shadow_stability.md`。
+
+## 6. 第二轮零/低观感影响优化（水面倒视口、阴影分辨率、体积雾网格、CPU 冗余写入）
+目标：在不改变画面观感的前提下进一步压低 GPU/CPU 帧时间（依据实地 1280×720、vsync 关闭、Lakeside 街景暖机后基准测试，Apple M3）。
+
+### 6.1 水面倒视口自适应调度（最大收益，待机场景约省 20ms/帧）
+- 旧逻辑：`WaterReflectionVP`（42% 分辨率、独立相机渲染镜像世界）每帧 `UPDATE_ALWAYS`；即使仰视天空或站立不动也在渲染，单帧约 20ms GPU 开销。
+- 新逻辑（`MapNZ._update_water_surface`）：
+  - **仰视门控**：相机高于水面且整个视锥最低射线都在水平面以上（`elev - half_fov > 0.02`）时，水面不可能入镜，直接 `UPDATE_DISABLED`，0 次渲染；
+  - **自适应更新频率**（渲染帧统一用 `UPDATE_ONCE`，未更新帧保持禁用、保留上一帧纹理）：
+    - 快速移动/大幅转头（每帧位移 >0.28m 或转角 >0.05rad）：**每帧更新**，倒影零延迟；
+    - 行走/缓慢转动（位移 >0.012m 或转角 >0.003rad 或 FOV 变化）：**每 2 帧更新**（30Hz）；
+    - 待机呼吸/静止（相机变化低于阈值）：**每 8 帧更新**（约 7.5Hz，仅保留云层缓动，倒影几乎不变）；
+    - 传送/切换视角/尺寸变化（>3m 或 >0.5rad 或 FOV 突变）：立即强制更新；
+  - `reflect_vp` 矩阵与水纹/云层纹理始终成对更新，跳过帧沿用上一次矩阵+纹理，不会出现错位；
+  - 倒视相机 `cull_mask` 补回排除层 16（Quay 室内/玻璃/表面细节 1.4 万+ 小物件），低分辨率水面倒影中不可见，同时减少倒视口 draw call。
+- 验证：仰视 30 帧内倒视口渲染次数 0、模式 `DISABLED`；湖面视角 `reflection_ready=true`、倒影正常显示云层/天空/岸线（`opt_water_reflection_lake.png`）。
+
+### 6.2 阴影贴图 8192 → 4096（约省 9.3ms/帧）
+- `project.godot`: `lights_and_shadows/directional_shadow/size=4096`（配合上轮 `shadow_blur=1.6`、`light_angular_distance=0`）。
+- 实测（同静帧）：8192/4 splits 19.2fps（52.1ms）→ 4096/4 splits 23.4fps（42.8ms）；4096/2 splits 24.7fps（40.5ms，额外省约 2.3ms，但保留 4 splits 更接近原观感）。
+- 观感对比（`opt_shadow_8192_vs_4096.png`）：软阴影形状、半影柔和度与遮挡关系一致；像素差主要来自 PCF 采样图案轻微变化，视觉上几乎不可分辨（因此未采用 2 splits 的额外收益）。
+- 显存：阴影图集从 8192² 降到 4096²，显存占用与阴影光栅化填充率降为约 1/4。
+
+### 6.3 体积雾体素网格 128×128 → 64×64（约省 2.9ms/帧）
+- `project.godot`: `environment/volumetric_fog/volume_size=64`、`volume_depth=64`（Godot 默认档；原先 128 为最高档）。
+- 实测（同静帧）：128 档 19.6fps（50.9ms）→ 64 档 20.8fps（48.0ms）；画面差异极小：平均通道差 0.49/255、>8 差异像素仅 0.69%，薄雾/体积光柔和过渡观感不变（`opt_volumetric_fog_128_vs_64.png`）。
+
+### 6.4 CPU 冗余写入削减（零画面影响）
+- `MapNZ._update_glass_camera()`：缓存上次相机变换/FOV，相机未变化时跳过 `affine_inverse()` 与 `RenderingServer.global_shader_parameter_set()`（待机/静止帧不再每帧更新）。
+- `Hud.update_game()`：持枪腰射大圆准星仅在半径实际变化（开火扩张/回弹）时 `queue_redraw()`，稳定状态下每帧不再重绘 Control。
+
+### 6.5 综合基准（Lakeside 街景，1280×720，vsync 关，暖机后）
+| 场景/配置 | FPS | 帧时间 |
+|---|---|---|
+| 优化前（旧水面调度 + 8192 阴影 + 128 雾）待机呼吸 | 17.5 | 56.8–57.3ms |
+| 优化前 仰视 / 关闭倒视口 | 27.5 | 36.4ms |
+| **优化后 待机呼吸**（每 8 帧倒影 + 4096 阴影 + 64 雾） | **28.7–37.3** | **26.8–34.8ms** |
+| 优化后 缓慢转动视角（每 2 帧倒影） | 27.7 | 36.1ms |
+| 优化后 快速转头（每帧倒影） | 25.6 | 39.1ms |
+| 优化后 仰视天空 | 倒视口 0 次渲染 | 与关闭倒视口同级 |
+
+即：待机/常规视角约 **1.6× FPS**（帧时间 -40%），即使快速转头也比原先快约 45%；所有倒影、软阴影与体积雾的观感保持一致。
+
+### 6.6 仍可选的后续优化（需接受轻微画面/延迟权衡）
+- 2 splits 阴影：再省约 2.3ms，但中远阴影精度略有下降；
+- 体积雾 64 已是默认档，继续降低会明显影响体积光质感；
+- 山云全屏光线步进（`mountain_clouds.gdshader`）在当前街景视角占比 <1ms，但在开阔湖面/山景会升高；可在低优先级下做半分辨率/视锥门控；
+- 为城镇建筑添加 `OccluderInstance3D` 遮挡体减少背后 draw call；
+- 动态分辨率/FSR 会改变画面清晰度，本轮未采用。

@@ -14,11 +14,11 @@ void vertex() {
 	float phase = origin.x * 0.37 + origin.z * 0.53;
 	float h = clamp(VERTEX.y / max(tree_height, 0.1), 0.0, 1.0);
 	float bend = pow(h, 1.55) * wind_strength;
-	float gust = 0.72 + 0.28 * sin(TIME * 0.24 + phase * 0.6);
-	float wave = 0.5 + 0.5 * sin(TIME * 0.78 + phase + h * 1.7);
+	float gust = 0.82;
+	float wave = 0.5 + 0.5 * sin(phase + h * 1.7);
 	vec3 wdir = normalize(vec3(0.72, 0.0, -0.62));
 	VERTEX += wdir * (0.014 + 0.050 * wave) * bend * gust;
-	VERTEX += vec3(wdir.z, 0.0, -wdir.x) * sin(TIME * 1.15 + phase * 1.4 + h * 4.0) * 0.006 * bend;
+	VERTEX += vec3(wdir.z, 0.0, -wdir.x) * sin(phase * 1.4 + h * 4.0) * 0.006 * bend;
 }
 
 void fragment() {
@@ -28,7 +28,7 @@ void fragment() {
 	ROUGHNESS = 0.90;
 	METALLIC = 0.0;
 	SPECULAR = 0.20;
-	vec3 nm = texture(bark_nor, UV).rgb;
+	vec3 nm = texture(bark_nor, UV).rgb * 2.0 - 1.0;
 	NORMAL_MAP = nm;
-	NORMAL_MAP_DEPTH = bark_normal_scale * 0.46;
+	NORMAL_MAP_DEPTH = bark_normal_scale;
 }

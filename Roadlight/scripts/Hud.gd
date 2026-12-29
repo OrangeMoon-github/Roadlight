@@ -272,15 +272,15 @@ func _ready():
 	button(dialog,"回到主菜单",47,320,308,"back")
 	button(dialog,"退出游戏",47,375,308,"quit")
 	# First-person view settings overlay (opened from pause dialog)
-	view_panel=panel(pause_layer,-235,-264,470,528,Ink,.5,.5,12)
-	label(view_panel,"视角设置",0,16,470,58,30,Honey,1)
+	view_panel=panel(pause_layer,-235,-266,470,532,Ink,.5,.5,12)
+	label(view_panel,"视角设置",0,10,470,58,30,Honey,1)
 	view_panel.hide()
 	var rows=[
-		["fov","视野 FOV",85],
-		["sens","鼠标灵敏度",137],
-		["bob","行走晃动",189],
-		["shake","落地震动",241],
-		["sway","工具晃动",293],
+		["fov","视野 FOV",72],
+		["sens","鼠标灵敏度",120],
+		["bob","行走晃动",168],
+		["shake","落地震动",216],
+		["sway","工具晃动",264],
 	]
 	for r in rows:
 		var key=str(r[0]);var yy=int(r[2])
@@ -288,16 +288,20 @@ func _ready():
 		button(view_panel,"-",236,yy,54,"view_%s_dec"%key)
 		view_labels[key]=label(view_panel,"",294,yy,96,48,18,Honey,1)
 		button(view_panel,"+",398,yy,54,"view_%s_inc"%key)
-	label(view_panel,"Y轴反转",28,345,205,48,18,Cream,0)
-	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,345,216,"view_invert")
-	label(view_panel,"界面动效",28,398,205,48,18,Cream,0)
-	var anim=button(view_panel,"",236,398,216,"ui_motion")
+	label(view_panel,"Y轴反转",28,312,205,48,18,Cream,0)
+	view_labels["invert"]=button(view_panel,"Y轴反转：关",236,312,216,"view_invert")
+	label(view_panel,"界面动效",28,360,205,48,18,Cream,0)
+	var anim=button(view_panel,"",236,360,216,"ui_motion")
 	anim.text="标准" if UI.motion else "减少动态效果"
 	anim.pressed.connect(func():
 		UI.change_motion()
 		anim.text="标准" if UI.motion else "减少动态效果")
-	button(view_panel,"恢复默认",28,458,190,"view_reset")
-	button(view_panel,"返回",236,458,206,"view_close",true)
+	label(view_panel,"胶片颗粒",28,408,205,48,18,Cream,0)
+	button(view_panel,"-",236,408,54,"view_grain_dec")
+	view_labels["grain"]=label(view_panel,"",294,408,96,48,18,Honey,1)
+	button(view_panel,"+",398,408,54,"view_grain_inc")
+	button(view_panel,"恢复默认",28,464,190,"view_reset")
+	button(view_panel,"返回",236,464,206,"view_close",true)
 	weapon_panel=preload("res://scripts/LauncherBench.gd").new()
 	pause_layer.add_child(weapon_panel)
 	place(weapon_panel,-560,-317,1120,634,.5,.5)
@@ -421,13 +425,14 @@ func _phase(h:float)->String:
 	if h>=17.5 and h<20.0:return "黄昏"
 	return "夜晚"
 
-func refresh_view_settings(fov:float,sens:float,invert:bool,bob:float,shake:float,sway:float):
+func refresh_view_settings(fov:float,sens:float,invert:bool,bob:float,shake:float,sway:float,grain:float=0.5):
 	view_labels["fov"].text="%d°"%roundi(fov)
 	view_labels["sens"].text="%d%%"%roundi(sens/0.0023*100.0)
 	view_labels["bob"].text="%d%%"%roundi(bob*100.0)
 	view_labels["shake"].text="%d%%"%roundi(shake*100.0)
 	view_labels["sway"].text="%d%%"%roundi(sway*100.0)
 	view_labels["invert"].text="开" if invert else "关"
+	if view_labels.has("grain"):view_labels["grain"].text="%d%%"%roundi(grain*100.0)
 
 func title_mode():
 	inspector.clear()

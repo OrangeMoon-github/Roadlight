@@ -48,3 +48,6 @@
 
 ## 回归测试
 TownPhysicsTest 33、BuildGameplayTest 27、AxleTest 24、NZMapTest 42、DeepBuildTest 122、EditorGroundTest 239，全部 PASS。
+
+## 胶片颗粒（后续追加）
+视角设置面板新增「胶片颗粒」0–100%（默认 50%），值保存在 `user://view_settings.cfg` 的 `[view] grain_scale`；渲染实现与调参见 `docs/design/film_grain.md`。
