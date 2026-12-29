@@ -32,6 +32,14 @@ var muzzle_z=-.64
 var pump_node:Node3D
 var pump_base_z=0.0
 var enemies:Array=[]
+var hazards=[]
+const ROSTER=["runner","ram","lobber","repair"]
+const MODES=["混编","单挑","波次"]
+const WAVES=[["runner","runner"],["ram","lobber","runner"],ROSTER]
+var arena_mode=0
+var arena_started=false
+var round_id=0
+var round_wait=false
 var projectiles:Array=[]
 var rng=RandomNumberGenerator.new()
 var arena
@@ -209,6 +217,7 @@ func set_cannon(on:bool):
 	if on and !cannon_active:draw_progress=0.
 	if !on:cancel_charge()
 	cannon_active=on
+	if on and arena_active:arena_started=true
 	if cannon!=null:cannon.visible=on
 	if on and ammo_in_mag==0:start_reload()
 	if on==false:
@@ -249,6 +258,9 @@ func on_play():
 		if w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
 
 func clear_world():
+	for hazard in hazards:
+		if is_instance_valid(hazard):hazard.queue_free()
+	hazards.clear()
 	for pr in projectiles:
 		if is_instance_valid(pr):pr.queue_free()
 	projectiles.clear()
@@ -410,6 +422,7 @@ func update(dt:float):
 		if (queue_time>0. or (_stats.full_auto and held and !was_down)) and !w.tablet.opened and !(w.kit and w.kit.radial) and !p.cook and ready():
 			fire(p)
 	projectiles=projectiles.filter(func(x):return is_instance_valid(x))
+	hazards=hazards.filter(func(x):return is_instance_valid(x))
 	enemies=enemies.filter(func(x):return is_instance_valid(x))
 	if arena_active and !w.paused and p!=null and !(w.editor and w.editor.active):
 		_arena_update_keep(dt,p)
@@ -499,7 +512,7 @@ func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:
 	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(killed)
 	if killed and w.has_method("note"):
 		var p=local_player()
-		if p!=null:w.note(p,"击倒 废料傀儡")
+		if p!=null:w.note(p,"击倒 · "+enemy.tactics.title)
 
 func register_kill(enemy):
 	pass
@@ -542,9 +555,9 @@ func impact_fx(pos:Vector3,speed:float,mashed:bool,dir:=Vector3.UP,tint:=Color("
 	p.emitting=true
 	w.get_tree().create_timer(1.3).timeout.connect(p.queue_free)
 
-func spawn_enemy_at(feet_pos:Vector3):
+func spawn_enemy_at(feet_pos:Vector3,kind="runner"):
 	var e=EnemyBody.new()
-	e.setup(w)
+	e.setup(w,kind,1. if enemies.size()%2 else -1.)
 	e.spawn_pos=feet_pos
 	w.add_child(e)
 	e.global_position=feet_pos+Vector3.UP*.80
@@ -559,7 +572,7 @@ func spawn_enemy_near(center:Vector3,min_d:=7.0,max_d:=14.0):
 		var pz=center.z+sin(ang)*dist
 		var spot=_safe_ground(px,pz)
 		if spot.is_empty():continue
-		return spawn_enemy_at(Vector3(px,float(spot.y),pz))
+		return spawn_enemy_at(Vector3(px,float(spot.y),pz),ROSTER[rng.randi_range(0,3)])
 	return null
 
 func _safe_ground(px:float,pz:float)->Dictionary:
@@ -622,16 +635,8 @@ func enter_arena(p):
 	p.roof=false
 	p.climb=0.0
 	p.offset=Vector3.ZERO
-	p.position=arena.player_spawn
-	p.velocity=Vector3.ZERO
-	p.yaw=0.0
-	p.pitch=-0.03
-	p.update_pose()
-	w.look=Vector2(p.yaw,p.pitch)
-	w.fps_view.snap_next()
-	for pad in arena.spawn_pads:
-		_spawn_arena_enemy(pad,p.position)
-	arena_respawn_timer=2.0
+	arena_mode=0
+	start_drill(p)
 	if carry:set_cannon(true)
 	if w.ui and w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(true)
 	if w.has_method("note"):w.note(p,"战斗测试场 · 收藏键取出发射器 · Esc 试装 · P 返回" if p.life.launcher_ready() else "请先在背包收藏土豆发射器")
@@ -666,10 +671,50 @@ func exit_arena(restore=true):
 			if w.fps_view!=null:w.fps_view.snap_next()
 			if w.has_method("note"):w.note(p,"已返回房车")
 
-func _spawn_arena_enemy(pad:Vector3,player_pos:Vector3):
+func drill_title():
+	var title=MODES[arena_mode]
+	if arena_mode==2:title+=" %d/%d"%[round_id+1,WAVES.size()]
+	if !arena_started:return title+" · 取出发射器开始"
+	if round_wait:return title+" · 下一轮准备中"
+	return title+" · 剩余 %d"%alive_enemies()
+
+func cycle_drill(p):
+	if !arena_active or w.paused:return
+	arena_mode=(arena_mode+1)%MODES.size()
+	start_drill(p)
+	w.note(p,MODES[arena_mode]+"训练 · Y 切换模式")
+
+func start_drill(p):
+	clear_world()
+	cancel_charge()
+	round_id=0
+	arena_started=cannon_active
+	# A fresh drill starts at a known safe distance from the pads.
+	p.position=arena.player_spawn
+	p.velocity=Vector3.ZERO
+	p.yaw=0.
+	p.pitch=-.03
+	p.update_pose()
+	w.look=Vector2(p.yaw,p.pitch)
+	w.fps_view.snap_next()
+	_spawn_round(p)
+
+func _spawn_round(p):
+	round_wait=false
+	arena_respawn_timer=2.
+	var lineup=ROSTER
+	if arena_mode==1:lineup=[ROSTER[round_id%ROSTER.size()]]
+	if arena_mode==2:lineup=WAVES[round_id]
+	var pads=arena.spawn_pads.duplicate()
+	pads.sort_custom(func(a,b):return a.distance_squared_to(p.position)>b.distance_squared_to(p.position))
+	for i in lineup.size():
+		var enemy=_spawn_arena_enemy(pads[i],p.position,lineup[i])
+		if pads[i].distance_to(p.position)<4.:enemy.attack_cd=1.8
+
+func _spawn_arena_enemy(pad:Vector3,player_pos:Vector3,kind):
 	if arena==null:return null
 	var feet=Vector3(pad.x,arena.floor_y,pad.z)
-	var e=spawn_enemy_at(feet)
+	var e=spawn_enemy_at(feet,kind)
 	if e!=null:
 		e.spawn_pos=feet
 		var dir:Vector3=player_pos-feet;dir.y=0.0
@@ -697,13 +742,26 @@ func _arena_update_keep(dt:float,p):
 	enemies=enemies.filter(func(x):return is_instance_valid(x))
 	arena_respawn_timer-=dt
 	var alive:=alive_enemies()
-	if alive<4 and arena_respawn_timer<=0.0:
-		for pad in arena.spawn_pads:
-			if alive>=4:break
-			var occupied=false
-			for e in enemies:
-				if is_instance_valid(e) and !e.dead and Vector2(e.global_position.x-pad.x,e.global_position.z-pad.z).length()<1.6:
-					occupied=true;break
-			if occupied:continue
-			if _spawn_arena_enemy(pad,p.position)!=null:alive+=1
-		arena_respawn_timer=1.6
+	if !arena_started:return
+	if arena_mode!=0:
+		if alive>0:return
+		if !round_wait:
+			round_wait=true
+			arena_respawn_timer=2.2
+		elif arena_respawn_timer<=0.:
+			round_id+=1
+			if arena_mode==2 and round_id>=WAVES.size():
+				round_id=0
+				w.note(p,"三波清场 · 新一轮开始")
+			_spawn_round(p)
+		return
+	if alive>=MAX_ENEMIES or arena_respawn_timer>0.:return
+	var missing=ROSTER.duplicate()
+	for e in enemies:
+		if !e.dead:missing.erase(e.tactics.kind)
+	for pad in arena.spawn_pads:
+		if missing.is_empty():break
+		if p.position.distance_to(pad)<4.5:continue
+		if enemies.any(func(e):return !e.dead and e.global_position.distance_to(pad)<2.):continue
+		_spawn_arena_enemy(pad,p.position,missing.pop_front())
+	arena_respawn_timer=2.6

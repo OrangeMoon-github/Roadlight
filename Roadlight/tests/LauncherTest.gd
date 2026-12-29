@@ -123,6 +123,24 @@ func _ready():
 		await tick(5)
 		check(enemy.dead and enemy.pending_impulses.is_empty() and enemy.linear_velocity.x>1.,"fatal impulse survives death")
 		head_test(w,p,c)
+		c.cycle_drill(p)
+		check(c.arena_mode==1 and c.alive_enemies()==1 and c.enemies[0].tactics.kind=="runner","single duel starts clean")
+		c.enemies[0].dead=true
+		c._arena_update_keep(.05,p)
+		c._arena_update_keep(2.5,p)
+		check(c.alive_enemies()==1 and c.enemies.back().tactics.kind=="ram","duel rotates opponent")
+		c.cycle_drill(p)
+		check(c.arena_mode==2 and c.alive_enemies()==2,"wave drill starts in pairs")
+		for count in [3,4,2]:
+			for e in c.enemies:e.dead=true
+			c._arena_update_keep(.05,p)
+			c._arena_update_keep(2.5,p)
+			check(c.alive_enemies()==count,"wave advances to %d"%count)
+		c.cycle_drill(p)
+		check(c.arena_mode==0 and c.alive_enemies()==4,"cycle back to mixed")
+		c.enemies[2].dead=true
+		c._arena_update_keep(3.,p)
+		check(c.enemies.back().tactics.kind=="lobber" and c.alive_enemies()==4,"respawn preserves missing role")
 		c.exit_arena()
 		check(c.parts==saved and c.ammo_in_mag==2,"leaving arena restores road build and ammo")
 	else:check(false,"enter arena")

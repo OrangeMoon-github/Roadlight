@@ -39,7 +39,9 @@ var move_anim:float=0.0
 var attack_anim:float=0.0
 const ATTACK_TIME=0.36
 
-func setup(w):
+var tactics=preload("res://scripts/EnemyTactics.gd").new()
+var boots=[]
+func setup(w,kind="runner",side=1.):
 	world=w
 	name="ScrapPuppet"
 	add_to_group("enemy")
@@ -60,8 +62,10 @@ func setup(w):
 	var cs=CollisionShape3D.new()
 	cs.shape=shape
 	add_child(cs)
-	_build_visual()
 	_build_bar()
+	add_child(tactics)
+	tactics.setup(self,kind,side)
+	_build_visual()
 	flash_mat=StandardMaterial3D.new()
 	flash_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	flash_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -70,13 +74,16 @@ func setup(w):
 
 func _build_visual():
 	visual=G.group(self)
-	# stubby legs and boots
+	# Legs pivot at the body rather than sliding together.
 	for sx in [-1,1]:
-		G.cyl(visual,Vector3(.155*sx,-.47,0),.105,.42,"243a50")
-		G.box(visual,Vector3(.155*sx,-.705,-.04),Vector3(.22,.15,.31),"302d35")
-		G.box(visual,Vector3(.155*sx,-.55,0),Vector3(.16,.05,.17),"ee4933")
+		var leg=G.group(visual,Vector3(.155*sx,-.27,0))
+		boots.append(leg)
+		G.cyl(leg,Vector3(0,-.2,0),.105,.42,"243a50")
+		G.part(leg,Vector3(0,-.422,-.04),Vector3(.22,.15,.31),"302d35")
+		G.box(leg,Vector3(0,-.28,0),Vector3(.16,.05,.17),"ee4933")
 	# barrel torso
-	G.cyl(visual,Vector3(0,-.07,0),.33,.54,"429e98",1.03,16)
+	var shell_color={"runner":"308b91","ram":"ae4237","lobber":"414e71","repair":"429e98"}[tactics.kind]
+	G.cyl(visual,Vector3(0,-.07,0),.33,.54,shell_color,1.03,24)
 	G.cyl(visual,Vector3(0,-.31,0),.305,.08,"274450")
 	G.box(visual,Vector3(0,-.02,-.315),Vector3(.27,.25,.07),"f5edda")
 	G.box(visual,Vector3(0,-.02,-.355),Vector3(.10,.09,.025),"ffa742")
@@ -103,8 +110,74 @@ func _build_visual():
 	G.box(visual,Vector3(0,-.06,.33),Vector3(.35,.38,.19),"c98752")
 	G.box(visual,Vector3(0,.02,.435),Vector3(.15,.04,.022),"ffa742")
 	G.box(visual,Vector3(0,-.12,.435),Vector3(.24,.028,.022),"7a4c2c")
+	_outfit()
 	for mi in visual.find_children("*","MeshInstance3D",true,false):
 		(flash_parts as Array).append(mi)
+
+func _outfit():
+	var kind=tactics.kind
+	var tone=tactics.TYPES[kind][4]
+	var ink="263d4b"
+	var brass="f6be73"
+	# Stamped cap, headlamp visor and rolled rims on the reclaimed boiler.
+	G.cyl(visual,Vector3(0,.69,0),.228,.125,tone,.78)
+	G.cyl(visual,Vector3(0,.636,0),.249,.036,ink)
+	G.part(visual,Vector3(0,.625,-.17),Vector3(.38,.035,.22),tone)
+	for y in [-.265,.156]:
+		G.cyl(visual,Vector3(0,y,0),.346,.036,brass)
+	for s in [-1,1]:
+		G.cyl(visual,Vector3(.224*s,.522,0),.076,.057,ink).rotation.z=PI*.5
+		G.cyl(visual,Vector3(.255*s,.522,0),.044,.02,brass).rotation.z=PI*.5
+		var arm=arm_roots[0 if s<0 else 1]
+		match kind:
+			"runner":
+				# Blade-like fins, leather gauntlets with three brass knuckles.
+				G.part(visual,Vector3(.31*s,.43,.33),Vector3(.105,.79,.16),tone).rotation=Vector3(.5,0,-.38*s)
+				G.part(visual,Vector3(.425*s,.728,.488),Vector3(.111,.065,.17),brass).rotation=Vector3(.5,0,-.38*s)
+				G.cyl(arm,Vector3(0,-.34,-.05),.129,.195,"a64f32",.87)
+				for x in [-1,0,1]:
+					G.part(arm,Vector3(.06*x,-.43,-.155),Vector3(.05,.108,.065),brass,"alloy")
+			"ram":
+				var pad=G.group(visual,Vector3(.395*s,.205,0))
+				pad.rotation.z=-s*.26
+				G.part(pad,Vector3.ZERO,Vector3(.42,.29,.64),tone,"enamel",.095)
+				G.part(pad,Vector3(0,.03,-.312),Vector3(.33,.15,.06),ink)
+				for x in [-1,0,1]:
+					G.part(pad,Vector3(.092*x,.03,-.349),Vector3(.052,.128,.026),brass).rotation.z=-.4
+				G.cyl(arm,Vector3(0,-.37,-.055),.175,.28,ink,.85)
+				G.cyl(arm,Vector3(0,-.485,-.055),.184,.072,brass)
+			"lobber":
+				var tube=G.group(visual,Vector3(s*.255,.32,.35))
+				tube.rotation.x=-.46
+				G.cyl(tube,Vector3.ZERO,.128,.77,ink)
+				for y in [-.25,.21,.39]:G.cyl(tube,Vector3.UP*y,.151,.07,tone)
+				G.cyl(tube,Vector3.UP*.431,.115,.016,"15222d")
+				G.cyl(arm,Vector3(0,-.38,-.06),.133,.26,tone)
+				for y in [-.46,-.31]:G.cyl(arm,Vector3(0,y,-.06),.139,.03,ink)
+			"repair":
+				G.cyl(visual,Vector3(s*.244,.08,.36),.117,.68,tone,.93)
+				for y in [-.19,.35,.45]:G.cyl(visual,Vector3(s*.244,y,.36),.124 if y<.4 else .067,.07,ink)
+				var claw=G.group(arm,Vector3(0,-.46,-.06))
+				for j in [-1,1]:
+					G.part(claw,Vector3(.076*j,-.07,0),Vector3(.06,.18,.074),brass,"alloy").rotation.z=j*.27
+	if kind=="ram":
+		G.part(visual,Vector3(0,-.015,-.344),Vector3(.57,.37,.19),ink,"alloy",.065)
+		for i in 4:G.part(visual,Vector3(0,.092-.069*i,-.44),Vector3(.434,.038,.05),brass,"alloy")
+	if kind=="repair":
+		G.part(visual,Vector3(0,0,-.36),Vector3(.29,.28,.05),"fff2cb")
+		for i in 2:G.part(visual,Vector3(0,0,-.394),Vector3(.20,.068,.02),"159276").rotation.z=i*PI*.5
+		G.cyl(visual,Vector3(.24,.60,0),.18,.055,brass).rotation.z=PI*.5
+		G.cyl(visual,Vector3(.272,.60,0),.146,.021,ink).rotation.z=PI*.5
+		G.cyl(visual,Vector3(.293,.60,0),.09,.027,tone).rotation.z=PI*.5
+		for j in 8:
+			var angle=TAU*j/8.
+			G.cyl(visual,Vector3(.291,.60+cos(angle)*.119,sin(angle)*.119),.013,.02,brass,.98,8).rotation.z=PI*.5
+	if kind=="lobber":
+		G.cyl(visual,Vector3(0,.71,0),.314,.035,tone)
+		for s in [-1,1]:
+			G.cyl(visual,Vector3(.091*s,.54,-.234),.086,.056,brass).rotation.x=PI*.5
+			G.cyl(visual,Vector3(.091*s,.54,-.27),.066,.026,ink).rotation.x=PI*.5
+			G.oval(visual,Vector3(.091*s,.54,-.288),Vector3(.079,.08,.028),"94ebfa")
 
 func _build_bar():
 	bar_root=Node3D.new()
@@ -117,7 +190,7 @@ func _build_bar():
 	mb.albedo_color=Color("102833")
 	mb.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
 	mb.billboard_keep_scale=true
-	mb.no_depth_test=true
+	mb.no_depth_test=false
 	mb.render_priority=0
 	bar_bg.material_override=mb
 	bar_root.add_child(bar_bg)
@@ -129,7 +202,7 @@ func _build_bar():
 	bar_fill_mat.albedo_color=Color("ffbc52")
 	bar_fill_mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
 	bar_fill_mat.billboard_keep_scale=true
-	bar_fill_mat.no_depth_test=true
+	bar_fill_mat.no_depth_test=false
 	bar_fill_mat.render_priority=1
 	bar_fill.material_override=bar_fill_mat
 	bar_root.add_child(bar_fill)
@@ -145,6 +218,7 @@ var frost=0.
 var crystals:Node3D
 
 func chill():
+	tactics.interrupt()
 	frost=2.5
 	if !is_instance_valid(crystals):
 		crystals=G.group(visual)
@@ -192,6 +266,7 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 
 func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, damage:float, _proj_mass:float, headshot:bool) -> void:
 	if dead:return
+	tactics.interrupt()
 	hp=maxf(0.0,hp-damage)
 	var rel:Vector3=hit_pos-global_position
 	pending_impulses.append([impulse,rel])
@@ -225,6 +300,7 @@ func _die():
 	else:queue_free()
 
 func _physics_process(dt:float):
+	if is_queued_for_deletion():return
 	if world and world.paused and !NetworkManager.online:return
 	if flash_t>0.0:
 		flash_t-=dt
@@ -250,7 +326,7 @@ func _physics_process(dt:float):
 	if gum and sticky<=0.:gum.hide()
 	# health bar follows the body
 	if is_instance_valid(bar_root):
-		bar_root.global_position=global_position+Vector3.UP*1.18
+		bar_root.global_transform=Transform3D(Basis.IDENTITY,global_position+Vector3.UP*1.09)
 		var ratio:=clampf(hp/max_hp,0.001,1.0)
 		if guard_time<=0.:delayed_hp=move_toward(delayed_hp,ratio,dt*1.36)
 		trail_bar.scale.x=delayed_hp
@@ -269,41 +345,11 @@ func _physics_process(dt:float):
 	move_anim=lerpf(move_anim,1.0 if moving else 0.0,1.0-exp(-dt*7.0))
 	walk_phase+=dt*(4.4+spd*2.2)
 	_animate_visual()
-	if frost>0. or stagger>0.03 or global_basis.y.y<.62:return
-	# pick nearest available player (not inside RV / sleeping)
-	var target:Node3D=null
-	var best:=1e9
-	if world:
-		for pl in world.players.values():
-			if !is_instance_valid(pl) or pl.sleeping or pl.inside:continue
-			var d:float=global_position.distance_to(pl.global_position)
-			if d<best:best=d;target=pl
-	if target==null:
-		# idle hover around spawn point
-		var home:Vector3=spawn_pos-global_position;home.y=0.0
-		if home.length()>3.2:
-			var dir:Vector3=home.normalized()
-			_face(dir,dt)
-			_move(dir,dt,.45)
+	if frost>0. or stagger>0.03 or global_basis.y.y<.62:
+		if tactics.state!=tactics.SEEK:tactics.interrupt()
 		return
-	var to:Vector3=target.global_position-global_position;to.y=0.0
-	var dist:float=to.length()
-	if dist<.02:return
-	var dir:Vector3=to/dist
-	_face(dir,dt)
-	if dist>1.72 and dist<26.0:
-		_move(dir,dt,1.0)
-	if dist<=2.25 and attack_cd<=0.0:
-		attack_cd=1.35
-		attack_anim=ATTACK_TIME
-		if target.has_method("update_pose") and target.life!=null:
-			# incoming momentum affects melee too: a charging puppet hits harder than a standing one
-			var charge:=Vector2(linear_velocity.x,linear_velocity.z).length()
-			var atk_dmg:float=clampf(2.4+charge*1.25,3.0,7.0)
-			target.life.hurt(atk_dmg)
-			if target is CharacterBody3D:
-				target.velocity+=dir*(2.4+atk_dmg*.45)+Vector3.UP*(.55+atk_dmg*.06)
-			if world.combat:world.combat.enemy_attacked(self,target,atk_dmg)
+	if world.combat.arena_active and !world.combat.arena_started:return
+	tactics.step(dt)
 
 func _animate_visual():
 	var swing:float=0.0
@@ -319,11 +365,19 @@ func _animate_visual():
 			rot_x=1.55*swing+.16*(1.0-swing)
 		elif stagger>0.03:
 			rot_x=sin(walk_phase*1.6+float(i)*2.1)*.85
+		match tactics.state:
+			tactics.SWING:rot_x=-.87
+			tactics.THROW:rot_x=2.55
+			tactics.WIND_UP,tactics.RUSH:rot_x=1.42
+			tactics.MEND:rot_x=1.16+sin(tactics.timer*15.)*.17
+		boots[i].rotation.x=-sin(walk_phase)*sgn*.53*move_anim
 		root.rotation.x=rot_x
 		root.rotation.z=sgn*(.10+.34*swing)
 	var bob:float=absf(sin(walk_phase))*.050*move_anim
+	if tactics.state==tactics.WIND_UP:bob-=.115
 	visual.position=Vector3(0.0,bob,-0.20*swing)
-	visual.rotation=Vector3(-0.24*swing,visual_yaw,sin(walk_phase)*.045*move_anim)+flinch
+	var tilt=-.40 if tactics.state==tactics.RUSH else -.24*swing
+	visual.rotation=Vector3(tilt,visual_yaw-global_rotation.y,sin(walk_phase)*.045*move_anim)+flinch
 
 func _face(dir:Vector3,dt:float):
 	if dir.length_squared()<.001:return

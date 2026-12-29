@@ -829,6 +829,9 @@ func _unhandled_input(e):
 			if bench_access(me,k):
 				open_bench(me,k)
 				return
+		if e.keycode==KEY_Y and combat.arena_active and !tablet.opened and !kit.radial:
+			combat.cycle_drill(me)
+			return
 		if e.keycode==KEY_P:
 			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
 				combat.toggle_arena(me)
@@ -1025,10 +1028,10 @@ func _process(dt):
 	kit.update(p,dt)
 	if combat!=null and combat.arena_active:
 		if combat.cannon_active:
-			ui.detail.text="战斗测试场  ·  "+combat.hud_status()
-			ui.bottom.text=combat.hud_controls(true)
+			ui.detail.text=combat.drill_title()+"    /    "+combat.hud_status()
+			ui.bottom.text=combat.hud_controls(true)+"  Y 切换模式"
 		else:
-			ui.detail.text="战斗测试场  ·  独立测试空间"
+			ui.detail.text=combat.drill_title()+"    Y 切换模式"
 			ui.bottom.text="按收藏键或长按 Tab 取出发射器    P 返回房车" if p.life.launcher_ready() else "Tab 背包 · 点击发射器分配收藏键    P 返回房车"
 	elif combat!=null and combat.cannon_active and !p.hammer:
 		ui.detail.text=combat.hud_status()

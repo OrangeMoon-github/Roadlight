@@ -23,10 +23,41 @@ const TYPES=["食品","食品","食品","医疗","饮品"]
 const ICON_DIR="res://assets/ui/items/"
 var icon_cache={}
 func item_icon(kind):
-	if !icon_cache.has(kind):
-		var path="%s%02d.png" % [ICON_DIR,kind]
-		icon_cache[kind]=load(path) if ResourceLoader.exists(path) else null
-	return icon_cache[kind]
+	if icon_cache.has(kind):return icon_cache[kind]
+	var path="%s%02d.png" % [ICON_DIR,kind]
+	var tex=read_icon(path,kind)
+	if tex!=null:icon_cache[kind]=tex
+	return tex
+
+# Loose patches can be opened before Godot has built its local .ctex cache.
+# Exported games use the imported resource, where the source PNG may be absent.
+static func read_icon(path:String,kind:int) -> Texture2D:
+	if FileAccess.file_exists(path) and kind==S.LAUNCHER:
+		var image=Image.new()
+		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
+			return ImageTexture.create_from_image(image)
+	if ResourceLoader.exists(path):
+		var imported=load(path) as Texture2D
+		if imported and imported.get_width()>0:return imported
+	if kind!=S.LAUNCHER:return null
+	# Self-contained artwork for installs missing the entire items subfolder.
+	var backup=Image.new()
+	var svg="""<svg width="480" height="320" xmlns="http://www.w3.org/2000/svg">
+	<rect width="480" height="320" rx="20" fill="#17363d"/>
+	<path d="M18 249H462M18 71H462" stroke="#356064" stroke-width="3"/>
+	<g stroke="#101f30" stroke-width="7" stroke-linejoin="round">
+	<path fill="#b26b40" d="M267 166L329 162 360 237 303 242Z M334 124L438 96 442 183 340 163Z"/>
+	<rect x="56" y="106" width="250" height="69" rx="21" fill="#65c6c1"/>
+	<ellipse cx="154" cy="142" rx="34" ry="24" fill="#efa951"/>
+	<rect x="195" y="89" width="150" height="103" rx="19" fill="#177980"/>
+	<rect x="45" y="95" width="42" height="93" rx="9" fill="#ffc168"/>
+	<rect x="242" y="104" width="75" height="69" rx="27" fill="#ffe4b3"/>
+	<path d="M278 141l18-19M220 94V186M419 103V181M309 208L337 203" stroke="#844c36"/>
+	</g><path d="M94 120H177M236 99H302" stroke="#f8fff2" stroke-width="7"/>
+	<path d="M94 164H181M242 183H322" stroke="#224455" stroke-width="8"/></svg>"""
+	if backup.load_svg_from_string(svg)==OK:return ImageTexture.create_from_image(backup)
+	return null
+
 func type_name(kind):
 	if kind<5:return TYPES[kind]
 	if kind==S.LAUNCHER:return "装备 · 武器"

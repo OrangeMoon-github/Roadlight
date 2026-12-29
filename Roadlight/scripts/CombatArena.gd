@@ -55,7 +55,7 @@ func _build_floor():
 	slab.position=Vector3(0.0,-.11,0.0)
 	slab.material_override=mat
 	add_child(slab)
-	# faint painted ground markings only (no props, no walls, no scenery)
+	# faint painted ground markings with open central firing lanes
 	var ring=MeshInstance3D.new()
 	var tm=TorusMesh.new()
 	tm.inner_radius=5.55;tm.outer_radius=5.68;tm.rings=64;tm.ring_segments=6
@@ -85,6 +85,22 @@ func _build_floor():
 	var lp0=to_local(player_spawn)
 	var p0=G.cyl(self,Vector3(lp0.x,.004,lp0.z),.82,.008,"4b8f8b",1.0,24)
 	p0.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Leave the centre clear. The insulated side baffles break sight lines
+	# and give the player something solid to bait a charge into.
+	for side in [-1,1]:
+		for row in [-1,1]:
+			var block=StaticBody3D.new()
+			add_child(block)
+			block.position=Vector3(7.*side,0,3.35*row)
+			block.rotation.y=.34*row*side
+			G.collider(block,Vector3.UP*.96,Vector3(2.5,1.92,.66))
+			G.part(block,Vector3.UP*.96,Vector3(2.5,1.92,.66),"294657","enamel",.105)
+			for y in [.16,1.78]:
+				G.part(block,Vector3.UP*y,Vector3(2.53,.14,.7),"d19b53","alloy",.035)
+			for z in [-.33,.33]:
+				for i in [-1,0,1]:
+					G.part(block,Vector3(.55*i,.97,z),Vector3(.3,.8,.03),"456673").rotation.z=.46
 
 func _make_arena_environment()->Environment:
 	var env=Environment.new()
