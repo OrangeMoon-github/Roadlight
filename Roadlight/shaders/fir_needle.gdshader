@@ -35,7 +35,7 @@ void fragment() {
 	vec3 c = tx.rgb;
 	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c = mix(vec3(lum), c, 0.82);
-	c *= cold_tint;
+	c *= cold_tint * mix(vec3(0.86, 0.93, 1.09), vec3(1.32, 1.16, 0.93), smoothstep(0.18, 0.92, 1.0 - fract(UV.y * 2.0)));
 	// faint cool rim/frost on outer needle edges
 	float edge = smoothstep(0.05, 0.34, tx.a) * (1.0 - smoothstep(0.45, 0.86, tx.a));
 	c = mix(c, frost_tint * (0.55 + 0.45 * lum), edge * frost_amount);
@@ -49,7 +49,7 @@ void fragment() {
 void light() {
 	vec3 n = normalize(NORMAL);
 	float d = dot(n, LIGHT);
-	float wrap = 0.30 + 0.70 * smoothstep(-0.42, 0.58, d);
+	float wrap = 0.24 + 0.51 * smoothstep(-0.32, 0.18, d) + 0.22 * smoothstep(0.49,0.80,d);
 	DIFFUSE_LIGHT += LIGHT_COLOR * wrap * ATTENUATION / PI;
 	// light bleeding through the needles when backlit
 	float back = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 2.0);

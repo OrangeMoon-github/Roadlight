@@ -22,6 +22,10 @@ void fragment() {
 	float px = max(length(dFdx(UV)), length(dFdy(UV))) * 1024.0;
 	ALPHA = tx.a * (1.0 + max(log2(max(px, 1.0)), 0.0) * 0.18);
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+	if (COLOR.a < 0.5) {
+		tx = vec4(1.0);
+		ALPHA = 1.0;
+	}
 	vec3 c = tx.rgb * COLOR.rgb;
 	ALBEDO = c;
 	ROUGHNESS = 0.78;

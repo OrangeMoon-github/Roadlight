@@ -29,23 +29,25 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = UV * vec2(1.0, 0.62);
+	// Periodic around the trunk seam. Follow the axial grain around the forks.
+	float angle = UV.x * 6.283185;
+	float sweep = sin(3.0*angle + UV.y*4.7) + 0.34*sin(angle*6.0-UV.y*8.2);
+	vec2 uv = UV * vec2(1.0, 0.63) + vec2(0.015*sweep,0.014*sin(angle*2.0));
 	vec3 tex = texture(bark_tex, uv).rgb;
-	vec3 c = tex * bark_tint * COLOR.rgb;
-	// broad hand-painted tonal movement so long trunks never look like a repeating flat tile
-	float broad = sin(wpos.x * 1.25 + wpos.z * 0.85 + local_y * 1.65) * 0.5 + 0.5;
-	float fine = sin(wpos.z * 3.7 - local_y * 2.4 + wpos.x * 1.9) * 0.5 + 0.5;
-	c *= 0.90 + 0.12 * broad + 0.045 * fine;
-	// textured cavity accent: darker grooves, slightly brighter raised ridge flecks
-	float lum = dot(tex, vec3(0.30, 0.55, 0.15));
-	c *= mix(0.88, 1.08, smoothstep(0.18, 0.82, lum));
-	// damp + moss/lichen tint creeping up from the root collar
-	float damp = 1.0 - smoothstep(0.04, 0.85, local_y);
-	c = mix(c, c * vec3(0.78, 0.83, 0.68) + vec3(0.018, 0.022, 0.010), clamp(damp * base_moss, 0.0, 0.58));
-	ALBEDO = c;
-	ROUGHNESS = clamp(bark_roughness + damp * 0.07, 0.0, 1.0);
-	METALLIC = 0.0;
-	SPECULAR = 0.28;
-	NORMAL_MAP = texture(bark_nor, uv).rgb;
-	NORMAL_MAP_DEPTH = normal_scale;
+	float streak = smoothstep(-0.27,0.22,sin(angle*7.0+sweep*0.86));
+	float wash = smoothstep(-0.5,0.72,cos(angle*3.0 + 0.92*sweep + local_y));
+	vec3 c = (tex*0.78 + vec3(0.043,0.026,0.023)) * bark_tint * COLOR.rgb;
+	c *= mix(vec3(0.73,0.74,0.86),vec3(1.06,0.98,0.92),wash) * (0.91+0.12*streak);
+	float moss = base_moss*(1.0-smoothstep(0.04,0.55+0.38*wash+0.23*streak,local_y));
+	ALBEDO = mix(c,c*vec3(0.51,0.74,0.40)+vec3(0.029,0.042,0.015),moss);
+	ROUGHNESS = bark_roughness;
+	NORMAL_MAP = texture(bark_nor,uv).rgb;
+	NORMAL_MAP_DEPTH = normal_scale * 0.24;
+}
+
+void light() {
+	float d = dot(NORMAL,LIGHT);
+	vec3 paint = mix(vec3(0.09,0.10,0.16),vec3(0.55,0.51,0.44),smoothstep(-0.22,0.34,d));
+	paint += vec3(0.32,0.29,0.24)*smoothstep(0.49,0.91,d);
+	DIFFUSE_LIGHT += paint * LIGHT_COLOR * ATTENUATION / PI;
 }

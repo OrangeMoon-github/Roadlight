@@ -28,7 +28,7 @@ void fragment() {
 	ROUGHNESS = 0.90;
 	METALLIC = 0.0;
 	SPECULAR = 0.20;
-	vec3 nm = texture(bark_nor, UV).rgb * 2.0 - 1.0;
+	vec3 nm = texture(bark_nor, UV).rgb;
 	NORMAL_MAP = nm;
-	NORMAL_MAP_DEPTH = bark_normal_scale;
+	NORMAL_MAP_DEPTH = bark_normal_scale * 0.46;
 }
