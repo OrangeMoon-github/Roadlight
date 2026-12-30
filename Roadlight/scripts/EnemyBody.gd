@@ -35,6 +35,7 @@ var upright_damp=17.0
 var move_speed_max=2.5
 var arm_roots:Array=[]
 var breached=false
+var hull
 var hover_phase:float=0.0
 var move_anim:float=0.0
 var attack_anim:float=0.0
@@ -99,7 +100,7 @@ var lift=1.
 var grounded=false
 
 # Shared brushed alloys with a broad horizon reflection, including in the dim arena.
-func _metal(mesh,color,glow=false):
+func _alloy(color,glow=false):
 	var key=color+str(glow)
 	if !metals.has(key):
 		var m=StandardMaterial3D.new()
@@ -117,7 +118,10 @@ func _metal(mesh,color,glow=false):
 			m.emission=Color(color)
 			m.emission_energy_multiplier=2.4
 		metals[key]=m
-	mesh.material_override=metals[key]
+	return metals[key]
+
+func _metal(mesh,color,glow=false):
+	mesh.material_override=_alloy(color,glow)
 	return mesh
 
 func _disc(root,pos,r,h,color,ratio=1.,glow=false):
@@ -136,12 +140,16 @@ func _dial(center,r,case_color):
 func _build_visual():
 	visual=G.group(self)
 	var kind=tactics.kind
+	if kind in ["prism","chime","scout"]:
+		hull=preload("res://scripts/SpecialistHull.gd").new()
+		hull.setup(self)
+		return
 	if tactics.vehicle:
 		kit.vehicle(self)
 		for mi in visual.find_children("*","MeshInstance3D",true,false):flash_parts.append(mi)
 		return
 	var tone=tactics.TYPES[kind][4]
-	var enamel={"runner":"147578","ram":"962f25","lobber":"364969","repair":"178779","scout":"68438b","burner":"9a3421","prism":"216084","chime":"6a3660"}[kind]
+	var enamel={"runner":"147578","ram":"962f25","lobber":"364969","repair":"178779","burner":"9a3421"}[kind]
 	# Streamlined boiler with chrome rub rails and riveted lower seam.
 	_orb(visual,Vector3(0,-.035,0),Vector3(.745,.64,.695),enamel)
 	_disc(visual,Vector3(0,.158,0),.317,.039,NICKEL,.93)
@@ -195,8 +203,7 @@ func _build_visual():
 			_metal(G.shape(orbit,track,Vector3.ZERO,Vector3(1,1,.37),BRASS),BRASS).rotation.x=PI*.5
 		_orb(visual,Vector3(0,0,-.4),Vector3.ONE*.056,"ff913d",true)
 	_outfit()
-	if kind in ["prism","chime"]:_resonator(kind)
-	if kind in ["scout","burner"]:kit.flight_gear(self)
+	if kind=="burner":kit.flight_gear(self)
 	# Ceramic thermal barrier, copper cooling fins and flared turbine bell.
 	for band in [[-.275,.226,.043,1.18,DARK],[-.317,.183,.045,1.2,BRASS],
 			[-.354,.159,.038,1.,NICKEL],[-.404,.213,.082,.73,DARK],
@@ -206,7 +213,7 @@ func _build_visual():
 		flash_parts.append(mi)
 	_make_exhaust()
 
-func _make_exhaust():
+func _make_exhaust(centered=true):
 	plume=G.group(visual,Vector3.DOWN*.47)
 	plume.name="IonBurner"
 	if !fire_material:
@@ -237,17 +244,18 @@ void fragment(){
 }"""
 		fire_material=ShaderMaterial.new()
 		fire_material.shader=fx
-	var flame=CylinderMesh.new()
-	flame.top_radius=.162
-	flame.bottom_radius=.026
-	flame.height=.55
-	flame.cap_top=false
-	flame.cap_bottom=false
-	flame.radial_segments=24
-	flame.rings=16
-	var fire=G.shape(plume,flame,Vector3.DOWN*.275,Vector3.ONE,IVORY)
-	fire.material_override=fire_material
-	fire.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if centered:
+		var flame=CylinderMesh.new()
+		flame.top_radius=.162
+		flame.bottom_radius=.026
+		flame.height=.55
+		flame.cap_top=false
+		flame.cap_bottom=false
+		flame.radial_segments=24
+		flame.rings=16
+		var fire=G.shape(plume,flame,Vector3.DOWN*.275,Vector3.ONE,IVORY)
+		fire.material_override=fire_material
+		fire.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	jet_light=OmniLight3D.new()
 	jet_light.light_color=Color("ff8839")
 	jet_light.omni_range=1.13
@@ -396,6 +404,7 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 			var altitude=at.y-ground.position.y
 			var goal=1.01+.052*sin(hover_phase)
 			var accel=clampf(-state.total_gravity.y+(goal-altitude)*91.-state.linear_velocity.y*13.,0.,34.)
+			if hull:accel*=hull.lift_factor
 			lift=accel/9.8
 			state.apply_central_force(Vector3.UP*mass*accel)
 	if stagger<=0.0:
@@ -431,7 +440,7 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 	attack_cd=maxf(attack_cd,.44)
 	var torque=rel.cross(impulse)
 	flinch_rate+=(global_basis.inverse()*torque*.64).limit_length(11.)
-	if !tactics.vehicle and to_local(hit_pos).y<-.27:
+	if !hull and !tactics.vehicle and to_local(hit_pos).y<-.27:
 		nozzle_off=.66
 		if plume:plume.hide()
 		stagger=maxf(stagger,.84)
@@ -447,11 +456,13 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 
 func _die():
 	dead=true
+	if hull:
+		hull.update_ports()
+		for jet in hull.jets:jet[1].hide()
 	tactics.radar.disable()
 	if plume:plume.hide()
 	can_sleep=true
 	death_timer=4.0
-	if crown:crown.hide()
 	set_deferred("collision_layer",0)
 	bar_root.visible=false
 	stagger=999.0
@@ -472,6 +483,7 @@ func _physics_process(dt:float):
 				if is_instance_valid(mi):mi.material_overlay=null
 	if dead:
 		death_timer-=dt
+		if death_timer<.52:visual.scale=Vector3.ONE*maxf(.001,smoothstep(0.,.52,death_timer))
 		if is_instance_valid(bar_root):bar_root.visible=false
 		if death_timer<=0.0:queue_free()
 		return
@@ -529,9 +541,9 @@ func _physics_process(dt:float):
 	tactics.step(dt)
 
 func _animate_visual():
-	if crown:
-		var charging=tactics.state in [tactics.SNIPE,tactics.PULSE]
-		crown.rotation.z+=get_physics_process_delta_time()*(1.12 if !charging else 5.+8.*(1.-tactics.timer/tactics.total))
+	if hull:
+		hull.animate(get_physics_process_delta_time())
+		return
 	var swing:float=0.0
 	if attack_anim>0.0:
 		var ph=clampf(1.0-attack_anim/ATTACK_TIME,0.0,1.0)
@@ -552,7 +564,7 @@ func _animate_visual():
 			tactics.THROW:rot_x=2.55
 			tactics.WIND_UP,tactics.RUSH:rot_x=1.42
 			tactics.MEND:rot_x=1.16+sin(tactics.timer*15.)*.17
-		root.rotation.x=rot_x
+		root.rotation.x=lerp_angle(root.rotation.x,rot_x,1.-exp(-get_physics_process_delta_time()*19.))
 		root.rotation.z=sgn*(.10+.34*swing)
 	var bob:float=0.
 	if tactics.state==tactics.WIND_UP:bob-=.115
@@ -573,37 +585,3 @@ func _move(dir:Vector3,_dt:float,scale:float):
 	var max_force:float=mass*24.0*scale
 	if force.length()>max_force:force=force.normalized()*max_force
 	apply_central_force(force)
-
-var crown:Node3D
-func _resonator(kind):
-	var sniper=kind=="prism"
-	var accent=tactics.TYPES[kind][4]
-	crown=G.group(visual,Vector3(0,.49,-.354) if sniper else Vector3(0,.36,.35))
-	var radius=.18 if sniper else .57
-	var rim=TorusMesh.new()
-	rim.inner_radius=radius-.022
-	rim.outer_radius=radius+.022
-	_metal(G.shape(crown,rim,Vector3.ZERO,Vector3.ONE,BRASS),BRASS).rotation.x=PI*.5
-	for j in 12:
-		var fin=G.group(crown)
-		fin.rotation.z=j*TAU/12.
-		_disc(fin,Vector3.UP*radius,.018 if sniper else .04,.08 if sniper else .16,DARK)
-		_disc(fin,Vector3.UP*(radius+(.04 if sniper else .08)),.019 if sniper else .045,.022,accent,1.,true)
-	for s in [-1,1]:
-		var arm=arm_roots[0 if s<0 else 1]
-		var tool=G.group(arm,Vector3(0,-.37,-.05))
-		if !sniper:
-			_disc(tool,Vector3.DOWN*.06,.19,.23,BRASS,.64)
-			_disc(tool,Vector3.DOWN*.17,.202,.034,DARK)
-			_disc(tool,Vector3.DOWN*.195,.181,.023,accent,1.,true)
-			_orb(tool,Vector3.DOWN*.216,Vector3.ONE*.125,NICKEL)
-		else:
-			_disc(tool,Vector3.ZERO,.117,.57,DARK,.76)
-			for j in 7:_disc(tool,Vector3.DOWN*(j*.04),.118,.017,BRASS if j%2 else accent,1.,j%2==0)
-			_disc(tool,Vector3.DOWN*.296,.091,.03,accent,1.,true)
-			var wing=G.group(visual,Vector3(s*.29,.315,.24))
-			wing.rotation.z=-s*.47
-			for j in 3:
-				var x=j*s*.09
-				G.part(wing,Vector3(x,.14,0),Vector3(.073,.78-j*.14,.13),DARK,"alloy",.035)
-				G.part(wing,Vector3(x,.14,-.07),Vector3(.018,.63-j*.14,.022),accent)

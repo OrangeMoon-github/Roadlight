@@ -15,8 +15,8 @@ const PRESETS=[
 	["薯条暴雨",["barrel_multi","body_single","mag_drum","reflex","spring","rubber","rust","fries"]],
 	["冰盐脆皮",["barrel_single","body_auto","mag_tube","iron","walnut","mash","night","brine"]],
 	["汽鸣风箱",["barrel_pump","bellows","mag_tube","reflex","spring","heavy","quay","kettle"]],
-	["雷邮电弧",["arc","body_auto","mag_cell","iris","spring","plain","night","open"]],
-	["潮汐牵引",["tide","body_pressure","mag_tube","reflex","walnut","heavy","quay","brine"]]
+	["雷邮弧弩",["arc","body_auto","mag_cell","iris","spring","plain","night","open"]],
+	["潮汐打捞",["tide","body_pressure","mag_tube","reflex","walnut","heavy","quay","brine"]]
 ]
 signal confirmed
 signal canceled

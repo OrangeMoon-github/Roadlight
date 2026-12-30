@@ -18,8 +18,8 @@ const PARTS={
 		{"id":"barrel_single","name":"透明玻璃单管","desc":"短玻璃枪管 · 单发 · 初速 ×1.00（默认）","pellets":1,"vel":1.00,"spread":0.012,"cycle":1.00,"pump":false},
 		{"id":"barrel_multi","name":"三管集束","desc":"三根玻璃管 · 齐射最多 3 粒（受弹仓限制）· 初速 ×0.90","pellets":3,"vel":0.90,"spread":0.050,"cycle":1.35,"pump":false},
 		{"id":"barrel_pump","name":"泵动式长管","desc":"长玻璃枪管 + 滑动泵动护木 · 初速 ×1.15 · 射速慢","pellets":1,"vel":1.15,"spread":0.007,"cycle":1.55,"pump":true},
-		{"id":"arc","name":"雷邮电弧枪","desc":"线圈加速 · 直击后向 6 米内的可见敌人跳电两次，伤害逐跳衰减。","pellets":1,"vel":1.13,"spread":.009,"cycle":1.38,"pump":false},
-		{"id":"tide","name":"潮汐牵引炮","desc":"首个落点产生 5 米引力涡旋 · 可打地面聚敌，重型目标不易移动。","pellets":1,"vel":.96,"spread":.016,"cycle":1.85,"pump":false},
+		{"id":"arc","name":"雷邮电弧弩","desc":"直击跳电两次。射击两处地面，架设最长 12 米的电网，持续 5 秒。","pellets":1,"vel":1.13,"spread":.009,"cycle":1.38,"pump":false},
+		{"id":"tide","name":"潮汐打捞泵","desc":"落点卷起 2.6 秒涡流，聚敌并将敌方抛罐反投给附近的机器人。","pellets":1,"vel":.96,"spread":.016,"cycle":1.85,"pump":false},
 	],
 	"body":[
 		{"id":"body_single","name":"单发机匣","desc":"每次点击发射一发（默认）","full_auto":false,"vel":1.00,"fire_delay":0.42,"spread":1.00},

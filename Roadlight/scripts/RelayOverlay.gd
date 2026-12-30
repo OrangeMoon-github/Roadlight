@@ -10,7 +10,9 @@ func _draw():
 	var scale_factor=minf(size.x/1130.,size.y/650.)
 	draw_set_transform(size*.5,0.,Vector2.ONE*scale_factor)
 	var age=run.phase_age
+	var intro=smoothstep(0.,.32,age) if UI.motion else 1.
 	if run.phase==run.FIGHT:
+		draw_set_transform(size*.5-Vector2(0,42.*(1.-intro)*scale_factor),0.,Vector2.ONE*scale_factor)
 		var s="中继   /   0%d     %s     ·     %d 台"%[run.wave+1,run.NAMES[run.wave],run.c.alive_enemies()]
 		draw_style_box(UI.style(UI.INK,16,UI.MINT),Rect2(-162,-284,324,38))
 		text(0,-258,s,19,UI.PAPER)
@@ -20,15 +22,18 @@ func _draw():
 		for i in run.chips.size():
 			var key=run.chips[i]
 			var x=(i-(run.chips.size()-1)*.5)*124.
+			var travel=(1.-intro) if i==run.chips.size()-1 else 0.
+			draw_set_transform(size*.5+Vector2(-x,180.)*travel*scale_factor,0.,Vector2.ONE*scale_factor)
 			draw_style_box(UI.style(UI.TILE,8),Rect2(x-57,-163,114,28))
 			text(x,-143,run.CHIPS[key][0],15,UI.SUB if key=="patch" else UI.MINT)
+		draw_set_transform(size*.5,0.,Vector2.ONE*scale_factor)
 		if run.stored>0.:text(0,91,"电容就绪   %.1f"%run.stored,17,UI.GOLD)
 		if age<3.6:
 			var tip=["光束转红后横向闪避","紫圈合拍时跳起或闪避","优先打断补锅匠的维修","母舰半血会紧急投送"][run.wave]
 			draw_style_box(UI.style(UI.INK,8),Rect2(-165,-209,330,34))
 			text(0,-186,tip,17,UI.GOLD)
 		return
-	draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.012,.046,.062,.73))
+	draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.012,.046,.062,.73*intro))
 	var won=run.phase==run.WON
 	var done=won or run.phase==run.LOST
 	var armory=run.phase==run.ARMORY
@@ -40,17 +45,20 @@ func _draw():
 		text(0,132,"K   再来一局       /       P   返回旅途",21,UI.PAPER)
 		return
 	for i in 3:
-		var x=340*(i-1)
-		var lift=28.*(1.-smoothstep(.07*i,.31+.07*i,age)) if UI.motion else 0.
+		var slot_offset=340*(i-1)
+		var progress=smoothstep(.055*i,.31+.055*i,age) if UI.motion else 1.
+		var zoom=.88+.12*progress+.045*sin(progress*PI)
+		draw_set_transform(size*.5+Vector2(slot_offset,49.*(1.-progress))*scale_factor,(i-1)*.08*(1.-progress),Vector2.ONE*scale_factor*zoom)
 		var color=[UI.MINT,UI.GOLD,Color("9fc4ff")][i]
 		var data=run.DECK[i] if armory else run.CHIPS[run.options[i]]
-		draw_style_box(UI.style(UI.INK,17,color,4),Rect2(x-158,-72+lift,316,224))
-		draw_rect(Rect2(x-25,-74+lift,50,5),color)
-		var center=Vector2(x,-21+lift)
+		draw_style_box(UI.style(UI.INK,17,color,4),Rect2(-158,-72,316,224))
+		draw_rect(Rect2(-25,-74,50,5),color)
+		var center=Vector2(0,-21)
 		draw_circle(center,23,UI.TILE)
 		draw_arc(center,24,-1.32,4.48,48,color,2.,true)
-		text(x,-13+lift,str(i+1),23,color)
-		text(x,47+lift,data[0],26,UI.PAPER)
-		text(x,87+lift,data[1],17,color)
-		text(x,117+lift,data[2],16,UI.SUB)
+		text(0,-13,str(i+1),23,color)
+		text(0,47,data[0],26,UI.PAPER)
+		text(0,87,data[1],17,color)
+		text(0,117,data[2],16,UI.SUB)
+	draw_set_transform(size*.5,0.,Vector2.ONE*scale_factor)
 	text(0,217,"按 1 / 2 / 3 选取     ·     仅本局有效     ·     P 返回",18,UI.SUB)

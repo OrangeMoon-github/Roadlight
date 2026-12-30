@@ -13,8 +13,8 @@ const CHIPS={
 	"patch":["战地修补","立刻回满生命与体力","清除燃烧，单次使用"]
 }
 const DECK=[
-	["雷邮电弧枪","直击可向附近敌人跳电","八发蜂巢电仓 · 鸢尾镜"],
-	["潮汐牵引炮","打地面聚敌，直接命中冻结","冰盐冷凝套 · 铁皮紫薯"],
+	["雷邮电弧弩","直击跳电 · 射两处地面布网","最长 12 米 · 电网持续 5 秒"],
+	["潮汐打捞泵","朝落点开火，卷走敌方抛罐","涡流聚敌 · 自动反投"],
 	["自带方案","复制当前工作台配置","本局改装不会带回旅途"]
 ]
 const NAMES=["破译前哨","切断中继","守住天线","截停母舰"]
@@ -156,7 +156,7 @@ func deploy(p):
 	var group=[
 		["runner","prism"],
 		["chime","burner" if left else "runner","scout"],
-		["prism","ram" if left else "lobber","repair","runner"],
+		["prism","lobber","repair","ram" if left else "runner"],
 		["crawler","chime","scout" if left else "repair"]
 	][wave]
 	var pads=c.arena.spawn_pads.duplicate()

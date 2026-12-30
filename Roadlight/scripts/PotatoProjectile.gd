@@ -15,6 +15,7 @@ const FX=preload("res://scripts/FieldEffects.gd")
 var platform=""
 var precision=false
 var field_spent=false
+var field_source=true
 var trail:MeshInstance3D
 var incoming=Vector3.ZERO
 
@@ -205,23 +206,39 @@ func _physics_process(dt:float):
 		var q:=PhysicsRayQueryParameters3D.create(last_pos,global_position,1|2|4|32|64)
 		q.exclude=[get_rid()]
 		var hit:Dictionary=space.intersect_ray(q)
+		# Cosmetic limbs have independent query-only areas, bounded by the first solid hit.
+		var proxy=PhysicsRayQueryParameters3D.create(last_pos,hit.get("position",global_position),1<<22)
+		proxy.collide_with_bodies=false
+		proxy.collide_with_areas=true
+		var part=null
+		var limb=space.intersect_ray(proxy)
+		if limb and limb.collider.has_meta("hull"):
+			var owner_bot=limb.collider.get_meta("hull")
+			if is_instance_valid(owner_bot) and !owner_bot.dead and limb.collider.get_meta("part").is_visible_in_tree():
+				part=limb.collider.get_meta("part")
+				hit=limb
+				hit.collider=owner_bot
 		if !hit.is_empty():
 			var cbody=hit.collider
 			if cbody!=null and (cbody.has_method("take_hit") or (cbody is RigidBody3D and cbody!=self)):
-				_handle_impact(cbody,hit.position as Vector3,hit.normal as Vector3)
+				_handle_impact(cbody,hit.position as Vector3,hit.normal as Vector3,part)
 				if splatted:return
 	last_pos=global_position
 	# slow roll eventually splats
 	if life>2.2 and linear_velocity.length()<.55:
 		_splat(global_position,false)
 
-func _handle_impact(body:Object,point:Vector3,normal:Vector3):
+func _handle_impact(body:Object,point:Vector3,normal:Vector3,part=null):
 	if splatted:return
 	var speed:=maxf(linear_velocity.length(),incoming.length())
 	if head_id=="kettle" and !vented:_vent(point,speed)
 	if platform=="tide" and !field_spent:
 		field_spent=true
 		FX.pull(world.combat,point+normal*.08,.28 if head_id=="fries" else 1.)
+		if field_source:world.combat.place_field("tide",point+normal*.08)
+	elif platform=="arc" and field_source and !field_spent and body is StaticBody3D:
+		field_spent=true
+		world.combat.place_field("arc",point+normal*.08)
 	if body!=null and body.has_method("take_hit"):
 		if body.dead:
 			_splat(point,true)
@@ -241,13 +258,15 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 		# momentum transfer follows the projectile's own momentum (mass * velocity)
 		var impulse:Vector3=approach*mass*(.16 if platform=="tide" else .94)
 		var rel:Vector3=body.to_local(point)
-		var headshot:bool=rel.y>.30
+		var drive=part!=null and part.has_meta("drive")
+		if drive:body.hull.cut_drive(part.get_meta("drive"))
+		var headshot:bool=rel.y>.30 and (part==null or part==body.hull.rotor)
 		if headshot and precision:damage*=1.5
 		body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
 		if platform=="arc":FX.chain(world.combat,body,damage)
 		if payload_id=="mash" and !body.dead and body.has_method("gum_up"):body.gum_up(point)
 		if world and world.combat:
-			var zone="head" if headshot else ("jet" if rel.y<-.27 and !body.tactics.vehicle else "body")
+			var zone="head" if headshot else ("jet" if drive or (!body.hull and rel.y<-.27 and !body.tactics.vehicle) else "body")
 			world.combat.register_hit(body,point,damage,headshot,body.dead,zone)
 			world.combat.impact_fx(point,speed_now,false,normal)
 

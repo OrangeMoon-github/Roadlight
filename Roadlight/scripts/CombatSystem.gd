@@ -34,6 +34,7 @@ var pump_base_z=0.0
 var enemies:Array=[]
 var hazards=[]
 var debris=[]
+var fields={}
 const FX=preload("res://scripts/FieldEffects.gd")
 const ROSTER=["runner","ram","lobber","repair"]
 const CONVOY=["carrier","crawler","scout","burner"]
@@ -131,6 +132,10 @@ func _mode_text()->String:
 
 func hud_status()->String:
 	var st=_stats
+	var field=fields.get(parts.barrel)
+	if is_instance_valid(field) and !field.is_queued_for_deletion() and !reloading and !charging:
+		var status=("电网" if field.wired else "再射地面连线") if field.type=="arc" else "涡流拦截"
+		return "%s  ·  %d/%d  ·  %s %.1f s"%[st.barrel_name,ammo_in_mag,st.capacity,status,field.duration-field.age]
 	if charging:return "风箱蓄压   %d%%   ·   松开发射   /   %s"%[roundi(compression*100.),st.head.name]
 	if reloading:return "%s  ·  装填中 %.1fs  ·  %s"%[st.barrel_name,maxf(reload_t,0.0),_mode_text()]
 	var stt=st.payload.name+(" · "+st.head.name if parts.head!="open" else "") if (cooldown<=0.0 and ammo_in_mag>0) else "冷却"
@@ -268,7 +273,19 @@ func on_play():
 		if w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(false)
 		if w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
 
+func place_field(kind,at,power=1.):
+	var previous=fields.get(kind)
+	if is_instance_valid(previous) and !previous.is_queued_for_deletion():
+		if kind=="arc" and previous.connect_pin(at):return
+		previous.queue_free()
+	var field=preload("res://scripts/SignalField.gd").new()
+	field.place(self,kind,at,power)
+	fields[kind]=field
+
 func clear_world(keep_fragments=false):
+	for field in fields.values():
+		if is_instance_valid(field):field.queue_free()
+	fields.clear()
 	if !keep_fragments:
 		for part in debris:
 			if is_instance_valid(part):part.queue_free()
@@ -404,7 +421,6 @@ func update(dt:float):
 		bob+=Vector3(0.0,sin(bob_t*.35)*.0012*(1.0-aim_ease*.7),0.0)
 		draw_progress=move_toward(draw_progress,1.,dt*4.8)
 		var draw_down=1.-smoothstep(0.,1.,draw_progress)
-		if rig.turbine:rig.turbine.rotation.z+=dt*(1.25+22.*absf(recoil)+4.*compression)*(-1. if parts.barrel=="tide" else 1.)
 		if rig.bellows:rig.bellows.scale.z=1.-compression*.67
 		if parts.head=="fries":rig.head.rotation.z=aim_ease*PI*.5
 		var k:float=recoil
@@ -414,20 +430,26 @@ func update(dt:float):
 		for i in rig.rounds.size():rig.rounds[i].visible=i<ammo_in_mag
 		for i in rig.feeds.size():rig.feeds[i].visible=i<ammo_in_mag
 		w.ui.set_hip_reticle_radius(clampf(22.+float(_stats.spread)*240.+10.*bloom+speed*.9,22.,52.))
-		var reload_arc:float=0.0
+		var reload_arc=0.
+		var eject=0.
+		var seat=0.
 		if reloading:
-			var rr:float=reload_t/maxf(float(_stats.reload),.01)
-			reload_arc=clampf(sin(clampf(rr,0.0,1.0)*PI),0.0,1.0)
-		rig.mag.position.y=-.088*reload_arc if parts.mag!="mag_single" else 0.
-		rig.mag.rotation.x=reload_arc*.23
+			var u=1.-clampf(reload_t/maxf(float(_stats.reload),.01),0.,1.)
+			reload_arc=smoothstep(0.,.32,u)*(1.-smoothstep(.67,1.,u))
+			eject=smoothstep(.19,.48,u)*(1.-smoothstep(.57,.74,u))
+			seat=sin(PI*smoothstep(.7,.87,u))
+		WeaponModel.animate_action(rig.action,dt,k,compression,reload_arc)
+		rig.mag.position.y=-.115*eject if parts.mag!="mag_single" else 0.
+		rig.mag.rotation.x=eject*.31 if parts.mag!="mag_single" else 0.
 		rig.stock.position.z=-k*.035 if parts.stock=="spring" else 0.
 		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(-reload_arc*.022,k*.030-reload_arc*.11,k*.115)
 		var hip_rot:Vector3=cannon_base_rot+Vector3(k*.17-reload_arc*.42,k*.035-reload_arc*.16,k*.075+reload_arc*.28)
 		var ads_bob:Vector3=Vector3(sin(bob_t*.5)*.0010*amp,absf(sin(bob_t))*.0012*amp,0.0)*(1.0-aim_ease*.5)
 		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,k*.012-reload_arc*.10,k*.052)
 		var ads_r:Vector3=ads_rot+Vector3(k*.075-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
-		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(0,-.37,.065)*draw_down
-		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)+Vector3(-.64,0,.18)*draw_down
+		var settle=sin(PI*smoothstep(.54,1.,draw_progress))
+		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(0,-.37,.065)*draw_down+Vector3(0,.021*seat+.012*settle,.021*eject)
+		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)+Vector3(-.64,0,.18)*draw_down+Vector3(.058*seat+.036*settle,0,-.045*settle)
 		if pump_node!=null:
 			var pa:float=0.0
 			if pump_t>0.0:pa=sin(clampf(1.0-pump_t/PUMP_TIME,0.0,1.0)*PI)
@@ -508,6 +530,7 @@ func fire(p,pressure:=1.0) -> bool:
 			potato.process_round(st.head)
 			if charged:potato.damage_scale*=1.65
 			potato.platform=parts.barrel
+			potato.field_source=strip==st.pieces/2
 			potato.precision=parts.sight=="iris" and ads_blend>.94
 			if parts.mag=="mag_cell" and ammo_in_mag==0 and i==volley-1:potato.damage_scale*=1.4
 			if potato.platform in ["arc","tide"]:

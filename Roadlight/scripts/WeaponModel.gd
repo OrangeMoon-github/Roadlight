@@ -3,6 +3,7 @@ extends RefCounted
 ## Minimalist China-Lake-inspired silhouette, project glass barrels, satin gunmetal/polymer chassis,
 ## polished steel/brass trim, and usable iron sights.
 const G=preload("res://scripts/Geo.gd")
+const Form=preload("res://scripts/FormMesh.gd")
 const SIGHT_Y=0.200
 static var mats={}
 static var _built=false
@@ -174,30 +175,33 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 	var pump_node:Node3D=null
 	var pump_base_z:=0.0
 	var muzzle_z:=-.675
-	# ================= common chassis =================
-	# slim trigger guard & trigger
-	_part(parent,Vector3(0,-.176,.048),Vector3(.022,.013,.146),"steel",.0055)
-	_part(parent,Vector3(0,-.132,-.020),Vector3(.016,.098,.014),"steel",.006)
-	_part(parent,Vector3(0,-.122,.008),Vector3(.011,.052,.011),"gunmetal_dark",.004,Vector3(-.28,0,0))
-	# sculpted pistol grip (no long stock, China-Lake style)
-	_part(parent,Vector3(0,-.160,.135),Vector3(.078,.185,.098),"polymer_soft",.028,Vector3(-.26,0,0))
-	_part(parent,Vector3(0,-.246,.183),Vector3(.088,.020,.086),"steel",.008,Vector3(-.26,0,0))
-	_part(parent,Vector3(0,-.168,.186),Vector3(.018,.145,.011),"steel",.005,Vector3(-.26,0,0))
-	_part(parent,Vector3(0,-.088,.118),Vector3(.086,.016,.060),"gunmetal_dark",.005,Vector3(-.26,0,0))
-	# lower chassis + upper receiver (satin gunmetal, crisp chamfers)
-	_part(parent,Vector3(0,-.050,.035),Vector3(.148,.085,.30),"polymer",.020)
-	_part(parent,Vector3(0,.030,.035),Vector3(.178,.135,.34),"gunmetal",.028)
-	_part(parent,Vector3(0,.103,.015),Vector3(.118,.032,.288),"gunmetal_dark",.012)
-	# clean inset side panels (teal left / cream right) + polished metal trim strips
-	_part(parent,Vector3(-.091,.030,.030),Vector3(.012,.078,.185),"cream",.006)
-	_part(parent,Vector3(.091,.030,.030),Vector3(.012,.078,.185),"teal",.006)
-	_part(parent,Vector3(-.089,-.024,.030),Vector3(.008,.012,.246),"brass",.004)
-	_part(parent,Vector3(.089,-.024,.030),Vector3(.008,.012,.246),"steel",.004)
-	_part(parent,Vector3(-.089,.074,.030),Vector3(.006,.008,.205),"steel",.003)
-	_part(parent,Vector3(.089,.074,.030),Vector3(.006,.008,.205),"brass",.003)
-	# tiny flush steel pins on the camera-facing side panel
-	_cyl(parent,Vector3(-.098,.058,.100),.0065,.007,"steel",Vector3(0,0,PI*.5),12)
-	_cyl(parent,Vector3(-.098,.058,-.038),.0065,.007,"steel",Vector3(0,0,PI*.5),12)
+	if b_id=="arc":_bow_frame(parent)
+	elif b_id=="tide":_pump_frame(parent)
+	else:
+		# ================= common chassis =================
+		# slim trigger guard & trigger
+		_part(parent,Vector3(0,-.176,.048),Vector3(.022,.013,.146),"steel",.0055)
+		_part(parent,Vector3(0,-.132,-.020),Vector3(.016,.098,.014),"steel",.006)
+		_part(parent,Vector3(0,-.122,.008),Vector3(.011,.052,.011),"gunmetal_dark",.004,Vector3(-.28,0,0))
+		# sculpted pistol grip (no long stock, China-Lake style)
+		_part(parent,Vector3(0,-.160,.135),Vector3(.078,.185,.098),"polymer_soft",.028,Vector3(-.26,0,0))
+		_part(parent,Vector3(0,-.246,.183),Vector3(.088,.020,.086),"steel",.008,Vector3(-.26,0,0))
+		_part(parent,Vector3(0,-.168,.186),Vector3(.018,.145,.011),"steel",.005,Vector3(-.26,0,0))
+		_part(parent,Vector3(0,-.088,.118),Vector3(.086,.016,.060),"gunmetal_dark",.005,Vector3(-.26,0,0))
+		# lower chassis + upper receiver (satin gunmetal, crisp chamfers)
+		_part(parent,Vector3(0,-.050,.035),Vector3(.148,.085,.30),"polymer",.020)
+		_part(parent,Vector3(0,.030,.035),Vector3(.178,.135,.34),"gunmetal",.028)
+		_part(parent,Vector3(0,.103,.015),Vector3(.118,.032,.288),"gunmetal_dark",.012)
+		# clean inset side panels (teal left / cream right) + polished metal trim strips
+		_part(parent,Vector3(-.091,.030,.030),Vector3(.012,.078,.185),"cream",.006)
+		_part(parent,Vector3(.091,.030,.030),Vector3(.012,.078,.185),"teal",.006)
+		_part(parent,Vector3(-.089,-.024,.030),Vector3(.008,.012,.246),"brass",.004)
+		_part(parent,Vector3(.089,-.024,.030),Vector3(.008,.012,.246),"steel",.004)
+		_part(parent,Vector3(-.089,.074,.030),Vector3(.006,.008,.205),"steel",.003)
+		_part(parent,Vector3(.089,.074,.030),Vector3(.006,.008,.205),"brass",.003)
+		# tiny flush steel pins on the camera-facing side panel
+		_cyl(parent,Vector3(-.098,.058,.100),.0065,.007,"steel",Vector3(0,0,PI*.5),12)
+		_cyl(parent,Vector3(-.098,.058,-.038),.0065,.007,"steel",Vector3(0,0,PI*.5),12)
 	# front barrel nut / receiver collar
 	_cyl(parent,Vector3(0,.028,-.146),.088,.074,"gunmetal_dark",Vector3(PI*.5,0,0),28)
 	_cyl(parent,Vector3(0,.028,-.170),.092,.012,"brass",Vector3(PI*.5,0,0),28)
@@ -214,10 +218,10 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 	var barrel=G.group(parent)
 	barrel.name="Barrel"
 	# ================= barrel variants =================
-	var turbine=null
+	var action={}
 	if b_id in ["arc","tide"]:
-		muzzle_z=-.755 if b_id=="arc" else -.583
-		turbine=_field_barrel(barrel,b_id,muzzle_z)
+		muzzle_z=-.708 if b_id=="arc" else -.586
+		action=_arc_bow(barrel,muzzle_z) if b_id=="arc" else _salvage_pump(barrel,muzzle_z)
 		if kit.sight=="iron":_front_sight(barrel,muzzle_z+.082,.122)
 	elif b_id=="barrel_multi":
 		muzzle_z=-.535
@@ -336,13 +340,17 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 		_cyl(mag,Vector3(.098,.030,-.085),.025,.010,"brass",Vector3(0,0,PI*.5),24)
 		_cyl(mag,Vector3(.103,.030,-.085),.012,.008,"steel",Vector3(0,0,PI*.5),16)
 		_part(mag,Vector3(.098,.078,-.085),Vector3(.008,.012,.032),"brass",.003)
+	if b_id=="tide" and m_id=="mag_tube":
+		for tube in mag.get_children():tube.position.y-=.088
+		for z in [-.19,-.46]:
+			_part(mag,Vector3(0,-.159,z),Vector3(.048,.078,.038),"brass",.01)
 	var head=_processing_head(parent,kit.head,muzzle_z,b_id=="barrel_multi")
 	muzzle_z-={"open":0.,"fries":.105,"brine":.155,"kettle":.22}[kit.head]
 	var bellows=_bellows(parent) if bo_id=="bellows" else null
 	var stock=G.group(parent)
 	stock.name="Stock"
 	_finish_stock(stock,kit.stock)
-	var needle=_instrument(parent,finish.metal)
+	var needle=_instrument(parent,finish.metal,b_id)
 	# Reparent around the drum axis for physical indexing between shots.
 	var rotor=G.group(mag,Vector3(0,-.105,-.135))
 	if m_id=="mag_drum":
@@ -352,7 +360,7 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 				mi.position-=rotor.position
 	var rounds=barrel.get_children().filter(func(n):return str(n.name).begins_with("Chamber"))
 	var feeds=mag.get_children().filter(func(n):return str(n.name).begins_with("Round"))
-	return {"turbine":turbine,"head":head,"bellows":bellows,"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
+	return {"action":action,"head":head,"bellows":bellows,"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
 
 static func _optic(p:Node3D,id:String):
 	var survey=id=="survey"
@@ -402,7 +410,7 @@ static func _finish_stock(p:Node3D,id:String):
 	_part(p,Vector3(0,-.039,.411),Vector3(.099,.167,.014),"brass",.006)
 	_part(p,Vector3(0,-.039,.426),Vector3(.106,.174,.022),"polymer_soft",.01)
 
-static func _instrument(p:Node3D,accent:String):
+static func _instrument(p:Node3D,accent:String,id):
 	# Side-mounted enamel load gauge faces the player; a separate needle moves
 	# with the live magazine. Inlaid ribs catch the grazing viewmodel light.
 	var dial=G.group(p,Vector3(-.107,.022,.138))
@@ -417,6 +425,7 @@ static func _instrument(p:Node3D,accent:String):
 	_part(needle,Vector3(0,.012,0),Vector3(.003,.028,.002),"bore",.0007)
 	_cyl(needle,Vector3.ZERO,.005,.005,"brass")
 	_oval(dial,Vector3(0,0,.026),Vector3(.076,.076,.009),"glass")
+	if id in ["arc","tide"]:return needle
 	for i in 6:
 		_part(p,Vector3(0,.001+i*.01,.235),Vector3(.069,.004,.006),"gunmetal_dark",.0018)
 	for side in [-1.,1.]:
@@ -512,35 +521,107 @@ static func _bellows(parent):
 	_cyl(rack,Vector3(0,0,.105),.023,.018,"hot")
 	return concertina
 
-# Conductive winding, floating commutator and independently rotating field vanes.
-static func _field_barrel(root,id,z):
-	var long=id=="arc"
-	var axis=Vector3(0,.028,z+.125)
-	var rotor=G.group(root,axis)
-	var glow="ion" if long else "glow"
-	_glass_tube(root,Vector3(0,.028,(z-.19)*.5),.058,-z-.19,.043,true)
-	for at in [-.212,z+.053,z+.015]:
-		_sleeve(root,Vector3(0,.028,at),.076,.03,"gunmetal")
-		_ring(root,Vector3(0,.028,at+.014),.066,.077,"brass")
-	for j in (4 if long else 2):
-		var center=Vector3(0,.028,-.265-j*.086)
-		_sleeve(root,center,.067,.066,"gunmetal_dark")
-		for i in 6:
-			_ring(root,center+Vector3.BACK*(i-2.5)*.01,.063,.072,"copper" if i!=2 else glow)
-	for side in [-1,1]:
-		var mid=Vector3(.078*side,.03,(z-.18)*.5)
-		_part(root,mid,Vector3(.023,.051,-z-.21),"gunmetal",.009)
-		_part(root,mid+Vector3.RIGHT*.012*side,Vector3(.004,.009,-z-.26),glow,.002)
-		for tip in [-1,1]:
-			_cyl(root,mid+Vector3(.013*side,0,(-z-.27)*.5*tip),.014,.008,"brass",Vector3(0,0,PI*.5))
-	var radius=.082 if long else .106
-	_ring(rotor,Vector3.ZERO,radius-.014,radius,"brass")
-	for j in (8 if long else 6):
-		var vane=G.group(rotor)
-		vane.rotation.z=j*TAU/(8. if long else 6.)
-		var center=Vector3(0,radius,0)
-		_part(vane,center,Vector3(.032 if long else .062,.022,.086),"gunmetal_dark",.01,Vector3(.12,0,0))
-		_part(vane,center+Vector3.UP*.012,Vector3(.018 if long else .041,.008,.059),"cream",.004,Vector3(.12,0,0))
-		_oval(vane,center+Vector3(0,.013,.031),Vector3(.012,.012,.012),glow)
-	_crown(root,0.,.028,z,.074)
-	return rotor
+static func _bow_frame(p):
+	# Open trigger loop and a narrow raised rail with inlaid side leaves.
+	_part(p,Vector3(0,-.132,.135),Vector3(.069,.236,.076),"wood",.03,Vector3(-.41,0,0))
+	_part(p,Vector3(0,-.235,.182),Vector3(.08,.028,.079),"brass",.01,Vector3(-.41,0,0))
+	_part(p,Vector3(0,-.105,.029),Vector3(.016,.068,.012),"copper",.005,Vector3(-.35,0,0))
+	Form.hose(p,[Vector3(0,-.055,-.035),Vector3(0,-.14,-.016),Vector3(0,-.163,.01),Vector3(0,-.17,.133)],.009,mats.brass,2)
+	_part(p,Vector3(0,.02,.02),Vector3(.115,.184,.367),"gunmetal_dark",.038)
+	for s in [-1,1]:
+		var fin=G.group(p,Vector3(.061*s,.022,.03))
+		fin.rotation.y=-PI*.5
+		Form.foil(fin,[[-.187,0,0,.046,.02],[-.115,.012,0,.077,.034],[.049,.013,0,.067,.037],[.153,-.008,0,.036,.026],[.19,-.02,0,.006,.003]],mats.gunmetal,2)
+		for i in 3:
+			_part(p,Vector3(.096*s,.061-.019*i,.015-i*.017),Vector3(.005,.009,.126-i*.02),"ion" if i==1 else "cream",.003,Vector3(.22,0,0))
+		_cyl(p,Vector3(.089*s,.014,-.089),.03,.024,"brass",Vector3(0,0,PI*.5))
+		_cyl(p,Vector3(.103*s,.014,-.089),.019,.009,"ion",Vector3(0,0,PI*.5))
+		_part(p,Vector3(.045*s,.107,.028),Vector3(.016,.016,.29),"brass",.006)
+
+static func _pump_frame(p):
+	# A cast iron pump casing with a loop handle and ribbed hand pad.
+	_cyl(p,Vector3(0,.013,.025),.11,.34,"gunmetal")
+	for z in [-.116,.105,.185]:_ring(p,Vector3(0,.013,z),.101,.117,"brass")
+	for j in 5:_ring(p,Vector3(0,.013,-.056+j*.026),.106,.113,"gunmetal_dark")
+	Form.hose(p,[Vector3(0,-.075,-.033),Vector3(0,-.205,-.028),Vector3(0,-.255,-.006),Vector3(0,-.279,.04),Vector3(0,-.279,.144),Vector3(0,-.248,.186),Vector3(0,-.194,.207),Vector3(0,-.047,.171)],.025,mats.copper,2)
+	_part(p,Vector3(0,-.172,.195),Vector3(.086,.177,.084),"polymer_soft",.036,Vector3(-.18,0,0))
+	_part(p,Vector3(0,-.131,.102),Vector3(.024,.058,.025),"brass",.008)
+	for i in 5:_cyl(p,Vector3(0,-.117-i*.026,.184+i*.005),.046,.01,"wood",Vector3(-.18,0,0))
+
+static func _arc_bow(root,z):
+	var shuttle=G.group(root,Vector3(0,.028,-.315))
+	var cables=[]
+	for s in [-1,1]:
+		_part(root,Vector3(.039*s,.022,-.443),Vector3(.034,.067,.488),"gunmetal",.014)
+		_part(root,Vector3(.045*s,.059,-.437),Vector3(.017,.012,.439),"cream",.005)
+		_part(root,Vector3(.058*s,.017,-.437),Vector3(.005,.012,.41),"ion",.002)
+		_cyl(root,Vector3(.038*s,-.026,-.435),.014,.436,"copper")
+		for i in 7:_ring(root,Vector3(.038*s,-.026,-.26-.018*i),.014,.021,"brass")
+		# Swept recurve limbs are mirrored about the bore. Their tips stay clear of the optic.
+		var wing=G.group(root,Vector3(0,.03,-.60))
+		wing.scale.x=s
+		Form.foil(wing,[[.024,0,0,.038,.055],[.14,.028,-.035,.049,.07],[.235,.058,-.005,.04,.059],[.333,.101,.11,.027,.045],[.415,.122,.174,.018,.038],[.467,.107,.163,.004,.006]],mats.gunmetal,2)
+		Form.foil(wing,[[.054,.036,.01,.012,.023],[.155,.075,-.017,.014,.048],[.24,.096,.01,.009,.042],[.334,.127,.105,.008,.038],[.434,.139,.172,.003,.015]],mats.cream,2)
+		Form.hose(wing,[Vector3(.035,0,.056),Vector3(.14,.025,.042),Vector3(.224,.054,.064),Vector3(.314,.092,.144),Vector3(.413,.12,.218)],.009,mats.brass,2)
+		Form.hose(wing,[Vector3(.042,-.03,.012),Vector3(.146,-.01,-.016),Vector3(.223,.018,-.007),Vector3(.336,.073,.108),Vector3(.41,.102,.174)],.006,mats.ion,2)
+		for x in [.103,.42]:
+			var hub=Vector3(x,.026,-.018) if x<.2 else Vector3(x,.127,.165)
+			for ring in [[.046,.063,"gunmetal_dark"],[.038,.077,"brass"],[.028,.082,"bore"],[.015,.088,"ion"]]:
+				_cyl(wing,hub,ring[0],ring[1],ring[2],Vector3.ZERO)
+		var end=Vector3(.424*s,.163,-.403)
+		cables.append([_cyl(root,Vector3.ZERO,.003,1.,"ion",Vector3.ZERO,8),end])
+	_cyl(shuttle,Vector3.ZERO,.059,.071,"brass")
+	_ring(shuttle,Vector3.ZERO,.057,.065,"ion")
+	_oval(root,Vector3(0,.033,-.402),Vector3(.073,.083,.15),"potato").name="ChamberBow"
+	_cyl(root,Vector3(0,.028,z+.031),.079,.062,"gunmetal_dark")
+	_crown(root,0.,.028,z,.076)
+	var action={"shuttle":shuttle,"cables":cables}
+	animate_action(action,0.,0.,0.,0.)
+	return action
+
+static func _salvage_pump(root,z):
+	var tub=G.group(root,Vector3(0,-.012,-.35))
+	tub.rotation.x=PI*.5
+	Form.lathe(tub,[[-.22,.069],[-.194,.09],[-.162,.093],[-.13,.137],[-.074,.171],[.045,.177],[.105,.156],[.141,.119],[.169,.069]],mats.gunmetal,2)
+	for band in [[-.186,.091],[-.117,.149],[.083,.168],[.14,.123]]:
+		_ring(tub,Vector3.UP*band[0],band[1]-.008,band[1]+.009,"copper",Vector3.ZERO)
+	# Port side turbine behind a domed inspection window.
+	var wheel=G.group(root,Vector3(-.18,-.016,-.364))
+	wheel.rotation.y=-PI*.5
+	for rim in [[0.,.141,.08,"brass"],[.041,.123,.02,"gunmetal_dark"],[.053,.098,.01,"bore"]]:
+		_cyl(wheel,Vector3.BACK*rim[0],rim[1],rim[2],rim[3])
+	var rotor=G.group(wheel,Vector3.BACK*.063)
+	for j in 8:
+		var fin=G.group(rotor)
+		fin.rotation.z=j*PI*.25
+		Form.foil(fin,[[.014,0,0,.003,.004],[.048,.007,0,.018,.008],[.076,.022,0,.018,.007],[.09,.033,0,.004,.002]],mats.copper if j%2 else mats.hot,2)
+		_cyl(wheel,Vector3(sin(j*PI*.25)*.112,cos(j*PI*.25)*.112,.054),.008,.009,"steel",Vector3(PI*.5,0,0),6)
+	_cyl(rotor,Vector3.ZERO,.027,.022,"brass")
+	_oval(wheel,Vector3.BACK*.054,Vector3(.21,.21,.068),"glass")
+	_ring(wheel,Vector3.BACK*.062,.095,.105,"brass")
+	for s in [-1,1]:
+		var path=[Vector3(.086*s,-.024,.082),Vector3(.137*s,-.065,.038),Vector3(.159*s,-.144,-.048),Vector3(.169*s,-.175,-.155),Vector3(.156*s,-.163,-.255),Vector3(.118*s,-.088,-.304)]
+		Form.hose(root,path,.023,mats.polymer,2)
+		for i in range(1,5):
+			var clip=_cyl(root,path[i],.028,.019,"copper",Vector3.ZERO)
+			clip.quaternion=Quaternion(Vector3.UP,(path[i+1]-path[i-1]).normalized())
+		_cyl(root,Vector3(.078*s,.121,-.342),.026,.216,"brass")
+		_cyl(root,Vector3(.078*s,.121,-.34),.029,.139,"polymer_soft")
+	_cyl(root,Vector3(0,.028,z+.048),.081,.101,"gunmetal_dark")
+	_crown(root,0.,.028,z,.084)
+	_oval(root,Vector3(.15,0,-.345),Vector3(.113,.178,.165),"potato").name="ChamberPump"
+	return {"impeller":rotor}
+
+static func animate_action(action,dt,kick,pressure,loading):
+	if action.has("shuttle"):
+		var block=action.shuttle
+		block.position.z=-.315-.324*clampf(kick*1.6+loading*.22,0.,1.)+.06*pressure
+		for pair in action.cables:
+			var delta=pair[1]-block.position
+			pair[0].position=block.position+delta*.5
+			pair[0].basis=Basis(Quaternion(Vector3.UP,delta.normalized()))*Basis.from_scale(Vector3(.003,delta.length(),.003))
+	elif action.has("impeller"):
+		var speed=action.get("speed",1.6)
+		var target=1.6+21.*kick+pressure*6.+loading*9.
+		action.speed=lerpf(speed,target,1.-exp(-dt*(22. if target>speed else 3.7)))
+		action.impeller.rotation.z+=dt*action.speed

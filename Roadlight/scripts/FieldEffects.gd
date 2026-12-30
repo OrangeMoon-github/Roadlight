@@ -83,6 +83,7 @@ static func detach(c,part,outward):
 	var pose=part.global_transform
 	var copy=part.duplicate(0)
 	part.hide()
+	for flow in copy.find_children("Exhaust","Node3D",true,false):flow.hide()
 	for mesh in copy.find_children("*","MeshInstance3D",true,false):mesh.material_overlay=null
 	var chunk=RigidBody3D.new()
 	chunk.collision_layer=0
@@ -100,7 +101,10 @@ static func detach(c,part,outward):
 	c.debris.append(chunk)
 	c.debris=c.debris.filter(func(x):return is_instance_valid(x))
 	if c.debris.size()>24:c.debris.pop_front().queue_free()
-	c.w.get_tree().create_timer(3.2).timeout.connect(chunk.queue_free)
+	var fade=c.w.get_tree().create_tween().bind_node(chunk)
+	fade.tween_interval(2.81)
+	fade.tween_property(copy,"scale",Vector3.ONE*.001,.39).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fade.tween_callback(chunk.queue_free)
 	c.impact_fx(pose.origin,22.,false,outward)
 
 static func explode(c,e):
