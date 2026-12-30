@@ -158,10 +158,13 @@ void sky() {
 			float span = min(t1 - t0, 6500.0);
 			int steps = int(clamp(ceil(span / 58.0), 38.0, 56.0));
 			float lod = clamp(log2(max(t0, 1.0) * 0.0028), 0.0, 4.5);
-			vec3 ldir = normalize(sun);
+			// Day: sun lights the cloud deck. Night: the moon becomes the cloud light source
+			// (silver rims + cool blue body), so the night sky reacts to moonlight instead of going black.
+			vec3 ldir = normalize(mix(sun, moon_dir, night_factor));
 			float cos_theta = clamp(dot(v, ldir), -0.25, 1.0);
 			float phase = 0.55 + 1.05 * henyey_greenstein(cos_theta, 0.82) + 0.32 * henyey_greenstein(cos_theta, 0.30);
 			float sun_up = smoothstep(-0.08, 0.20, ldir.y);
+			float night_k = mix(1.0, 0.24, night_factor);
 			float evo = cloud_time * cloud_style.w;
 			vec3 wind = vec3(cloud_wind.x, 0.0, cloud_wind.y) * cloud_time;
 			vec4 acc = vec4(0.0);
@@ -186,10 +189,11 @@ void sky() {
 					float sun_t = exp(-tau);
 					float powder = 1.0 - exp(-tau * 3.0);
 					vec3 amb = shade * (0.23 + 0.42 * hf + 0.10 * hf * hf);
-					vec3 direct = cloud * sun_tint * sun_t * (0.48 + 0.65 * powder) * phase * 1.62;
+					amb += moon_tint * night_factor * (0.030 + 0.075 * hf);
+					vec3 direct = cloud * sun_tint * sun_t * (0.48 + 0.65 * powder) * phase * 1.62 * night_k;
 					vec3 lit = amb + direct * sun_up;
 					// Multiple-scattering fill keeps dense cores luminous instead of muddy.
-					lit += cloud * sun_tint * pow(sun_t, 0.28) * 0.19 * sun_up;
+					lit += cloud * sun_tint * pow(sun_t, 0.28) * 0.19 * sun_up * night_k;
 					// Warm horizon bounce on the cloud base.
 					lit += horizon * 0.07 * (0.35 + 0.65 * (1.0 - hf));
 					float sigma = d * BASE_EXTINCTION;
@@ -216,8 +220,10 @@ void sky() {
 		float maria = textureLod(cloud_noise, muv * 0.16 + vec2(0.31, 0.62), 2.0).r;
 		vec3 moon_col = moon_tint * (0.88 + 0.24 * maria);
 		float mvis = smoothstep(-0.01, 0.06, v.y);
-		c += moon_tint * (0.030 * pow(max(md, 0.0), 140.0) + 0.010 * pow(max(md, 0.0), 42.0)) * night_factor * mvis;
-		c += moon_col * disc * 2.1 * night_factor * mvis;
+		// Broad moonlit sky dome + wide/medium/tight halo + crisp moon disc.
+		c += moon_tint * (0.023 * pow(max(md, 0.0), 5.0) + 0.033 * pow(max(md, 0.0), 24.0)
+			+ 0.038 * pow(max(md, 0.0), 110.0) + 0.024 * pow(max(md, 0.0), 420.0)) * night_factor * mvis;
+		c += moon_col * disc * 2.5 * night_factor * mvis;
 	}
 	COLOR = c;
 }

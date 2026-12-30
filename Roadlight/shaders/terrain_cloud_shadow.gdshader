@@ -11,6 +11,7 @@ uniform vec2 cloud_wind = vec2(11.0, -7.0);
 uniform float cloud_time = 0.0;
 uniform vec3 cloud_sun = vec3(0.45, 0.62, 0.35);
 uniform float strength = 0.46;
+uniform float night_dark : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 shade_color : source_color = vec3(0.06, 0.08, 0.13);
 varying float cloud_cov;
 
@@ -28,7 +29,10 @@ void vertex() {
 
 void fragment() {
 	float sh = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
+	// Night: a subtle deep-navy darkening over the Terrain3D meadow keeps night grass grounded,
+	// while nearby 3D grass blades and foliage are tinted via the global night_amount uniform.
+	float nd = clamp(night_dark, 0.0, 1.0) * 0.24;
 	ALBEDO = shade_color;
-	ALPHA = clamp(sh * strength, 0.0, 1.0);
+	ALPHA = clamp(max(sh * strength, nd), 0.0, 0.72);
 	if (ALPHA < 0.004) discard;
 }

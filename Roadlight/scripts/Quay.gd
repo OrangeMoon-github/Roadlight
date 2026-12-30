@@ -23,6 +23,33 @@ const FLAG_ZS=[-91.0,-61.0,-31.0,-14.0,14.0]
 static func vec(a,i):
 	return Vector3(a[i],a[i+1],a[i+2])
 
+static func _wick_centers(mesh:Mesh)->Array:
+	# Cluster wick-bulb vertices into individual lantern fixture centres. Some town/district
+	# catalogue entries include the lampglass/wick meshes but forgot their `lights` arrays,
+	# leaving visible lanterns glowing with no actual OmniLight; this recovers their positions.
+	var out:Array=[]
+	if mesh==null:return out
+	var arrays=mesh.surface_get_arrays(0)
+	if arrays.size()<=Mesh.ARRAY_VERTEX:return out
+	var verts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var sums:Array=[]
+	var counts:Array=[]
+	var rad2:=0.85*0.85
+	for v in verts:
+		var found:=-1
+		for i in sums.size():
+			var c:Vector3=sums[i]/float(counts[i])
+			if c.distance_squared_to(v)<rad2:
+				found=i;break
+		if found<0:
+			sums.append(v);counts.append(1)
+		else:
+			sums[found]+=v;counts[found]+=1
+	for i in sums.size():
+		if int(counts[i])>=2:
+			out.append((sums[i]/float(counts[i])) as Vector3)
+	return out
+
 static func build(parent:Node3D):
 	var catalog=JSON.parse_string(FileAccess.get_file_as_string(ROOT+"district.json"))
 	var finish=ShaderMaterial.new()
@@ -39,6 +66,7 @@ static func build(parent:Node3D):
 	rooms.shader=ROOMS
 	district.set_meta("rooms",rooms)
 	district.set_meta("quay_finish",finish)
+	district.set_meta("quay_panes",panes)
 	var lido=JSON.parse_string(FileAccess.get_file_as_string(LIDO+"district.json"))
 	catalog.erase("lodge")
 	catalog.merge(lido)
@@ -65,6 +93,7 @@ static func build(parent:Node3D):
 		local.position=vec(site.at,0)
 		local.rotation.y=site.yaw
 		district.add_child(local)
+		var wick_fixture_centers:Array=[]
 		for part in spec.batches:
 			var mesh=MeshInstance3D.new()
 			mesh.name=part
@@ -75,6 +104,8 @@ static func build(parent:Node3D):
 				mesh.mesh=_strip_rigid_flag_panels(src_mesh)
 			else:
 				mesh.mesh=src_mesh
+			if part=="wick":
+				wick_fixture_centers=_wick_centers(mesh.mesh)
 			mesh.material_override=panes if part=="glass" else finish
 			if part=="parallax":mesh.material_override=rooms
 			if part=="lampglass":mesh.material_override=district.get_meta("lamp_glass_mat")
@@ -170,6 +201,27 @@ static func build(parent:Node3D):
 			light.distance_fade_begin=34
 			light.distance_fade_length=14
 			local.add_child(light)
+		# Auto-repair missing fixture lights: some catalogue entries carry visible lampglass/wick
+		# meshes but no `lights` array at all (e.g. LanternRow2/3/5, SolariaGarden, villas/rows).
+		# Only when a site has NO authored lights, place matching warm OmniLights at its wick
+		# fixture centres; authored-light buildings are already covered and must not be doubled.
+		if spec.lights.is_empty():
+			var auto_added:=0
+			for wc in wick_fixture_centers:
+				if auto_added>=12:break
+				var al:=OmniLight3D.new()
+				al.name="AutoFixtureLight_%s_%d"%[str(id),auto_added]
+				al.position=wc
+				al.omni_range=5.6
+				al.light_energy=0.72
+				al.light_color=Color("ffcf90")
+				al.omni_attenuation=1.0
+				al.light_volumetric_fog_energy=.08
+				al.distance_fade_enabled=true
+				al.distance_fade_begin=34
+				al.distance_fade_length=14
+				local.add_child(al)
+				auto_added+=1
 	# fill the rounded pavement-block corner cut-outs with the same avenue asphalt so no
 	# terrain/grass wedges show between the road and the curved kerbs (seamless same material/grain)
 	var fill=_build_avenue_corner_fill(finish)

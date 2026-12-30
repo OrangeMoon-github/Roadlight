@@ -12,6 +12,10 @@ uniform vec3 cloud_sun = vec3(0.0, 1.0, 0.0);
 uniform vec4 cloud_shadow = vec4(0.0002, 0.42, 1125.0, 0.5);
 uniform vec2 cloud_wind = vec2(11.0, -7.0);
 uniform float cloud_time = 0.0;
+uniform float night_wet : hint_range(0.0, 1.0) = 0.0;
+uniform float moon_strength : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 moon_dir = vec3(-0.22, 0.36, -0.68);
+uniform vec3 moon_tint = vec3(0.62, 0.80, 1.15);
 
 varying vec2 ruv;
 varying vec3 wpos;
@@ -25,6 +29,10 @@ float wash(vec2 q) {
 	vec2 a = floor(q), b = fract(q);
 	b = b * b * (3.0 - 2.0 * b);
 	return mix(mix(hash(a), hash(a + vec2(1.0, 0.0)), b.x), mix(hash(a + vec2(0.0, 1.0)), hash(a + 1.0), b.x), b.y);
+}
+// Fine asphalt aggregate height used for wet micro-normal + roughness sparkle.
+float wet_bump(vec2 q) {
+	return wash(q * 43.0 + vec2(0.7, 2.1)) * 0.55 + wash(q * 17.3 + vec2(4.3, 1.2)) * 0.30 + wash(q * 6.1 + vec2(2.8, 0.4)) * 0.15;
 }
 float cloud_cover(vec3 p) {
 	vec3 dir = normalize(cloud_sun);
@@ -133,15 +141,55 @@ void fragment() {
 		bounce = paint * vec3(0.050, 0.055, 0.068) * grain;
 		bounce_strength = 0.75;
 	}
+	// Night wet PBR: a damp film over rough asphalt + patchy shallow puddles.
+	// Micro aggregate normal breaks lamp/SSR reflections into fine sparkle; puddles are
+	// smoother and slightly darker. Dry daytime (night_wet=0) skips all of this.
+	float wet = clamp(night_wet, 0.0, 1.0) * ((mode <= 1 || mode == 5) ? 1.0 : 0.0);
+	vec2 road_bump = vec2(0.0);
+	if (wet > 0.001) {
+		float puddle = wash(p * 0.47 + vec2(3.1, 7.3)) * 0.62 + wash(p * 1.9 + vec2(1.7, 4.2)) * 0.38;
+		puddle = smoothstep(0.34, 0.70, puddle);
+		float wetness = wet * (0.62 + 0.38 * puddle);
+		col *= 1.0 - mix(0.22, 0.34, puddle) * wetness;
+		float micro = wash(p * 53.0 + vec2(1.3, 3.7));
+		float rough_wet = mix(0.38 + 0.12 * micro, 0.16 + 0.08 * (1.0 - puddle), puddle);
+		rough = mix(rough, rough_wet + 0.07 * (micro - 0.5), wetness);
+		// finite-difference aggregate micro-normal (fades with screen footprint to avoid shimmer)
+		float e = 0.035;
+		float bh = wet_bump(p);
+		vec2 bg = vec2(wet_bump(p + vec2(e, 0.0)) - bh, wet_bump(p + vec2(0.0, e)) - bh) / e;
+		float fp = length(fwidth(p));
+		float fade = 1.0 - smoothstep(0.07, 0.45, fp);
+		road_bump = vec2(-bg.x, -bg.y) * (0.010 + 0.006 * (1.0 - puddle)) * wetness * (0.35 + 0.65 * fade);
+	}
 	float cover = cloud_cover(wpos);
 	float shade = 1.0 - 0.18 * cloud_shadow.w * cover;
 	cover = clamp(cover, 0.0, 1.0);
-	// explicit up normal so the road always receives the same sun/sky lighting as the Quay ground
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	// explicit up normal (+ wet aggregate micro-normal) so the road always receives the same
+	// sun/sky lighting as the Quay ground while wet highlights sparkle
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(road_bump.x, 1.0, road_bump.y)), 0.0)).xyz);
 	ALBEDO = col * base_tint * shade;
-	ROUGHNESS = clamp(rough, 0.62, 0.99);
-	METALLIC = 0.04;
-	SPECULAR = 0.5;
+	ROUGHNESS = clamp(rough, 0.095, 0.99);
+	METALLIC = mix(0.04, 0.07, wet);
+	SPECULAR = mix(0.5, 0.56, wet);
+	// Moonlight specular path on paved roads: a cool silver-blue reflection streak toward the
+	// moon, broken up by the wet aggregate micro-normal and boosted on wetter puddle patches.
+	vec3 moon_spec = vec3(0.0);
+	if (moon_strength > 0.001 && (mode <= 1 || mode == 5)) {
+		vec3 vw = normalize(CAMERA_POSITION_WORLD - wpos);
+		vec3 md = normalize(moon_dir);
+		vec3 rn = normalize(vec3(road_bump.x * 2.0, 1.0, road_bump.y * 2.0));
+		vec3 rd = reflect(-vw, rn);
+		float rmd = max(dot(rd, md), 0.0);
+		float micro = wash(p * 53.0 + vec2(1.3, 3.7));
+		float sparkle = 0.50 + 0.50 * micro;
+		float broad = pow(rmd, 4.0) * 0.055;
+		float mid = pow(rmd, 24.0) * 0.16;
+		float crisp = pow(rmd, 120.0) * 0.45 * sparkle;
+		float graze = 0.55 + 0.45 * (1.0 - clamp(dot(rn, vw), 0.0, 1.0));
+		float wet_boost = mix(0.55, 1.30, clamp(wet, 0.0, 1.0));
+		moon_spec = moon_tint * moon_strength * wet_boost * graze * (broad + mid + crisp) * 0.82;
+	}
 	// quay-style restrained sky bounce keeps dark enamel paint readable (also cloud-shadowed)
-	EMISSION = bounce * bounce_strength * base_tint * shade;
+	EMISSION = bounce * bounce_strength * base_tint * shade + moon_spec;
 }

@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float night_amount;
 render_mode cull_disabled, blend_mix, depth_draw_always;
 // Stylised lake / sea / tarn / river water.
 // - Real geometric wave displacement in the vertex shader (camera-following tessellated water
@@ -773,8 +774,11 @@ void fragment() {
 	if (alpha < 0.012) discard;
 	ALPHA = alpha;
 	vec3 foam_rgb = vec3(0.985, 0.992, 0.985) * (0.97 + 0.05 * foam_lace);
-	ALBEDO = mix(water_col * (1.0 - F_eff * 0.40), foam_rgb, foam);
-	EMISSION = refl_col * F_eff * (1.0 - foam) * 0.80 + foam_rgb * foam * 0.30;
+	// Night: deep navy moonlit water instead of glowing teal body; keep cool sky/moon reflection.
+	float nw = clamp(night_amount, 0.0, 1.0);
+	vec3 body_n = mix(water_col * (1.0 - F_eff * 0.40), water_col * vec3(0.30, 0.40, 0.58) + vec3(0.0, 0.002, 0.008), nw);
+	ALBEDO = mix(body_n, foam_rgb * mix(1.0, 0.55, nw), foam);
+	EMISSION = refl_col * F_eff * (1.0 - foam) * mix(1.0, 0.58, nw) + foam_rgb * foam * 0.30 * mix(1.0, 0.50, nw);
 	ROUGHNESS = clamp(mix(0.42, 0.86, foam) - wake_crest * wake_depth * 0.07, 0.28, 0.90);
 	if (fountain) {
 		ROUGHNESS = mix(.145,.58,foam);

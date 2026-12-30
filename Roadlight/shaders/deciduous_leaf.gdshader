@@ -1,4 +1,8 @@
 shader_type spatial;
+global uniform float night_amount;
+global uniform vec3 night_moon_dir;
+global uniform vec3 night_moon_color;
+global uniform vec3 night_sky_color;
 render_mode cull_disabled, depth_draw_opaque;
 
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -68,7 +72,16 @@ void fragment() {
 	vec3 paint = leaf.rgb * leaf_tint * COLOR.rgb;
 	float cloud_shade = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
 	paint *= mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
-	ALBEDO = paint * vec3(0.56,0.84,1.04) + vec3(0.001,0.018,0.045);
+	ALBEDO = (paint * vec3(0.56,0.84,1.04) + vec3(0.001,0.018,0.045)) * mix(vec3(1.0), vec3(0.58, 0.70, 0.84), clamp(night_amount, 0.0, 1.0) * 0.72);
+	// Translucent night fill: canopy leaves scatter moonlit sky (soft fill on top/rim) and
+	// moonlight (through thin/gappy leaf patches) so crowns never collapse to dead black.
+	vec3 nw_fill = normalize((INV_VIEW_MATRIX * vec4(normalize(NORMAL), 0.0)).xyz);
+	vec3 md_fill = normalize(night_moon_dir);
+	float wrap_m = clamp(dot(nw_fill, md_fill) * 0.5 + 0.5, 0.0, 1.0);
+	float up_m = clamp(nw_fill.y * 0.5 + 0.5, 0.0, 1.0);
+	float trans_m = 0.50 + 0.50 * wash;
+	EMISSION = ALBEDO * night_amount * (night_sky_color * (0.35 + 0.65 * up_m)
+		+ night_moon_color * (0.10 + 0.90 * pow(wrap_m, 1.5)) * trans_m) * 0.62;
 	ROUGHNESS = 0.93;
 	SPECULAR = 0.04;
 }
@@ -81,9 +94,20 @@ void light() {
 	float cloud_vis = 1.0 - 0.62 * clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
 	vec3 key = vec3(.11,.19,.22) + (vec3(.91,.43,.13)*broad + vec3(.64,.23,.04)*tips) * cloud_vis;
 	key += backlight_tint*vec3(1.75,.92,.14)*through*(.46+wash) * cloud_vis;
-	// Approximate the diffuse sky bounce between thin leaves. Keep local
-	// lamps fully occluded and retain strong shade inside the crown.
-	float fill = LIGHT_IS_DIRECTIONAL ? 0.13 + 0.19*broad : 0.0;
-	vec3 transmitted = mix(vec3(fill)*vec3(.54,.93,1.23),vec3(1.),ATTENUATION);
-	DIFFUSE_LIGHT += key*LIGHT_COLOR*transmitted/PI;
+	float nk = LIGHT_IS_DIRECTIONAL ? clamp(night_amount, 0.0, 1.0) : 0.0;
+	// Directional sun/moon light seeps through the canopy: even canopy-shadowed leaves
+	// receive a translucent fraction instead of going pitch black; local lamps stay occluded.
+	float fill = LIGHT_IS_DIRECTIONAL ? 0.10 + 0.14*broad : 0.0;
+	float sh_t = LIGHT_IS_DIRECTIONAL ? mix(mix(0.10, 0.26, nk), 1.0, ATTENUATION) : ATTENUATION;
+	vec3 transmitted = mix(vec3(fill)*vec3(.54,.93,1.23),vec3(1.),sh_t);
+	// Backlight/rim through thin leaves: cool silvery-blue for moon, warm-green for sun.
+	vec3 back_col = mix(backlight_tint*vec3(1.75,.92,.14), vec3(0.62, 0.86, 1.32), nk * 0.82);
+	key += back_col * through * (0.46 + wash) * cloud_vis * (1.0 + nk * 0.30);
+	// Gap/dapple light: thin / brighter leaf patches transmit scattered moon/sun light.
+	float gap = smoothstep(0.32, 0.86, wash);
+	key += mix(backlight_tint*vec3(0.42,0.36,0.16), vec3(0.38, 0.56, 0.82), nk) * (0.10 + 0.26 * gap) * sh_t * cloud_vis * (1.0 + nk * 0.35);
+	// Local lamps are toned down on foliage so warm street lamps don't turn leaves neon lime.
+	float local_k = LIGHT_IS_DIRECTIONAL ? 1.0 : 0.40;
+	vec3 local_tint = LIGHT_IS_DIRECTIONAL ? vec3(1.0) : vec3(1.10, 0.88, 0.58);
+	DIFFUSE_LIGHT += key*LIGHT_COLOR*transmitted/PI*local_k*local_tint;
 }

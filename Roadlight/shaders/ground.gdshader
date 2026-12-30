@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float night_amount;
 // Terrain. COLOR carries masks, not colour: r = tall-grass corridor, g = bare
 // earth, b = sand. Short grass, thatch, earth and sand are all built here from
 // the shared noise, so the ground holds up at walking distance.
@@ -60,7 +61,7 @@ void fragment() {
 	c = mix(c, sand, COLOR.b);
 	// The cloud dims the ground as a whole; the blades cut only their direct light.
 	float csh = clamp(cloud_shadow.w * cloud_cover(wpos), 0.0, 1.0);
-	ALBEDO = c * (1.0 - 0.55 * csh) * mix(vec3(1.0), vec3(0.68, 0.76, 0.90), csh * 0.7);
+	ALBEDO = c * (1.0 - 0.55 * csh) * mix(vec3(1.0), vec3(0.68, 0.76, 0.90), csh * 0.7) * mix(vec3(1.0), vec3(0.58, 0.70, 0.84), clamp(night_amount, 0.0, 1.0) * 0.72);
 	float rough = mix(0.93, 0.9, COLOR.g);
 	rough = mix(rough, mix(0.84, 0.22, wet), COLOR.b);
 	ROUGHNESS = rough;

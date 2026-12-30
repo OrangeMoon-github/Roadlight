@@ -1,4 +1,8 @@
 shader_type spatial;
+global uniform float night_amount;
+global uniform vec3 night_moon_dir;
+global uniform vec3 night_moon_color;
+global uniform vec3 night_sky_color;
 render_mode cull_disabled, depth_draw_opaque;
 // Distant Y-billboard LOD for our 3D trees (baked from the current meshes into an albedo/alpha atlas).
 // Single camera-facing quad (no crossed-plane overdraw/wing silhouette), edge-bled atlas RGB (no dark
@@ -61,7 +65,7 @@ void fragment() {
 	ALPHA = tx.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	float cloud_shade = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
-	ALBEDO = tx.rgb * canopy_tint * mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
+	ALBEDO = tx.rgb * canopy_tint * mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade) * mix(vec3(1.0), vec3(0.58, 0.70, 0.84), clamp(night_amount, 0.0, 1.0) * 0.72);
 	ROUGHNESS = 0.93;
 	METALLIC = 0.0;
 	SPECULAR = 0.04;
@@ -75,6 +79,14 @@ void fragment() {
 	float sy = clamp(dot(d, cam_up) / rad, -1.0, 1.0);
 	float nz = sqrt(max(0.24, 1.02 - 0.52 * sx * sx - 0.36 * sy * sy));
 	NORMAL = normalize(vec3(sx * 0.58, sy * 0.34 + 0.42, nz * 0.86));
+	// Matching night translucent fill for distant canopies (sky dome + wrapped moonlight).
+	vec3 nw_fill = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 md_fill = normalize(night_moon_dir);
+	float wrap_m = clamp(dot(nw_fill, md_fill) * 0.5 + 0.5, 0.0, 1.0);
+	float up_m = clamp(nw_fill.y * 0.5 + 0.5, 0.0, 1.0);
+	float trans_m = 0.50 + 0.50 * clamp(tx.g * 1.8, 0.0, 1.0);
+	EMISSION = ALBEDO * night_amount * (night_sky_color * (0.35 + 0.65 * up_m)
+		+ night_moon_color * (0.10 + 0.90 * pow(wrap_m, 1.5)) * trans_m) * 0.62;
 }
 
 void light() {
@@ -88,10 +100,17 @@ void light() {
 	float cloud_vis = 1.0 - 0.60 * clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
 	vec3 key = vec3(0.11, 0.19, 0.22) + (vec3(0.91, 0.43, 0.13) * broad + vec3(0.64, 0.23, 0.04) * tips) * cloud_vis;
 	key += vec3(0.86, 1.0, 0.68) * vec3(1.75, 0.92, 0.14) * through * (0.46 + 0.5) * cloud_vis;
-	float fill = LIGHT_IS_DIRECTIONAL ? 0.13 + 0.19 * broad : 0.0;
-	vec3 transmitted = mix(vec3(fill) * vec3(0.54, 0.93, 1.23), vec3(1.0), ATTENUATION);
-	DIFFUSE_LIGHT += key * LIGHT_COLOR * transmitted / PI;
+	float nk = LIGHT_IS_DIRECTIONAL ? clamp(night_amount, 0.0, 1.0) : 0.0;
+	float fill = LIGHT_IS_DIRECTIONAL ? 0.10 + 0.14 * broad : 0.0;
+	float sh_t = LIGHT_IS_DIRECTIONAL ? mix(mix(0.10, 0.26, nk), 1.0, ATTENUATION) : ATTENUATION;
+	vec3 transmitted = mix(vec3(fill) * vec3(0.54, 0.93, 1.23), vec3(1.0), sh_t);
+	vec3 back_col = mix(vec3(0.86, 1.0, 0.68) * vec3(1.75, 0.92, 0.14), vec3(0.62, 0.86, 1.32), nk * 0.82);
+	key += back_col * through * 0.96 * cloud_vis * (1.0 + nk * 0.30);
+	key += mix(vec3(0.42, 0.36, 0.16), vec3(0.38, 0.56, 0.82), nk) * (0.10 + 0.26 * 0.55) * sh_t * cloud_vis * (1.0 + nk * 0.35);
+	float local_k = LIGHT_IS_DIRECTIONAL ? 1.0 : 0.46;
+	vec3 local_tint = LIGHT_IS_DIRECTIONAL ? vec3(1.0) : vec3(1.10, 0.88, 0.58);
+	DIFFUSE_LIGHT += key * LIGHT_COLOR * transmitted / PI * local_k * local_tint;
 	vec3 hv = normalize(LIGHT + VIEW);
 	float nh = max(dot(n, hv), 0.0);
-	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * pow(nh, 12.0) * 0.025 * vec3(1.04, 1.02, 0.82) * cloud_vis;
+	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * pow(nh, 12.0) * 0.025 * vec3(1.04, 1.02, 0.82) * cloud_vis * local_k;
 }

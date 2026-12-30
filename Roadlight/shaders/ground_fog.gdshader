@@ -10,14 +10,25 @@ uniform float height_falloff = 3.4;
 uniform float ground_y = 0.0;
 uniform vec2 center = vec2(0.0);
 uniform vec2 half_size = vec2(10.0);
+uniform sampler2D height_tex : filter_linear, repeat_disable;
+uniform vec4 map_rect = vec4(-7950.0, -2912.5, 0.0000625, 0.0001);
 uniform float drift = 0.0;
 uniform vec2 wind = vec2(11.0, -7.0);
 uniform vec3 fog_tint : source_color = vec3(0.62, 0.71, 0.88);
 uniform float self_glow = 0.0;
+uniform float moon_glow = 0.0;
+uniform vec3 moon_tint : source_color = vec3(0.62, 0.74, 1.0);
 
 void fog() {
 	vec3 p = WORLD_POSITION;
-	float h = max(p.y - ground_y, 0.0);
+	// Follow the actual terrain heightfield so fog hugs slopes and terraces across every town
+	// (Lido hillside, Riva harbour, Borgo old town) instead of floating at a fixed local y.
+	vec2 h_uv = (p.xz - map_rect.xy) * map_rect.zw;
+	float base_y = ground_y;
+	if (h_uv.x > 0.001 && h_uv.x < 0.999 && h_uv.y > 0.001 && h_uv.y < 0.999) {
+		base_y = texture(height_tex, h_uv).r;
+	}
+	float h = max(p.y - base_y, 0.0);
 	// exponential settling towards the pavement (denser low, thin above roofline/eye height)
 	float settle = exp(-h / max(height_falloff, 0.05));
 	float hug = exp(-h / max(height_falloff * 0.34, 0.05));
@@ -34,5 +45,9 @@ void fog() {
 	float dens = amount * density * layers * edge * (0.56 + 0.54 * wisp);
 	DENSITY = max(dens, 0.0);
 	ALBEDO = fog_tint;
-	EMISSION = fog_tint * self_glow * amount * layers * edge;
+	// Moonlight caught by the ground mist: cool blue scatter across the low fog layers,
+	// stronger near the dense ground-hugging wisps; lets moonlight visibly light the fog.
+	float moon_layer = (hug * 0.62 + settle * 0.38) * (0.45 + 0.55 * wisp);
+	EMISSION = fog_tint * self_glow * amount * layers * edge
+		+ moon_tint * moon_glow * amount * moon_layer * edge;
 }

@@ -1,4 +1,8 @@
 shader_type spatial;
+global uniform float night_amount;
+global uniform vec3 night_moon_dir;
+global uniform vec3 night_moon_color;
+global uniform vec3 night_sky_color;
 render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
 // Hand-painted fir needle-spray cards for the 3D Lakeside conifers.
 // Canopy-shaped normals + wrap/backlight; wind sway matches fir_bark.
@@ -64,7 +68,14 @@ void fragment() {
 	c *= COLOR.rgb;
 	float cloud_shade = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
 	c *= mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
-	ALBEDO = c;
+	ALBEDO = c * mix(vec3(1.0), vec3(0.58, 0.70, 0.84), clamp(night_amount, 0.0, 1.0) * 0.72);
+	vec3 nw_fill = normalize((INV_VIEW_MATRIX * vec4(normalize(NORMAL), 0.0)).xyz);
+	vec3 md_fill = normalize(night_moon_dir);
+	float wrap_m = clamp(dot(nw_fill, md_fill) * 0.5 + 0.5, 0.0, 1.0);
+	float up_m = clamp(nw_fill.y * 0.5 + 0.5, 0.0, 1.0);
+	float trans_m = 0.45 + 0.55 * clamp(tx.g * 1.6, 0.0, 1.0);
+	EMISSION = ALBEDO * night_amount * (night_sky_color * (0.35 + 0.65 * up_m)
+		+ night_moon_color * (0.10 + 0.90 * pow(wrap_m, 1.5)) * trans_m) * 0.62;
 	ROUGHNESS = 0.84;
 	METALLIC = 0.0;
 	SPECULAR = 0.20;
@@ -75,8 +86,14 @@ void light() {
 	float d = dot(n, LIGHT);
 	float wrap = 0.30 + 0.70 * smoothstep(-0.42, 0.58, d);
 	float cloud_vis = 1.0 - 0.58 * clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * wrap * ATTENUATION / PI * cloud_vis;
-	// light bleeding through the needles when backlit
+	float local_k = LIGHT_IS_DIRECTIONAL ? 1.0 : 0.46;
+	vec3 local_tint = LIGHT_IS_DIRECTIONAL ? vec3(1.0) : vec3(1.08, 0.90, 0.62);
+	float nk = LIGHT_IS_DIRECTIONAL ? clamp(night_amount, 0.0, 1.0) : 0.0;
+	float sh_t = LIGHT_IS_DIRECTIONAL ? mix(mix(0.12, 0.28, nk), 1.0, ATTENUATION) : ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR * wrap * sh_t / PI * cloud_vis * local_k * local_tint;
+	// light bleeding through the needles when backlit / through sparse needle gaps
 	float back = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 2.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * vec3(0.80, 0.93, 0.80) * back * 0.13 * ATTENUATION / PI * cloud_vis;
+	vec3 back_col = mix(vec3(0.80, 0.93, 0.80), vec3(0.56, 0.80, 1.26), nk * 0.85);
+	DIFFUSE_LIGHT += LIGHT_COLOR * back_col * back * (0.13 + nk * 0.16) * sh_t / PI * cloud_vis * local_k;
+	DIFFUSE_LIGHT += LIGHT_COLOR * mix(vec3(0.30, 0.34, 0.18), vec3(0.28, 0.42, 0.62), nk) * sh_t * (0.08 + 0.05 * nk) * cloud_vis / PI * local_k;
 }

@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform float night_amount;
 // Billboard grass cards using the SAME unified green-gold mass, gradient and sunlight model as the
 // near blades. No per-card colour tiers or outlines: cards fade into one another and into the near
 // 3D blades; only sunlight glints / warm translucency (and a gentle far contrast flattening that
@@ -112,12 +113,16 @@ void fragment() {
 	c *= 1.0 - 0.20 * cloud_shadow.w * cover;
 	float cs=clamp(cloud_shadow.w*cover,0.0,1.0);
 	c *= mix(vec3(1.0), vec3(0.70,0.78,0.92), cs*0.55);
-	ALBEDO = c;
+	ALBEDO = c * mix(vec3(1.0), vec3(0.56, 0.70, 0.90), clamp(night_amount, 0.0, 1.0) * 0.66);
 	ROUGHNESS = 0.53;
 	SPECULAR = 0.46;
 	METALLIC = 0.0;
 }
 void light() {
+	float local_k = LIGHT_IS_DIRECTIONAL ? 1.0 : 0.52;
+	// The directional light at night is the moon: boost cool silver-blue blade tips,
+	// backlit glow and glints so moonlit grass reads clearly against the dark ground.
+	float moon_k = LIGHT_IS_DIRECTIONAL ? clamp(night_amount, 0.0, 1.0) : 0.0;
 	// Same sunlight model as near blades: soft diffuse mass + selective directional glints + warm translucency.
 	vec3 n = normalize(card_nrm);
 	float d = dot(n, LIGHT);
@@ -128,10 +133,13 @@ void light() {
 	float open = 0.62 + 0.38 * smoothstep(0.0, 0.55, uv);
 	float tip = smoothstep(0.38, 0.96, uv);
 	float backv = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 1.35);
-	vec3 trans = LIGHT_COLOR * vec3(1.10, 1.06, 0.68);
-	DIFFUSE_LIGHT += LIGHT_COLOR * f * open * sun / PI;
-	DIFFUSE_LIGHT += trans * (backv * 0.30 + 0.045) * tip * sun * 0.45 / PI;
-	DIFFUSE_LIGHT += trans * gust * tip * 0.032 * sun;
+	vec3 trans = LIGHT_COLOR * mix(vec3(1.10, 1.06, 0.68), vec3(0.66, 0.86, 1.58), moon_k);
+	float moon_boost = 1.0 + moon_k * 0.34;
+	float moon_rim_boost = 1.0 + moon_k * 0.52;
+	DIFFUSE_LIGHT += LIGHT_COLOR * f * open * sun / PI * local_k * moon_boost;
+	DIFFUSE_LIGHT += trans * (backv * 0.30 + 0.045) * tip * sun * 0.45 / PI * local_k * moon_rim_boost;
+	DIFFUSE_LIGHT += vec3(0.46, 0.66, 1.05) * LIGHT_COLOR * moon_k * tip * (0.35 + 0.65 * f) * sun * 0.045 / PI * local_k;
+	DIFFUSE_LIGHT += trans * gust * tip * 0.032 * sun * local_k;
 	vec3 h = normalize(LIGHT + VIEW);
 	float nh = max(dot(n, h), 0.0);
 	float facing = smoothstep(0.05, 0.62, d);
@@ -139,5 +147,6 @@ void light() {
 	float soft = pow(nh, 7.0) * 0.038;
 	float crisp = pow(nh, 30.0) * (0.12 + 0.88 * leaf_sel) * smoothstep(0.44, 0.92, uv) * 0.34;
 	float glint = (soft + facing * crisp) * open;
-	SPECULAR_LIGHT += LIGHT_COLOR * sun * glint * vec3(1.05, 1.02, 0.78) * 0.50;
+	vec3 glint_tint = mix(vec3(1.05, 1.02, 0.78), vec3(0.68, 0.86, 1.42), moon_k);
+	SPECULAR_LIGHT += LIGHT_COLOR * sun * glint * glint_tint * 0.50 * local_k * (1.0 + moon_k * 0.90);
 }

@@ -2,12 +2,19 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 varying vec3 local;
 varying vec3 normal_local;
+varying vec3 world_pos;
+varying vec3 world_n;
 varying flat float finish;
 
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform vec4 cloud_shadow = vec4(0.000052, 0.40, 2250.0, 0.72);
 uniform vec2 cloud_wind = vec2(11.0, -7.0);
 uniform float local_hour = 9.0;
+uniform float night_wet : hint_range(0.0, 1.0) = 0.0;
+uniform float night : hint_range(0.0, 1.0) = 0.0;
+uniform float moon_amount : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 moon_dir = vec3(-0.22, 0.36, -0.68);
+uniform vec3 moon_tint = vec3(0.50, 0.70, 1.08);
 uniform float cloud_time = 0.0;
 uniform vec3 cloud_sun = vec3(0.45, 0.62, 0.35);
 varying float cloud_cov;
@@ -29,6 +36,9 @@ float wash(vec2 q){
     b=b*b*(3.0-2.0*b);
     return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.0),b.x),b.y);
 }
+float road_bump_h(vec2 q){
+    return wash(q*43.0+vec2(0.7,2.1))*0.55+wash(q*17.3+vec2(4.3,1.2))*0.30+wash(q*6.1+vec2(2.8,0.4))*0.15;
+}
 void vertex(){
     if(UV.x>12.5 && UV.x<14.5){
         vec3 centre=vec3(0.,19.331,-3.27);
@@ -41,6 +51,8 @@ void vertex(){
     local=VERTEX;
     normal_local=NORMAL;
     finish=UV.x;
+    world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+    world_n=normalize((MODEL_MATRIX*vec4(NORMAL,0.0)).xyz);
     cloud_cov=cloud_cover_at((MODEL_MATRIX*vec4(VERTEX,1.0)).xyz);
 }
 void fragment(){
@@ -54,6 +66,8 @@ void fragment(){
     float rough=.63;
     float metal=.04;
     float glow=.0;
+    vec2 road_bump=vec2(0.0);
+    float road_wetness=0.0;
     if(finish_id==1.){
         rough=.315+tooth*.065;
         metal=.52;
@@ -184,13 +198,115 @@ void fragment(){
         NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*vec3(edge.x*bevel.x,0.,edge.y*bevel.y)*.47*lod);
         rough=.64+.14*mortar;
     }else if(finish_id==8.){
+        // Lakeside/Quay avenue asphalt (Quay ground mesh overrides the road_current ribbon):
+        // port the same wet PBR film/puddles, aggregate micro-normal and moonlight highlight
+        // used by road_current so Lakeside and the other towns share one road look.
         grain+=.12*(wash(p*77.)-.5);
         rough=.87;
+        float rwet=clamp(night_wet,0.0,1.0);
+        if(rwet>0.001){
+            float pd=wash(p*0.47+vec2(3.1,7.3))*0.62+wash(p*1.9+vec2(1.7,4.2))*0.38;
+            pd=smoothstep(0.34,0.70,pd);
+            float rw=rwet*(0.62+0.38*pd);
+            paint*=1.0-mix(0.20,0.31,pd)*rw;
+            float micro=wash(p*53.0+vec2(1.3,3.7));
+            float rgh=mix(0.32+0.10*micro,0.085+0.055*(1.0-pd),pd);
+            rough=mix(rough,rgh+0.07*(micro-0.5),rw);
+            float e=0.035;
+            float bh=road_bump_h(p);
+            vec2 bg=vec2(road_bump_h(p+vec2(e,0.0))-bh,road_bump_h(p+vec2(0.0,e))-bh)/e;
+            float fp=length(fwidth(p));
+            float fade=1.0-smoothstep(0.07,0.45,fp);
+            road_bump=vec2(-bg.x,-bg.y)*(0.010+0.006*(1.0-pd))*rw*(0.35+0.65*fade);
+            road_wetness=rw;
+        }
     }else if(finish_id==10.){rough=.21;}
+    if(finish_id==8.){
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*vec3(road_bump.x,0.0,road_bump.y));
+    }
+    // Night damp sheen: masonry/trim pick up subtle warm glints from lamps and shop windows,
+    // with slightly darker damp patches and base runoff; daytime (night_wet=0) is unchanged.
+    float wet=clamp(night_wet,0.0,1.0);
+    if(finish_id!=8. && wet>0.001){
+        bool masonry=finish_id==3.||finish_id==7.||finish_id==18.||finish_id==19.||finish_id==20.||finish_id==21.;
+        bool trim=finish_id==1.||finish_id==12.||finish_id==15.;
+        float wet_k=wet*(masonry?.55:(trim?.78:.24));
+        rough*=mix(1.0,.70,wet_k);
+        float up=clamp(normal_local.y,0.,1.);
+        rough=mix(rough,rough*.55,up*wet*.38);
+        float damp=wet*(.10+.16*(1.-smoothstep(0.,3.2,local.y)))*(.52+.48*wash(p*1.9+vec2(2.,5.)));
+        paint*=1.-.22*damp;
+        grain*=1.+.055*wet*(wash(p*17.)-.5);
+    }
     // Restrained sky bounce keeps dark enamel readable in the shaded arcade.
     float cloud_shade=clamp(cloud_cov*cloud_shadow.w,0.0,1.0);
     ALBEDO=paint*grain*mix(.5,1.,UV.y)*mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
-    ROUGHNESS=rough;
+    // Moonlight on roofs / top ledges / metal trim: a cool silver-blue sheen and grazing rim
+    // keyed to the actual moon direction, stronger on roof-like finishes and up-facing slopes.
+    float ma=clamp(moon_amount,0.,1.);
+    vec3 moon_extra=vec3(0.0);
+    if(ma>0.001 && finish_id==8.){
+        // Moonlight specular path on Lakeside Quay asphalt, identical to road_current.
+        vec3 vw_r=normalize(CAMERA_POSITION_WORLD-world_pos);
+        vec3 md_r=normalize(moon_dir);
+        vec3 rn=normalize(vec3(road_bump.x*2.0,1.0,road_bump.y*2.0));
+        vec3 rd=reflect(-vw_r,rn);
+        float rmd=max(dot(rd,md_r),0.0);
+        float micro=wash(p*53.0+vec2(1.3,3.7));
+        float sparkle=0.50+0.50*micro;
+        float rb=pow(rmd,4.0)*0.055;
+        float rm=pow(rmd,24.0)*0.16;
+        float rc=pow(rmd,120.0)*0.45*sparkle;
+        float graze=0.55+0.45*(1.0-clamp(dot(rn,vw_r),0.0,1.0));
+        float wet_boost=mix(0.55,1.30,clamp(road_wetness,0.0,1.0));
+        moon_extra+=vec3(0.62,0.80,1.15)*ma*wet_boost*graze*(rb+rm+rc)*0.82;
+    }else if(ma>0.001){
+        vec3 nw=normalize(world_n);
+        vec3 vw=normalize(CAMERA_POSITION_WORLD-world_pos);
+        vec3 md=normalize(moon_dir);
+        float ndl=max(dot(nw,md),0.0);
+        float up=smoothstep(0.08,0.78,nw.y);
+        bool roofish=finish_id==4.||finish_id==7.||finish_id==10.||finish_id==12.||finish_id==15.||finish_id==1.||finish_id==16.;
+        bool emissive_finish=finish_id==2.||finish_id==9.||finish_id==11.||finish_id==22.;
+        // Keep the moon sheen on roofs / roof trim only: walls, paving and emissive panels stay
+        // governed by their normal lighting so the whole street doesn't turn white-blue.
+        float roof_w=roofish?1.0:(emissive_finish?0.0:0.025);
+        float top_w=clamp(up*0.95+(roofish?0.24:0.0),0.0,1.0);
+        float rim=pow(1.0-clamp(dot(nw,vw),0.0,1.0),2.4);
+        vec3 r=reflect(-vw,nw);
+        float rmd=max(dot(r,md),0.0);
+        float moon_glint=pow(rmd,8.0)*0.26+pow(rmd,64.0)*0.72;
+        vec3 moon_l=moon_tint*ma*roof_w;
+        // Cool moonlit-sky wash on roof slopes even when they face away from the moon disc,
+        // plus directional moon wash, grazing rim and specular reflection toward the moon.
+        float sky_moon=(0.065+0.18*top_w)*(0.40+0.60*up);
+        float wash_w=(0.085+0.26*top_w)*(0.30+0.70*ndl);
+        float rim_w=(0.05+0.16*top_w)*rim*(0.40+0.60*ndl);
+        float glint_w=moon_glint*(0.42+0.58*rim)*(0.62+0.55*wet);
+        // Subtle cool film sheen independent of dark roof paint albedo.
+        float broad_sheen=(0.014+0.046*top_w)*(0.45+0.55*up);
+        moon_extra+=paint*grain*moon_l*(sky_moon+wash_w+rim_w);
+        moon_extra+=vec3(0.54,0.74,1.06)*moon_l*broad_sheen;
+        moon_extra+=vec3(0.60,0.80,1.12)*moon_l*glint_w*0.85;
+    }
+    ROUGHNESS=clamp(rough,0.08,1.0);
     METALLIC=metal;
-    EMISSION=paint*(glow+vec3(.092,.096,.118)*grain);
+    // Constant sky-bounce emission is a subtle daytime lift, but at night it made whole facades
+    // glow uniformly. Fade it almost out at night and let local lamps/windows carve the facade;
+    // lit signs/windows keep (and slightly gain) their emissive glow instead.
+    float nfac=clamp(night,0.,1.);
+    float sky_bounce=mix(1.0,0.09,nfac);
+    glow*=1.0+0.30*nfac;
+    // Deep-blue moonlit sky hemisphere fill: unlit / shadow-side walls read as deep navy blue
+    // instead of dead black, while window/sign emissive finishes get only a faint veil.
+    vec3 blue_sky_fill=vec3(0.0);
+    if(nfac>0.001){
+        vec3 nw_s=normalize(world_n);
+        bool emis_s=finish_id==2.||finish_id==9.||finish_id==11.||finish_id==22.;
+        float up_s=clamp(nw_s.y*0.5+0.5,0.,1.);
+        float h_fill=0.72+0.28*smoothstep(0.,6.5,local.y);
+        float sky_k=emis_s?0.14:1.0;
+        blue_sky_fill=vec3(0.0048,0.0105,0.0270)*nfac*sky_k*mix(0.62,1.05,up_s)*h_fill;
+    }
+    EMISSION=paint*(glow+vec3(.092,.096,.118)*grain*sky_bounce)+moon_extra+blue_sky_fill;
 }

@@ -4,6 +4,30 @@ extends RefCounted
 ## Painted metal is used for the chunky rounded trims / frames / structures that define the new style.
 const TEX="res://assets/textures/building/"
 static var _cache={}
+static var _night_applied:float=-1.0
+static func night_fill_active()->bool:
+	for k in _cache:
+		var m=_cache[k]
+		if m is StandardMaterial3D and m.emission_enabled:return true
+	return false
+
+static func apply_night_fill(amount:float)->void:
+	# Deep-blue night sky fill for hand-painted StandardMaterial buildings (Tussock/Southfield/
+	# TownArch): lifts unlit walls/roofs that would otherwise collapse to near-black while
+	# staying additive/subtle on lamp-lit faces. Disabled by day.
+	var a:=clampf(amount,0.0,1.0)
+	if absf(a-_night_applied)<0.004:return
+	_night_applied=a
+	for k in _cache:
+		var m=_cache[k]
+		if m is StandardMaterial3D:
+			var sm:StandardMaterial3D=m
+			if a>0.001:
+				sm.emission_enabled=true
+				sm.emission=Color("1e3566")
+				sm.emission_energy_multiplier=0.15*a
+			else:
+				sm.emission_enabled=false
 
 static func fetch(key:String,prefix:String,col:Color,uv:float,normal_scale:float,spec:float=0.35,metallic:float=0.0,rim:float=0.0,clearcoat:float=0.0)->StandardMaterial3D:
 	var ck=key+"|"+prefix+"|"+col.to_html(false)+"|"+str(uv)+"|"+str(normal_scale)

@@ -1,4 +1,8 @@
 shader_type spatial;
+global uniform float night_amount;
+global uniform vec3 night_moon_dir;
+global uniform vec3 night_moon_color;
+global uniform vec3 night_sky_color;
 render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
 // Hand-painted shrub / grass / flower sprigs for planters and bushes.
 uniform sampler2D foliage_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -44,7 +48,13 @@ void fragment() {
 	vec3 c = tx.rgb * COLOR.rgb;
 	float cloud_shade = clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
 	c *= mix(vec3(1.0), vec3(0.62, 0.68, 0.84), cloud_shade);
-	ALBEDO = c;
+	ALBEDO = c * mix(vec3(1.0), vec3(0.58, 0.70, 0.84), clamp(night_amount, 0.0, 1.0) * 0.72);
+	vec3 nw_fill = normalize((INV_VIEW_MATRIX * vec4(normalize(NORMAL), 0.0)).xyz);
+	vec3 md_fill = normalize(night_moon_dir);
+	float wrap_m = clamp(dot(nw_fill, md_fill) * 0.5 + 0.5, 0.0, 1.0);
+	float up_m = clamp(nw_fill.y * 0.5 + 0.5, 0.0, 1.0);
+	EMISSION = ALBEDO * night_amount * (night_sky_color * (0.35 + 0.65 * up_m)
+		+ night_moon_color * (0.10 + 0.90 * pow(wrap_m, 1.5)) * 0.72) * 0.62;
 	ROUGHNESS = 0.78;
 	METALLIC = 0.0;
 	SPECULAR = 0.22;
@@ -55,7 +65,11 @@ void light() {
 	float d = dot(n, LIGHT);
 	float wrap = 0.34 + 0.66 * smoothstep(-0.42, 0.58, d);
 	float cloud_vis = 1.0 - 0.55 * clamp(cloud_cov * cloud_shadow.w, 0.0, 1.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * wrap * ATTENUATION / PI * cloud_vis;
+	float local_k = LIGHT_IS_DIRECTIONAL ? 1.0 : 0.55;
+	float nk = LIGHT_IS_DIRECTIONAL ? clamp(night_amount, 0.0, 1.0) : 0.0;
+	float sh_t = LIGHT_IS_DIRECTIONAL ? mix(mix(0.12, 0.28, nk), 1.0, ATTENUATION) : ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR * wrap * sh_t / PI * cloud_vis * local_k;
 	float back = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 2.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * vec3(0.88, 0.96, 0.78) * back * 0.12 * ATTENUATION / PI * cloud_vis;
+	vec3 back_col = mix(vec3(0.88, 0.96, 0.78), vec3(0.58, 0.82, 1.24), nk * 0.82);
+	DIFFUSE_LIGHT += LIGHT_COLOR * back_col * back * (0.12 + nk * 0.14) * sh_t / PI * cloud_vis * local_k;
 }

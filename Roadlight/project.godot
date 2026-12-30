@@ -74,3 +74,19 @@ glass_proj_m={
 "type": "mat4",
 "value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 }
+night_amount={
+"type": "float",
+"value": 0.0
+}
+night_moon_dir={
+"type": "vec3",
+"value": Vector3(-0.22, 0.36, -0.68)
+}
+night_moon_color={
+"type": "vec3",
+"value": Vector3(0.35, 0.48, 0.76)
+}
+night_sky_color={
+"type": "vec3",
+"value": Vector3(0.14, 0.22, 0.40)
+}

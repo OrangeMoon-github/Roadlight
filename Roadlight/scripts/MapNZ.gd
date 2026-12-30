@@ -106,10 +106,24 @@ var day_hour:float=9.0
 var day_cycle_enabled:bool=true
 var day_length:float=720.0   # real seconds for a full 24h day/night cycle (12 min)
 var night_lights:Array=[]
+var bounce_lights:Array=[]
+var spill_lights:Array=[]
+var shadow_candidates:Array=[]
+var _shadow_cam:=Vector3(1e9,0.0,1e9)
+var _shadow_lamp:=-1.0
+var _shadow_dirty:=true
+var local_shadow_max:int=4
+var last_lamp_fac:=0.0
+var night_strength_cache:=0.0
+var pool_mat:ShaderMaterial
+var pool_node:MultiMeshInstance3D
+var halo_mat:ShaderMaterial
+var halo_node:MultiMeshInstance3D
 var volumetric_scale:float=1.0
 var borgo_mask=PackedByteArray()
 var room_material:ShaderMaterial
 var quay_finish:ShaderMaterial
+var quay_panes:ShaderMaterial
 var orrery:Node3D
 var lamp_glass_mat:ShaderMaterial
 var lamp_wick_mat:ShaderMaterial
@@ -117,6 +131,32 @@ var ground_fog_mats:Array=[]
 var ground_fog_nodes:Array=[]
 var ground_fog_amount:float=0.0
 var ground_fog_strength:float=1.0
+var fluid_fog_mat:ShaderMaterial
+var fluid_fog_overlay:MeshInstance3D
+var fluid_fog_amount:float=0.0
+var fluid_moon_dir:Vector3=Vector3(-0.22,0.36,-0.68)
+const FLUID_SIM_W:=96
+const FLUID_SIM_H:=160
+var fluid_sim_origin:=Vector2(-64.0,-156.0)
+var fluid_sim_size:=Vector2(132.0,236.0)
+var fluid_sim_max_height:=4.2
+var fluid_sim_state_vps:Array=[]
+var fluid_sim_detail_vps:Array=[]
+var fluid_sim_state_mats:Array=[]
+var fluid_sim_detail_mats:Array=[]
+var fluid_sim_read_idx:=0
+var fluid_sim_state_imgtex:ImageTexture
+var fluid_sim_detail_imgtex:ImageTexture
+var fluid_sim_time:=0.0
+var fluid_sim_accum:=0.0
+var fluid_sim_initialized:=false
+var fluid_sim_last_frame:=-1
+var fluid_last_dt:=0.0
+var fluid_player_last:=Vector3.ZERO
+var fluid_car_last:=Vector3.ZERO
+var fluid_player_last_valid:=false
+var fluid_car_last_valid:=false
+var fluid_fog_bursts:Array=[]
 var godray_layer:CanvasLayer
 var godray_rect:ColorRect
 var godray_mat:ShaderMaterial
@@ -132,6 +172,8 @@ const TCS_HALF:=14
 var _cloud_registered={}
 const CLOUD_SHADOW_SHADERS=["res://shaders/deciduous_leaf.gdshader","res://shaders/fir_needle.gdshader","res://shaders/deciduous_tree_lod.gdshader","res://shaders/planter_foliage.gdshader","res://shaders/quay.gdshader","res://shaders/finish.gdshader"]
 var sun_toward_dir=Vector3(.6,.7,-.5)
+var moon_toward_dir=Vector3(-.22,.36,-.68)
+var moon_godray_strength:float=0.0
 var sky=ShaderMaterial.new()
 var env=Environment.new()
 var sun=DirectionalLight3D.new()
@@ -217,6 +259,7 @@ func _ready():
 	add_child(grass_field)
 	grass_field.setup(self)
 	_collect_night_lights()
+	_build_bounce_lights()
 	_register_cloud_shadow_materials()
 	_built=true
 
@@ -457,15 +500,384 @@ func get_clock_text()->String:
 
 func _collect_night_lights()->void:
 	night_lights.clear()
+	shadow_candidates.clear()
 	for n in find_children("*","OmniLight3D",true,false):
 		if n is OmniLight3D:
-			night_lights.append([n,float(n.light_energy),float(n.light_volumetric_fog_energy),float(n.omni_range),n.get_meta("indoor",false)])
+			# store original attenuation and height above local terrain (for floor classification
+			# on hilly new districts: comparing world y against 4.6 broke Lido/Riva/Borgo lights)
+			var gp0=n.global_position
+			var rel_h=gp0.y-float(height_at(gp0.x,gp0.z))
+			night_lights.append([n,float(n.light_energy),float(n.light_volumetric_fog_energy),float(n.omni_range),n.get_meta("indoor",false),float(n.omni_attenuation),rel_h])
+	# Key local-light shadow budget: only small street / prop lamps near the camera cast shadows at night.
+	for rec in night_lights:
+		var l:OmniLight3D=rec[0]
+		if !is_instance_valid(l):continue
+		if rec[4] or float(rec[1])>0.95 or float(rec[3])>8.0:continue
+		l.omni_shadow_mode=0   # dual paraboloid: cheaper than cube for selective street-lamp shadows
+		l.shadow_enabled=false
+		l.shadow_bias=0.055
+		l.shadow_normal_bias=1.4
+		l.shadow_blur=1.35
+		l.shadow_opacity=0.86
+		shadow_candidates.append(l)
+
+func _build_bounce_lights()->void:
+	# Stylised fake GI for night scenes:
+	#  - one soft warm spill OmniLight per building/shopfront group + one SpotLight pool aimed down
+	#    from the ground-floor windows (directional window spill instead of a blanket fill);
+	#  - a small warm bounce OmniLight for individual street lamps;
+	#  - one additive MultiMesh of soft ground light pools.
+	# All are shadowless, off during the day, fade in with lamp_fac, and kept deliberately restrained
+	# so local key-light shadows and facade gradients can read.
+	bounce_lights.clear()
+	spill_lights.clear()
+	if pool_node!=null and is_instance_valid(pool_node):
+		pool_node.queue_free()
+		pool_node=null
+	pool_mat=null
+	var src:Array=[]
+	for rec in night_lights:
+		if is_instance_valid(rec[0]):src.append(rec)
+	if src.is_empty():return
+	var groups={}
+	for rec in src:
+		var l:OmniLight3D=rec[0]
+		var par=l.get_parent()
+		var key=par.get_instance_id() if par!=null else 0
+		if !groups.has(key):groups[key]=[]
+		groups[key].append(rec)
+	var pool_xf:Array=[]
+	var pool_col:Array=[]
+	var halo_xf:Array=[]
+	var halo_col:Array=[]
+	var added:=0
+	for key in groups:
+		var arr:Array=groups[key]
+		var mn:=Vector2(1e9,1e9);var mx:=Vector2(-1e9,-1e9)
+		var acc:=Vector3.ZERO;var col:=Color("ffcf90");var valid:=0
+		for rec in arr:
+			var l:OmniLight3D=rec[0]
+			if !is_instance_valid(l):continue
+			var gp:=l.global_position
+			mn.x=minf(mn.x,gp.x);mn.y=minf(mn.y,gp.z);mx.x=maxf(mx.x,gp.x);mx.y=maxf(mx.y,gp.z)
+			acc+=gp;col=l.light_color;valid+=1
+		if valid<=0:continue
+		var avg:=acc/float(valid)
+		var spread:=maxf(mx.x-mn.x,mx.y-mn.y)
+		if valid>=2 and spread<22.0 and added<120:
+			# ---- building / shopfront group ----
+			var gy:=float(height_at(avg.x,avg.z))
+			# lower-ground-floor lights (windows / doors) = strongest warm spill anchors
+			var low_acc:=Vector3.ZERO;var low_col:=col;var low_n:=0
+			for rec in arr:
+				var l:OmniLight3D=rec[0]
+				if !is_instance_valid(l):continue
+				var gp:=l.global_position
+				if gp.y<=avg.y+0.15:
+					low_acc+=gp;low_col=l.light_color;low_n+=1
+			var low_pos:Vector3=low_acc/float(low_n) if low_n>0 else avg
+			var c:=col.lerp(Color("ffd09a"),0.42)
+			# restrained soft warm facade fill (kept low so upper floors stay cool)
+			# Window/door spill light sits right at the lit ground-floor window band so its warm
+			# glow washes the nearby wall, awning, doorframe and pavement around each shopfront.
+			var bl:=OmniLight3D.new()
+			bl.name="BounceSpill%d"%added
+			bl.position=Vector3(low_pos.x,maxf(low_pos.y-0.45,gy+1.15),low_pos.z)
+			bl.light_color=c
+			bl.omni_range=clampf(10.5+spread*0.28,10.5,15.0)
+			bl.omni_attenuation=1.28
+			bl.light_specular=0.0
+			bl.shadow_enabled=false
+			bl.light_volumetric_fog_energy=0.08
+			bl.distance_fade_enabled=true
+			bl.distance_fade_begin=44.0
+			bl.distance_fade_length=18.0
+			bl.light_energy=0.0
+			bl.visible=false
+			add_child(bl)
+			bounce_lights.append([bl,0.15+0.022*clampf(float(valid),2.0,6.0)])
+			# directional warm window spill: downward spot from the ground-floor window band
+			if spill_lights.size()<56:
+				var sp:=SpotLight3D.new()
+				sp.name="WindowSpill%d"%spill_lights.size()
+				sp.position=Vector3(low_pos.x,maxf(low_pos.y,gy+2.5),low_pos.z)
+				sp.rotation=Vector3(-PI/2,0.0,0.0)
+				sp.light_color=low_col.lerp(Color("ffd7a3"),0.36)
+				sp.spot_range=clampf(11.0+minf(spread,8.0)*0.36,11.0,14.5)
+				sp.spot_angle=73.0
+				sp.spot_attenuation=1.05
+				sp.spot_angle_attenuation=0.68
+				sp.light_specular=0.25
+				sp.light_volumetric_fog_energy=0.28
+				sp.shadow_enabled=false
+				sp.shadow_bias=0.045
+				sp.shadow_normal_bias=1.2
+				sp.shadow_blur=1.35
+				sp.shadow_opacity=0.85
+				sp.distance_fade_enabled=true
+				sp.distance_fade_begin=42.0
+				sp.distance_fade_length=18.0
+				sp.light_energy=0.0
+				sp.visible=false
+				add_child(sp)
+				spill_lights.append([sp,1.25+0.11*clampf(float(valid),2.0,6.0)])
+			var psz:=14.0+minf(spread,8.0)*0.35
+			pool_xf.append(Transform3D(Basis.from_scale(Vector3(psz,1.0,psz)),Vector3(low_pos.x,gy+0.11,low_pos.z)))
+			pool_col.append(Color(c.r,c.g,c.b,0.46))
+			added+=1
+		else:
+			# ---- individual street lamps / single-lamp props ----
+			for rec in arr:
+				if added>=280:break
+				var l:OmniLight3D=rec[0]
+				if !is_instance_valid(l):continue
+				var raw_e:=float(rec[1])
+				var gp:=l.global_position
+				var gy:=float(height_at(gp.x,gp.z))
+				if raw_e>0.95:
+					# Wide rows / single high-energy shop lights (skipped by the compact building
+					# group pass): treat each distinct local cluster like a shopfront so it still
+					# gets a warm facade fill, a window-spill spot and a ground pool.
+					var too_close:=false
+					for sr in spill_lights:
+						if is_instance_valid(sr[0]) and Vector2(gp.x-sr[0].global_position.x,gp.z-sr[0].global_position.z).length()<7.0:
+							too_close=true;break
+					if too_close or spill_lights.size()>=56:continue
+					var c2:=l.light_color.lerp(Color("ffd09a"),0.42)
+					var bl2:=OmniLight3D.new()
+					bl2.name="BounceSpillW%d"%added
+					bl2.position=Vector3(gp.x,maxf(gp.y-0.45,gy+1.15),gp.z)
+					bl2.light_color=c2
+					bl2.omni_range=11.5
+					bl2.omni_attenuation=1.28
+					bl2.light_specular=0.0
+					bl2.shadow_enabled=false
+					bl2.light_volumetric_fog_energy=0.08
+					bl2.distance_fade_enabled=true
+					bl2.distance_fade_begin=44.0
+					bl2.distance_fade_length=18.0
+					bl2.light_energy=0.0
+					bl2.visible=false
+					add_child(bl2)
+					bounce_lights.append([bl2,0.16])
+					var sp2:=SpotLight3D.new()
+					sp2.name="WindowSpillW%d"%spill_lights.size()
+					sp2.position=Vector3(gp.x,maxf(gp.y,gy+2.5),gp.z)
+					sp2.rotation=Vector3(-PI/2,0.0,0.0)
+					sp2.light_color=l.light_color.lerp(Color("ffd7a3"),0.36)
+					sp2.spot_range=12.0
+					sp2.spot_angle=73.0
+					sp2.spot_attenuation=1.05
+					sp2.spot_angle_attenuation=0.68
+					sp2.light_specular=0.25
+					sp2.light_volumetric_fog_energy=0.28
+					sp2.shadow_enabled=false
+					sp2.shadow_bias=0.045
+					sp2.shadow_normal_bias=1.2
+					sp2.shadow_blur=1.35
+					sp2.shadow_opacity=0.85
+					sp2.distance_fade_enabled=true
+					sp2.distance_fade_begin=42.0
+					sp2.distance_fade_length=18.0
+					sp2.light_energy=0.0
+					sp2.visible=false
+					add_child(sp2)
+					spill_lights.append([sp2,1.35])
+					pool_xf.append(Transform3D(Basis.from_scale(Vector3(14.0,1.0,14.0)),Vector3(gp.x,gy+0.11,gp.z)))
+					pool_col.append(Color(c2.r,c2.g,c2.b,0.46))
+					added+=1
+					continue
+				var pos:=Vector3(gp.x,maxf(gy+1.7,gp.y-1.5),gp.z)
+				var c:=l.light_color.lerp(Color("ffd29a"),0.30)
+				var bl:=OmniLight3D.new()
+				bl.name="BounceLamp%d"%added
+				bl.position=pos
+				bl.light_color=c
+				bl.omni_range=11.5
+				bl.omni_attenuation=1.15
+				bl.light_specular=0.0
+				bl.shadow_enabled=false
+				bl.light_volumetric_fog_energy=0.04
+				bl.distance_fade_enabled=true
+				bl.distance_fade_begin=46.0
+				bl.distance_fade_length=18.0
+				bl.light_energy=0.0
+				bl.visible=false
+				add_child(bl)
+				bounce_lights.append([bl,0.075])
+				pool_xf.append(Transform3D(Basis.from_scale(Vector3(9.5,1.0,9.5)),Vector3(gp.x,gy+0.11,gp.z)))
+				pool_col.append(Color(c.r,c.g,c.b,0.42))
+				# warm halo around the lantern itself (bigger than the lamp head)
+				if halo_xf.size()<200:
+					var hs:=3.1 if raw_e>=0.6 else 2.1
+					halo_xf.append(Transform3D(Basis.from_scale(Vector3(hs,hs,1.0)),gp))
+					halo_col.append(Color(1.0,0.64,0.30,0.40))
+				added+=1
+	# ---- residential / district house window light spill (all towns & Lido/Riva/Borgo) ----
+	# Each shell building glows with warm windows at night; cluster them on a 24m grid (outside
+	# the shopfront group centres handled above) into shadowless warm spill lights + ground pools
+	# so window glow reaches nearby walls, gardens, streets and the night mist instead of only
+	# floating as an emissive pane.
+	var qnode=get_node_or_null("SouthernQuay")
+	var existing_centers:Array=[]
+	for rec in spill_lights:
+		if is_instance_valid(rec[0]):existing_centers.append(rec[0].global_position)
+	if qnode!=null:
+		var cells={}
+		for child in qnode.get_children():
+			if !(child is Node3D):continue
+			if child.get_child_count()<5:continue
+			var has_shell:=false
+			for cc in child.get_children():
+				var cnm:=str(cc.name)
+				if cnm=="shell" or cnm=="shell_far":has_shell=true;break
+			if !has_shell:continue
+			var gp:Vector3=child.global_position
+			var near_existing:=false
+			for ep in existing_centers:
+				if Vector2(gp.x-ep.x,gp.z-ep.z).length()<13.0:near_existing=true;break
+			if near_existing:continue
+			var ckey:=Vector2i(int(floor(gp.x/24.0)),int(floor(gp.z/24.0)))
+			if !cells.has(ckey):cells[ckey]=[]
+			cells[ckey].append(child)
+		var cell_list=[]
+		for ckey in cells:cell_list.append([cells[ckey].size(),ckey,cells[ckey]])
+		cell_list.sort_custom(func(a,b):return int(a[0])>int(b[0]))
+		var res_added:=0
+		for rec in cell_list:
+			if res_added>=140:break
+			var arr:Array=rec[2]
+			var vacc:=Vector3.ZERO;var vcount:=0
+			for c in arr:
+				if is_instance_valid(c):vacc+=c.global_position;vcount+=1
+			if vcount<=0:continue
+			var p:Vector3=vacc/float(vcount)
+			var gy:=float(height_at(p.x,p.z))
+			var pos:=Vector3(p.x,maxf(p.y+1.45,gy+1.35),p.z)
+			var lc:=float(vcount)
+			var rl:=OmniLight3D.new()
+			rl.name="HouseSpill%d"%res_added
+			rl.position=pos
+			rl.light_color=Color("ffd09a")
+			rl.omni_range=clampf(12.0+lc*0.9,12.0,16.5)
+			rl.omni_attenuation=1.22
+			rl.light_specular=0.0
+			rl.shadow_enabled=false
+			rl.light_volumetric_fog_energy=0.22
+			rl.distance_fade_enabled=true
+			rl.distance_fade_begin=46.0
+			rl.distance_fade_length=18.0
+			rl.light_energy=0.0
+			rl.visible=false
+			add_child(rl)
+			bounce_lights.append([rl,0.24+0.055*clampf(lc,1.0,4.0)])
+			var hsz:=clampf(12.5+lc*1.0,12.5,16.5)
+			pool_xf.append(Transform3D(Basis.from_scale(Vector3(hsz,1.0,hsz)),Vector3(p.x,gy+0.11,p.z)))
+			pool_col.append(Color(1.0,0.76,0.46,0.44))
+			res_added+=1
+	if pool_xf.is_empty():return
+	var pm:=PlaneMesh.new()
+	pm.size=Vector2(1.0,1.0)
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_colors=true
+	mm.mesh=pm
+	mm.instance_count=pool_xf.size()
+	for i in pool_xf.size():
+		mm.set_instance_transform(i,pool_xf[i])
+		mm.set_instance_color(i,pool_col[i])
+	mm.visible_instance_count=pool_xf.size()
+	pool_mat=ShaderMaterial.new()
+	pool_mat.shader=preload("res://shaders/night_light_pool.gdshader")
+	pool_node=MultiMeshInstance3D.new()
+	pool_node.name="NightLightPools"
+	pool_node.multimesh=mm
+	pool_node.material_override=pool_mat
+	pool_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pool_node.layers=1<<19
+	pool_node.visible=false
+	add_child(pool_node)
+	# one additive billboard MultiMesh for warm lantern halos
+	if halo_node!=null and is_instance_valid(halo_node):
+		halo_node.queue_free()
+		halo_node=null
+	halo_mat=null
+	if !halo_xf.is_empty():
+		var qm:=QuadMesh.new()
+		qm.size=Vector2(1.0,1.0)
+		var hm:=MultiMesh.new()
+		hm.transform_format=MultiMesh.TRANSFORM_3D
+		hm.use_colors=true
+		hm.mesh=qm
+		hm.instance_count=halo_xf.size()
+		for i in halo_xf.size():
+			hm.set_instance_transform(i,halo_xf[i])
+			hm.set_instance_color(i,halo_col[i])
+		hm.visible_instance_count=halo_xf.size()
+		halo_mat=ShaderMaterial.new()
+		halo_mat.shader=preload("res://shaders/night_lamp_halo.gdshader")
+		halo_node=MultiMeshInstance3D.new()
+		halo_node.name="NightLampHalos"
+		halo_node.multimesh=hm
+		halo_node.material_override=halo_mat
+		halo_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo_node.layers=1<<19
+		halo_node.visible=false
+		add_child(halo_node)
+
+func _update_local_shadows(force:=false)->void:
+	# Selective night shadows: nearest few street lamps + nearest two shop-window spill spots.
+	var vp=get_viewport()
+	if vp==null:return
+	var cam:Camera3D=vp.get_camera_3d()
+	if cam==null:return
+	var cp:Vector3=cam.global_position
+	if !force and !_shadow_dirty and cp.distance_squared_to(_shadow_cam)<36.0 and absf(last_lamp_fac-_shadow_lamp)<0.055:
+		return
+	_shadow_cam=cp
+	_shadow_lamp=last_lamp_fac
+	_shadow_dirty=false
+	var night_on:=last_lamp_fac>0.18
+	var arr=[]
+	for l in shadow_candidates:
+		if is_instance_valid(l):
+			arr.append([Vector2(l.global_position.x-cp.x,l.global_position.z-cp.z).length_squared(),l])
+	arr.sort_custom(func(a,b):return float(a[0])<float(b[0]))
+	var picked={}
+	if night_on:
+		var n:=0
+		for rec in arr:
+			if float(rec[0])>38.0*38.0 or n>=local_shadow_max:break
+			var l:OmniLight3D=rec[1]
+			picked[l.get_instance_id()]=true
+			n+=1
+	for rec in arr:
+		var l:OmniLight3D=rec[1]
+		var want:=picked.has(l.get_instance_id())
+		if l.shadow_enabled!=want:l.shadow_enabled=want
+	var sarr=[]
+	for rec in spill_lights:
+		var sl:SpotLight3D=rec[0]
+		if is_instance_valid(sl):
+			sarr.append([Vector2(sl.global_position.x-cp.x,sl.global_position.z-cp.z).length_squared(),sl])
+	sarr.sort_custom(func(a,b):return float(a[0])<float(b[0]))
+	var spicked={}
+	if night_on:
+		for i in mini(2,sarr.size()):
+			if float(sarr[i][0])>30.0*30.0:break
+			var sl:SpotLight3D=sarr[i][1]
+			spicked[sl.get_instance_id()]=true
+	for rec in sarr:
+		var sl:SpotLight3D=rec[1]
+		var want:=spicked.has(sl.get_instance_id())
+		if sl.shadow_enabled!=want:sl.shadow_enabled=want
 
 func _collect_lamp_materials()->void:
 	var q=get_node_or_null("SouthernQuay")
 	if q!=null:
 		room_material=q.get_meta("rooms",null)
 		quay_finish=q.get_meta("quay_finish",null)
+		quay_panes=q.get_meta("quay_panes",null)
 		orrery=q.get_meta("orrery",null)
 		for mat in q.get_meta("fountain_water",[]):
 			mat.set_shader_parameter("shallow_color",WAKA_WATER.shallow)
@@ -478,46 +890,356 @@ func _collect_lamp_materials()->void:
 func _build_ground_fog()->void:
 	ground_fog_mats.clear()
 	ground_fog_nodes.clear()
-	var corridors=[]
-	# Lakeside / South Quay street corridors (world coords, ground y≈0.04)
-	corridors.append({"c":Vector2(0.0,-38.0),"h":Vector2(8.5,97.0),"y":0.04})
+	var defs=[]
+	# ---- existing street corridors (kept for dense street-level mist) ----
+	defs.append({"n":"LakesideMain","c":Vector2(0.0,-38.0),"h":Vector2(8.5,97.0),"y":0.04,"d":0.12})
 	for cz in [-66.0,-22.0,22.0]:
-		corridors.append({"c":Vector2(0.0,cz),"h":Vector2(38.0,8.5),"y":0.04})
+		defs.append({"n":"LakesideCross","c":Vector2(0.0,cz),"h":Vector2(38.0,8.5),"y":0.04,"d":0.12})
 	for cx in [-33.0,33.0]:
-		corridors.append({"c":Vector2(cx,-22.0),"h":Vector2(5.5,50.0),"y":0.04})
-	# other towns main + cross streets (local offsets from TownBuilder ribbons)
+		defs.append({"n":"LakesideSide","c":Vector2(cx,-22.0),"h":Vector2(5.5,50.0),"y":0.04,"d":0.12})
 	for t in towns:
 		var id=str(t.get("id",""))
 		var tx=float(t.x);var tz=float(t.z);var ty=float(t.y)
+		var amx=float(t.get("main_x",t.x));var amz=float(t.get("main_z",t.z))
 		if id=="tussock":
-			corridors.append({"c":Vector2(tx+151.0,tz+100.0),"h":Vector2(10.0,125.0),"y":ty+0.05})
-			corridors.append({"c":Vector2(tx+147.5,tz+122.0),"h":Vector2(60.0,7.0),"y":ty+0.04})
+			defs.append({"n":"TussockMain","c":Vector2(amx,amz+25.0),"h":Vector2(8.0,122.0),"y":ty+0.05,"d":0.12})
+			defs.append({"n":"TussockCross","c":Vector2(amx-2.5,amz+3.0),"h":Vector2(60.0,7.0),"y":ty+0.04,"d":0.12})
 		elif id=="southfield":
-			corridors.append({"c":Vector2(tx+150.0,tz+130.0),"h":Vector2(10.0,110.0),"y":ty+0.05})
-			corridors.append({"c":Vector2(tx+147.5,tz+130.0),"h":Vector2(60.0,7.0),"y":ty+0.04})
-	for def in corridors:
-		var mat=ShaderMaterial.new()
+			defs.append({"n":"SouthfieldMain","c":Vector2(amx,amz-5.0),"h":Vector2(8.0,120.0),"y":ty+0.05,"d":0.12})
+			defs.append({"n":"SouthfieldCross","c":Vector2(amx-2.5,amz-5.0),"h":Vector2(60.0,7.0),"y":ty+0.04,"d":0.12})
+	# ---- town & district blankets: cover every street, alley, plaza and waterfront ----
+	# Western district cluster (Lido hillside, Riva harbour, Borgo old town + southern quarter):
+	# one broad thin blanket + local denser pools. The fog shader samples the terrain heightfield,
+	# so volumes cover the full elevation range without floating or clipping.
+	defs.append({"n":"WestDistrictBlanket","c":Vector2(-205.0,-70.0),"h":Vector2(285.0,190.0),"y":0.0,"d":0.078})
+	defs.append({"n":"LidoTerrace","c":Vector2(-190.0,-68.0),"h":Vector2(195.0,75.0),"y":0.0,"d":0.085})
+	defs.append({"n":"RivaPort","c":Vector2(-403.0,-68.0),"h":Vector2(75.0,75.0),"y":-5.5,"d":0.095})
+	defs.append({"n":"BorgoOldTown","c":Vector2(-245.0,-35.0),"h":Vector2(185.0,130.0),"y":0.0,"d":0.090})
+	defs.append({"n":"BorgoSouth","c":Vector2(-410.0,-165.0),"h":Vector2(70.0,85.0),"y":-5.5,"d":0.090})
+	defs.append({"n":"LakesideEast","c":Vector2(0.0,-35.0),"h":Vector2(75.0,110.0),"y":0.0,"d":0.080})
+	for t in towns:
+		var id=str(t.get("id",""))
+		var bmx=float(t.get("main_x",t.x));var bmz=float(t.get("main_z",t.z))
+		if id=="tussock":
+			defs.append({"n":"TussockTown","c":Vector2(bmx,bmz+10.0),"h":Vector2(110.0,135.0),"y":float(t.y),"d":0.12})
+		elif id=="southfield":
+			defs.append({"n":"SouthfieldTown","c":Vector2(bmx,bmz-5.0),"h":Vector2(105.0,125.0),"y":float(t.y),"d":0.12})
+	var map_rect_v=Vector4(min_x,min_z,1.0/maxf(width_m,1.0),1.0/maxf(height_m,1.0))
+	var idx=0
+	for def in defs:
+		var c:Vector2=def.c;var hsz:Vector2=def.h
+		# sample the terrain heightfield over the box to size the FogVolume so near-ground mist
+		# remains inside the volume at every elevation (hillside terraces / valleys)
+		var mn_y:=1e9;var mx_y:=-1e9
+		for iz in 7:
+			var fz=-1.0+2.0*float(iz)/6.0
+			for ix in 7:
+				var fx=-1.0+2.0*float(ix)/6.0
+				var hh:=float(height_at(c.x+fx*hsz.x,c.y+fz*hsz.y))
+				mn_y=minf(mn_y,hh);mx_y=maxf(mx_y,hh)
+		if !is_finite(mn_y) or !is_finite(mx_y):mn_y=float(def.y);mx_y=float(def.y)
+		var span:=clampf(mx_y-mn_y,0.0,60.0)
+		var box_h:=span+26.0
+		var bottom:=mn_y-3.0
+		var cy:=bottom+box_h*0.5
+		var mat:=ShaderMaterial.new()
 		mat.shader=preload("res://shaders/ground_fog.gdshader")
 		mat.set_shader_parameter("noise_tex",cloud_tex)
-		mat.set_shader_parameter("center",def.c)
-		mat.set_shader_parameter("half_size",def.h)
+		mat.set_shader_parameter("height_tex",height_tex)
+		mat.set_shader_parameter("map_rect",map_rect_v)
+		mat.set_shader_parameter("center",c)
+		mat.set_shader_parameter("half_size",hsz)
 		mat.set_shader_parameter("ground_y",float(def.y))
-		mat.set_shader_parameter("density",0.22)
-		mat.set_shader_parameter("height_falloff",2.4)
+		mat.set_shader_parameter("density",float(def.d))
+		mat.set_shader_parameter("height_falloff",2.6)
 		mat.set_shader_parameter("fog_tint",Color("9fb4dc"))
 		mat.set_shader_parameter("amount",0.0)
 		mat.set_shader_parameter("drift",0.0)
 		mat.set_shader_parameter("wind",cloud_state.wind)
-		var fv=FogVolume.new()
-		fv.name="StreetGroundFog"
+		var fv:=FogVolume.new()
+		fv.name="StreetGroundFog_%s_%d"%[str(def.n),idx]
 		fv.shape=3  # box
-		fv.size=Vector3(float(def.h.x)*2.0,14.0,float(def.h.y)*2.0)
-		fv.position=Vector3(float(def.c.x),float(def.y)+7.0,float(def.c.y))
+		fv.size=Vector3(hsz.x*2.0,box_h,hsz.y*2.0)
+		fv.position=Vector3(c.x,cy,c.y)
 		fv.material=mat
 		fv.visible=false
 		add_child(fv)
 		ground_fog_mats.append(mat)
 		ground_fog_nodes.append(fv)
+		idx+=1
+
+func _make_fluid_sim_viewport(vp_name:String, sh:Shader)->Array:
+	var vp=SubViewport.new()
+	vp.name=vp_name
+	vp.size=Vector2i(FLUID_SIM_W,FLUID_SIM_H)
+	vp.disable_3d=true
+	vp.transparent_bg=false
+	vp.use_hdr_2d=true
+	vp.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
+	vp.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	add_child(vp)
+	var rect=ColorRect.new()
+	rect.color=Color(1.0,1.0,1.0,1.0)
+	rect.position=Vector2.ZERO
+	rect.size=Vector2(float(FLUID_SIM_W),float(FLUID_SIM_H))
+	rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var mat=ShaderMaterial.new()
+	mat.shader=sh
+	rect.material=mat
+	vp.add_child(rect)
+	return [vp,mat]
+
+func _build_fluid_fog_overlay()->void:
+	fluid_sim_state_vps.clear();fluid_sim_detail_vps.clear()
+	fluid_sim_state_mats.clear();fluid_sim_detail_mats.clear()
+	fluid_fog_bursts.clear()
+	var map_rect_v=Vector4(min_x,min_z,1.0/maxf(width_m,1.0),1.0/maxf(height_m,1.0))
+	var sim_shader:Shader=preload("res://shaders/fluid_fog_sim.gdshader")
+	var det_shader:Shader=preload("res://shaders/fluid_fog_detail.gdshader")
+	var sv=_make_fluid_sim_viewport("FluidStateVP",sim_shader)
+	var dv=_make_fluid_sim_viewport("FluidDetailVP",det_shader)
+	fluid_sim_state_vps.append(sv[0]);fluid_sim_state_mats.append(sv[1])
+	fluid_sim_detail_vps.append(dv[0]);fluid_sim_detail_mats.append(dv[1])
+	for i in 1:
+		var sm:ShaderMaterial=fluid_sim_state_mats[i]
+		sm.set_shader_parameter("cloud_noise",cloud_tex)
+		sm.set_shader_parameter("height_tex",height_tex)
+		sm.set_shader_parameter("map_rect",map_rect_v)
+		sm.set_shader_parameter("sim_origin",fluid_sim_origin)
+		sm.set_shader_parameter("sim_size",fluid_sim_size)
+		sm.set_shader_parameter("grid_w",float(FLUID_SIM_W))
+		sm.set_shader_parameter("grid_h",float(FLUID_SIM_H))
+		sm.set_shader_parameter("reset_flag",1.0)
+		sm.set_shader_parameter("dt",0.0)
+		sm.set_shader_parameter("sim_time",0.0)
+		sm.set_shader_parameter("wind_vel",Vector2(0.28,0.12))
+		sm.set_shader_parameter("relax_tau",24.0)
+		sm.set_shader_parameter("edge_diffusion",2.4)
+		sm.set_shader_parameter("vel_smooth",4.0)
+		sm.set_shader_parameter("gravity_gain",3.0)
+		sm.set_shader_parameter("divergence_gain",1.7)
+		sm.set_shader_parameter("impulse_count",0)
+		var dm:ShaderMaterial=fluid_sim_detail_mats[i]
+		dm.set_shader_parameter("sim_size",fluid_sim_size)
+		dm.set_shader_parameter("grid_w",float(FLUID_SIM_W))
+		dm.set_shader_parameter("grid_h",float(FLUID_SIM_H))
+		dm.set_shader_parameter("reset_flag",1.0)
+		dm.set_shader_parameter("dt",0.0)
+		dm.set_shader_parameter("detail_reset_tau",14.0)
+	fluid_sim_read_idx=0
+	fluid_sim_state_imgtex=null
+	fluid_sim_detail_imgtex=null
+	fluid_sim_time=0.0
+	fluid_sim_initialized=false
+	fluid_sim_last_frame=-1
+	fluid_player_last_valid=false
+	fluid_car_last_valid=false
+	fluid_fog_mat=ShaderMaterial.new()
+	fluid_fog_mat.shader=preload("res://shaders/fluid_fog_raymarch.gdshader")
+	fluid_fog_mat.render_priority=110
+	fluid_fog_mat.set_shader_parameter("sim_origin",fluid_sim_origin)
+	fluid_fog_mat.set_shader_parameter("sim_size",fluid_sim_size)
+	fluid_fog_mat.set_shader_parameter("max_height",fluid_sim_max_height)
+	fluid_fog_mat.set_shader_parameter("cloud_noise",cloud_tex)
+	fluid_fog_mat.set_shader_parameter("height_tex",height_tex)
+	fluid_fog_mat.set_shader_parameter("map_rect",map_rect_v)
+	fluid_fog_mat.set_shader_parameter("fog_y_min",-1.0)
+	fluid_fog_mat.set_shader_parameter("fog_y_max",11.0)
+	fluid_fog_mat.set_shader_parameter("max_distance",72.0)
+	fluid_fog_mat.set_shader_parameter("density_per_m",0.56)
+	fluid_fog_mat.set_shader_parameter("soft_top_fraction",0.5)
+	fluid_fog_mat.set_shader_parameter("min_soft_top",0.30)
+	fluid_fog_mat.set_shader_parameter("near_fade_start",0.5)
+	fluid_fog_mat.set_shader_parameter("near_fade_end",2.4)
+	fluid_fog_mat.set_shader_parameter("fog_amount",0.0)
+	fluid_fog_mat.set_shader_parameter("fog_tint",Vector3(0.29,0.41,0.67))
+	fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
+	fluid_fog_mat.set_shader_parameter("ambient_power",0.16)
+	fluid_fog_mat.set_shader_parameter("moon_power",0.42)
+	fluid_fog_mat.set_shader_parameter("lamp_power",1.70)
+	fluid_fog_mat.set_shader_parameter("fluid_lamp_count",0)
+	var qm=QuadMesh.new()
+	qm.size=Vector2(1.0,1.0)
+	fluid_fog_overlay=MeshInstance3D.new()
+	fluid_fog_overlay.name="FluidFogOverlay"
+	fluid_fog_overlay.mesh=qm
+	fluid_fog_overlay.material_override=fluid_fog_mat
+	fluid_fog_overlay.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fluid_fog_overlay.extra_cull_margin=100.0
+	fluid_fog_overlay.layers=4
+	fluid_fog_overlay.visible=false
+	add_child(fluid_fog_overlay)
+	fluid_fog_mat.set_shader_parameter("sim_state_tex",fluid_sim_state_vps[0].get_texture())
+	fluid_fog_mat.set_shader_parameter("sim_detail_tex",fluid_sim_detail_vps[0].get_texture())
+
+func add_fluid_fog_burst(pos:Vector3,radius:float=5.0,strength:float=8.5,thin:float=5.2,life:float=0.85)->void:
+	# One-shot radial push (spin-kick / splash / explosion style) that opens a hole in the fog
+	# and pushes the displaced mist outward into a temporary ridge.
+	fluid_fog_bursts.append({"p":Vector2(pos.x,pos.z),"r":radius,"strength":strength,"thin":thin,"life":life,"age":0.0})
+
+func _in_fluid_sim_xz(x:float,z:float,pad:float=2.0)->bool:
+	return x>=fluid_sim_origin.x-pad and x<=fluid_sim_origin.x+fluid_sim_size.x+pad and z>=fluid_sim_origin.y-pad and z<=fluid_sim_origin.y+fluid_sim_size.y+pad
+
+func _collect_fluid_impulses(dt:float)->Array:
+	var out=[]
+	var main=get_parent()
+	if main!=null:
+		var players_v=main.get("players")
+		if players_v is Dictionary and players_v.size()>0:
+			var pid=1
+			if multiplayer!=null and multiplayer.has_multiplayer_peer():pid=multiplayer.get_unique_id()
+			var pl=players_v.get(pid)
+			if pl==null:pl=players_v.values()[0]
+			if pl is Node3D:
+				var inside=false
+				var iv=pl.get("inside")
+				if iv!=null:inside=bool(iv)
+				if !inside:
+					var pp:Vector3=(pl as Node3D).global_position
+					if fluid_player_last_valid:
+						var pv=(pp-fluid_player_last)/maxf(dt,0.001);pv.y=0.0
+						var sp=pv.length()
+						if sp>0.2 and _in_fluid_sim_xz(pp.x,pp.z):
+							out.append([Vector4(pp.x,pp.z,3.4,clampf(sp*1.6,2.2,5.5)),Vector4(pv.x*0.55,0.0,clampf(sp*1.3,1.6,4.2),0.0)])
+					fluid_player_last=pp;fluid_player_last_valid=true
+				else:
+					fluid_player_last_valid=false
+		var car_v=main.get("car")
+		if car_v is Node3D:
+			var cp:Vector3=(car_v as Node3D).global_position
+			if fluid_car_last_valid:
+				var cvel=(cp-fluid_car_last)/maxf(dt,0.001);cvel.y=0.0
+				var csp=cvel.length()
+				if csp>0.5 and _in_fluid_sim_xz(cp.x,cp.z,3.0):
+					out.append([Vector4(cp.x,cp.z,4.8,clampf(csp*0.90,1.7,5.8)),Vector4(cvel.x*0.35,cvel.z*0.35,clampf(csp*0.75,1.1,4.3),0.0)])
+			fluid_car_last=cp;fluid_car_last_valid=true
+	var keep=[]
+	for b in fluid_fog_bursts:
+		var age=float(b.age)+dt
+		var life=maxf(float(b.life),0.01)
+		if age<life:
+			var k=1.0-age/life
+			var bp:Vector2=b.p
+			out.append([Vector4(bp.x,bp.y,float(b.r),float(b.strength)*(0.35+0.65*k)),Vector4(0.0,0.0,float(b.thin)*k,0.0)])
+			b.age=age
+			keep.append(b)
+	fluid_fog_bursts=keep
+	return out
+
+func _update_fluid_fog()->void:
+	if fluid_fog_overlay==null or fluid_fog_mat==null:return
+	var cam=get_viewport().get_camera_3d()
+	if cam==null:
+		fluid_fog_overlay.visible=false
+		return
+	var cam_pos=cam.global_position
+	var sim_center=fluid_sim_origin+fluid_sim_size*0.5
+	var near_lakeside=Vector2(cam_pos.x-sim_center.x,cam_pos.z-sim_center.y).length()<245.0
+	var show=fluid_fog_amount>0.002 and near_lakeside
+	fluid_fog_overlay.visible=show
+	if !show:return
+	var d=0.22
+	var size=get_viewport().get_visible_rect().size
+	var aspect=size.aspect() if size.y>0.0 else 16.0/9.0
+	var h=2.0*d*tan(deg_to_rad(cam.fov)*0.5)
+	var w=h*aspect
+	fluid_fog_overlay.global_transform=cam.global_transform * Transform3D(Basis.from_scale(Vector3(w,h,1.0)),Vector3(0.0,0.0,-d))
+	# ---- advance 2D shallow-water fog simulation once per rendered frame ----
+	var frame=Engine.get_process_frames()
+	if fluid_sim_last_frame!=frame:
+		fluid_sim_last_frame=frame
+		if !fluid_sim_initialized:
+			fluid_sim_initialized=true
+			var sm0:ShaderMaterial=fluid_sim_state_mats[0]
+			sm0.set_shader_parameter("reset_flag",1.0)
+			sm0.set_shader_parameter("dt",0.0)
+			sm0.set_shader_parameter("sim_time",0.0)
+			sm0.set_shader_parameter("impulse_count",0)
+			var dm0:ShaderMaterial=fluid_sim_detail_mats[0]
+			dm0.set_shader_parameter("reset_flag",1.0)
+			dm0.set_shader_parameter("dt",0.0)
+			fluid_sim_state_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
+			fluid_sim_detail_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
+		else:
+			fluid_sim_accum+=clampf(fluid_last_dt,0.0,0.25)
+			var dt=0.0
+			if fluid_sim_accum>=1.0/30.0-0.0002:
+				dt=minf(fluid_sim_accum,1.0/30.0)
+				fluid_sim_accum=0.0
+			if dt>0.0:
+				# Read back the previous simulation result into regular ImageTextures (sampling a
+				# ViewportTexture inside another SubViewport's canvas shader is unreliable), then
+				# render the next shallow-water step reading those textures.
+				var simg=fluid_sim_state_vps[0].get_texture().get_image()
+				var dimg=fluid_sim_detail_vps[0].get_texture().get_image()
+				if simg!=null:
+					if fluid_sim_state_imgtex==null:fluid_sim_state_imgtex=ImageTexture.create_from_image(simg)
+					else:fluid_sim_state_imgtex.update(simg)
+				if dimg!=null:
+					if fluid_sim_detail_imgtex==null:fluid_sim_detail_imgtex=ImageTexture.create_from_image(dimg)
+					else:fluid_sim_detail_imgtex.update(dimg)
+				if fluid_sim_state_imgtex!=null:
+					var impulses=_collect_fluid_impulses(dt)
+					var imp_pos:=PackedVector4Array()
+					var imp_vel:=PackedVector4Array()
+					var imp_n=mini(impulses.size(),12)
+					for i in 12:
+						if i<imp_n:
+							imp_pos.append(impulses[i][0]);imp_vel.append(impulses[i][1])
+						else:
+							imp_pos.append(Vector4(0.0,0.0,0.0,0.0));imp_vel.append(Vector4(0.0,0.0,0.0,0.0))
+					var wv=Vector2(cloud_state.wind.x,cloud_state.wind.y)
+					if wv.length()>0.001:wv=wv.normalized()*0.35
+					fluid_sim_time+=dt
+					var sm:ShaderMaterial=fluid_sim_state_mats[0]
+					sm.set_shader_parameter("state_prev",fluid_sim_state_imgtex)
+					sm.set_shader_parameter("reset_flag",0.0)
+					sm.set_shader_parameter("dt",dt)
+					sm.set_shader_parameter("sim_time",fluid_sim_time)
+					sm.set_shader_parameter("wind_vel",wv)
+					sm.set_shader_parameter("impulse_pos",imp_pos)
+					sm.set_shader_parameter("impulse_vel",imp_vel)
+					sm.set_shader_parameter("impulse_count",imp_n)
+					var dm:ShaderMaterial=fluid_sim_detail_mats[0]
+					dm.set_shader_parameter("detail_prev",fluid_sim_detail_imgtex)
+					dm.set_shader_parameter("state_prev",fluid_sim_state_imgtex)
+					dm.set_shader_parameter("reset_flag",0.0)
+					dm.set_shader_parameter("dt",dt)
+					fluid_sim_state_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
+					fluid_sim_detail_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
+	fluid_fog_mat.set_shader_parameter("moon_dir",fluid_moon_dir)
+	fluid_fog_mat.set_shader_parameter("moon_strength",night_strength_cache)
+	fluid_fog_mat.set_shader_parameter("fog_amount",fluid_fog_amount)
+	# ---- select nearest/strongest active Lakeside lamps for warm fog scatter ----
+	var focus=cam_pos - cam.global_transform.basis.z*14.0
+	var cand=[]
+	for rec in night_lights:
+		var l:OmniLight3D=rec[0]
+		if !is_instance_valid(l) or !l.visible:continue
+		if l.light_energy<0.15:continue
+		var lp=l.global_position
+		if lp.x<-75.0 or lp.x>82.0 or lp.z<-162.0 or lp.z>86.0:continue
+		var dcam=lp.distance_squared_to(cam_pos)
+		if dcam>3600.0:continue
+		var dfo=lp.distance_squared_to(focus)
+		var score=dfo/(maxf(l.light_energy,0.2)*maxf(l.omni_range,3.0)*0.15)
+		cand.append([score,l])
+	cand.sort_custom(func(a,b):return a[0]<b[0])
+	var lp_arr:=PackedVector4Array()
+	var lc_arr:=PackedVector4Array()
+	for i in 4:
+		if i<cand.size():
+			var l:OmniLight3D=cand[i][1]
+			var lp=l.global_position
+			lp_arr.append(Vector4(lp.x,lp.y,lp.z,maxf(l.omni_range,4.0)))
+			var col=l.light_color
+			lc_arr.append(Vector4(col.r,col.g,col.b,clampf(l.light_energy*0.16,0.0,1.2)))
+		else:
+			lp_arr.append(Vector4(0.0,0.0,0.0,0.0))
+			lc_arr.append(Vector4(0.0,0.0,0.0,0.0))
+	fluid_fog_mat.set_shader_parameter("fluid_lamp_pos",lp_arr)
+	fluid_fog_mat.set_shader_parameter("fluid_lamp_col",lc_arr)
+	fluid_fog_mat.set_shader_parameter("fluid_lamp_count",mini(cand.size(),4))
 
 func set_cloud_preset(name:String,seconds:=8.0)->void:
 	if not CLOUD_PRESETS.has(name):
@@ -627,6 +1349,7 @@ func _build_environment():
 	sun.light_specular=1.5
 	_build_mountain_mist()
 	_build_ground_fog()
+	_build_fluid_fog_overlay()
 	_light(9.0,0.)
 
 func _build_mountain_mist():
@@ -736,6 +1459,9 @@ func _build_god_rays():
 
 func _update_god_rays():
 	if godray_mat==null: return
+	var use_moon:=godray_base_strength<=0.001 and moon_godray_strength>0.001
+	var ray_src_dir:Vector3=moon_toward_dir if use_moon else sun_toward_dir
+	var ray_base:float=moon_godray_strength if use_moon else godray_base_strength
 	var strength:=0.0
 	var sun_uv:=Vector2(0.5,0.25)
 	var vp=get_viewport()
@@ -747,30 +1473,33 @@ func _update_god_rays():
 		godray_mat.set_shader_parameter("cam_up",xf.basis.y.normalized())
 		godray_mat.set_shader_parameter("cam_fwd",-xf.basis.z.normalized())
 		godray_mat.set_shader_parameter("tan_half",tan(deg_to_rad(cam.fov)*0.5))
-	if vp!=null and godray_base_strength>0.001:
+	if vp!=null and ray_base>0.001:
 		if cam!=null:
 			var fwd=-cam.global_transform.basis.z
-			var ahead=fwd.dot(sun_toward_dir)
+			var ahead=fwd.dot(ray_src_dir)
 			var ahead_fac=smoothstep(-0.05,0.35,ahead)
 			if ahead_fac>0.001:
 				var size=vp.get_visible_rect().size
 				if size.y>0.0:
-					var sp=cam.unproject_position(cam.global_position+sun_toward_dir*1000.0)
+					var sp=cam.unproject_position(cam.global_position+ray_src_dir*1000.0)
 					sun_uv=sp/size
 					var off=maxf(absf(sun_uv.x-0.5)*2.0,absf(sun_uv.y-0.5)*2.0)
 					var edge_fac=1.0-smoothstep(0.95,1.55,off)
-					strength=godray_base_strength*ahead_fac*edge_fac
+					strength=ray_base*ahead_fac*edge_fac
 					godray_mat.set_shader_parameter("aspect",size.x/size.y)
 	godray_mat.set_shader_parameter("sun_uv",sun_uv)
 	godray_mat.set_shader_parameter("sun_strength",strength)
+	godray_mat.set_shader_parameter("threshold",0.44 if use_moon else 0.72)
+	godray_mat.set_shader_parameter("intensity",0.34 if use_moon else 0.54)
 	godray_mat.set_shader_parameter("time",weather_time)
 	godray_mat.set_shader_parameter("cloud_noise",cloud_tex)
 	godray_mat.set_shader_parameter("cloud_shadow",cloud_shadow_params)
 	godray_mat.set_shader_parameter("cloud_wind",cloud_state.wind)
 	godray_mat.set_shader_parameter("cloud_time",weather_time)
-	godray_mat.set_shader_parameter("cloud_gap",cloud_gap_strength if strength>0.001 else 0.0)
+	godray_mat.set_shader_parameter("cloud_gap",cloud_gap_strength if (strength>0.001 and not use_moon) else 0.0)
 	if godray_rect!=null:
 		godray_rect.visible=strength>0.001
+	_update_fluid_fog()
 
 func _update_terrain_cloud_shadow()->void:
 	# Terrain3D has its own shader, so terrain cloud shadows use a lightweight terrain-following
@@ -796,6 +1525,7 @@ func _update_terrain_cloud_shadow()->void:
 	terrain_cloud_shadow_mat.set_shader_parameter("cloud_time",weather_time)
 	terrain_cloud_shadow_mat.set_shader_parameter("cloud_shadow",cloud_shadow_params)
 	terrain_cloud_shadow_mat.set_shader_parameter("cloud_sun",cloud_sun_dir)
+	terrain_cloud_shadow_mat.set_shader_parameter("night_dark",night_strength_cache)
 	var cx:float=round(cam.global_position.x/TCS_CELL)*TCS_CELL
 	var cz:float=round(cam.global_position.z/TCS_CELL)*TCS_CELL
 	if absf(cx-_tcs_center.x)<TCS_CELL*0.75 and absf(cz-_tcs_center.y)<TCS_CELL*0.75:
@@ -885,6 +1615,7 @@ func set_aerial_perspective(enabled:bool,strength:float=1.0)->void:
 
 func _light(hour:float,dt:float):
 	weather_time+=dt
+	fluid_last_dt=dt
 	_step_cloud_preset(dt)
 	var t=(hour-6.)*PI/12.
 	var h=sin(t)
@@ -898,21 +1629,21 @@ func _light(hour:float,dt:float):
 	var lamp_fac=1.-smoothstep(.0,.16,h)           # lamps off in day; start ~17:30, full at 18:00 dusk
 	var deep_night=1.-smoothstep(-.68,-.30,h)
 	var day_dir=Vector3(cos(t),maxf(.11,absf(h)*.78),-.49).normalized()
-	var moon_dir=Vector3(-.38,.58,-.58).normalized()
+	var moon_dir=Vector3(-.22,.36,-.68).normalized()
 	var light_mix=smoothstep(-.16,.08,h)
 	var dir=moon_dir.lerp(day_dir,light_mix).normalized()
 	sun.look_at(-dir)
-	sun.light_energy=(.08+1.02*f)*(1.0-.45*night_strength)+.30*night_strength
+	sun.light_energy=(.08+1.02*f)*(1.0-.45*night_strength)+.29*night_strength
 	var day_col=Color("97baff").lerp(Color("fff5dc").lerp(Color("ff9c59"),warm),f)
-	sun.light_color=day_col.lerp(Color("a9c1f2"),night_strength*.55)
+	sun.light_color=day_col.lerp(Color("b6caf8"),night_strength*.64)
 	# stronger forward-scattered sun shafts at golden hour; softer moon shafts at night
-	sun.light_volumetric_fog_energy=(.95+.34*amber+0.08*twilight*f)*lerpf(1.0,.55,night_strength)
-	env.ambient_light_color=Color("7488c8").lerp(Color("a8ceff"),f).lerp(Color("8796d6"),twilight*.45).lerp(Color("5268a4"),night_strength*.38)
-	env.ambient_light_energy=.205+.07*f+.005*night_strength
+	sun.light_volumetric_fog_energy=(.95+.34*amber+0.08*twilight*f)*lerpf(1.0,1.12,night_strength)
+	env.ambient_light_color=Color("7488c8").lerp(Color("a8ceff"),f).lerp(Color("8796d6"),twilight*.45).lerp(Color("45639f"),night_strength*.52)
+	env.ambient_light_energy=.205+.07*f-.075*night_strength
 	env.fog_light_color=Color("243355").lerp(Color("b8d9e4"),f).lerp(Color("f7ad86"),twilight*.72).lerp(Color("2b3d66"),night_strength*.40)
 	env.fog_density=(.000012+.000022*haze+.000010*amber)*lerpf(1.0,.85,night_strength)
 	# atmospheric volumetric haze: visible Tyndall shafts through buildings, awnings & trees
-	env.volumetric_fog_density=(.00038+.00032*haze+.00016*amber)*lerpf(1.0,.85,night_strength)*volumetric_scale
+	env.volumetric_fog_density=(.00038+.00032*haze+.00016*amber)*lerpf(1.0,.96,night_strength)*volumetric_scale
 	var vol_alb=Color("f1f6ff").lerp(Color("ffe9cf"),clampf(amber*.65+twilight*.18,0.0,0.75)).lerp(Color("c3d3f2"),night_strength*.75)
 	env.volumetric_fog_albedo=vol_alb
 	var mood=float(cloud_state.get("mood",0.0))
@@ -942,13 +1673,15 @@ func _light(hour:float,dt:float):
 		env.fog_height=1.5
 		env.fog_height_density=.002
 		env.fog_sky_affect=.11
-	var zenith_col=Color("070d22").lerp(Color("1173cb"),f).lerp(Color("7286a4"),mood*0.38)
+	var zenith_col=Color("081226").lerp(Color("1173cb"),f).lerp(Color("7286a4"),mood*0.38)
+	zenith_col=zenith_col.lerp(Color("101f42"),night_strength*.65)
 	var horizon_col=env.fog_light_color.lerp(Color("a7b6c4"),mood*0.30)
+	horizon_col=horizon_col.lerp(Color("2c426e"),night_strength*.52)
 	var cloud_col=horizon_col.lerp(sun.light_color,f*.97).lerp(Color("d9dee4"),mood*0.35)
-	cloud_col=cloud_col.lerp(Color("4c628c"),night_strength*.40)
+	cloud_col=cloud_col.lerp(Color("4a6294"),night_strength*.48)
 	var shade_col=horizon_col.lerp(env.ambient_light_color,.62).darkened(.28).lerp(Color("56657a"),mood*0.35)
 	var sky_sun_dir=day_dir if h>0.0 else -day_dir
-	sky.set_shader_parameter("sun_tint",sun.light_color)
+	sky.set_shader_parameter("sun_tint",sun.light_color.lerp(Color("b8ccfa"),night_strength*.65))
 	sky.set_shader_parameter("zenith",zenith_col)
 	sky.set_shader_parameter("horizon",horizon_col)
 	sky.set_shader_parameter("cloud",cloud_col)
@@ -963,9 +1696,19 @@ func _light(hour:float,dt:float):
 	godray_base_strength=clampf(smoothstep(-.08,.04,h)*lerpf(0.28,0.82,clampf(warm+twilight*0.35,0.0,1.0))*lerpf(1.0,0.45,mood),0.0,1.0)
 	cloud_gap_strength=clampf(smoothstep(-.06,.05,h)*lerpf(0.55,1.0,clampf(warm+twilight*0.45,0.0,1.0))*lerpf(1.0,0.40,mood),0.0,1.0)
 	if godray_mat!=null:
-		godray_mat.set_shader_parameter("ray_color",Color("fff2d8").lerp(Color("ffd39a"),clampf(amber+twilight*.3,0.0,0.8)))
+		var grc:Color=Color("fff2d8").lerp(Color("ffd39a"),clampf(amber+twilight*.3,0.0,0.8))
+		grc=grc.lerp(Color("b8d0ff"),night_strength*0.92)
+		godray_mat.set_shader_parameter("ray_color",grc)
 	sky.set_shader_parameter("night_factor",night_strength)
 	sky.set_shader_parameter("moon_dir",moon_dir)
+	# global night-world data for foliage translucency / gap fill (shader globals)
+	moon_toward_dir=moon_dir
+	RenderingServer.global_shader_parameter_set(&"night_moon_dir",moon_dir)
+	var nfill:float=night_strength*0.80
+	RenderingServer.global_shader_parameter_set(&"night_moon_color",Vector3(0.21,0.27,0.39)*nfill)
+	RenderingServer.global_shader_parameter_set(&"night_sky_color",Vector3(0.070,0.100,0.150)*nfill)
+	var moon_up:=smoothstep(0.08,0.40,moon_dir.y)
+	moon_godray_strength=clampf(night_strength*moon_up*0.24*lerpf(1.0,0.45,mood),0.0,1.0)
 	sky.set_shader_parameter("moon_tint",Color("c5d6fa"))
 	if mountain_fog_mat!=null:
 		# L1 ambient mist: cool blue-grey ribbon (dimmed & cooled into night)
@@ -1038,34 +1781,102 @@ func _light(hour:float,dt:float):
 	if quay_finish!=null:quay_finish.set_shader_parameter("local_hour",hour)
 	if lamp_glass_mat!=null:lamp_glass_mat.set_shader_parameter("glow",lamp_fac)
 	if lamp_wick_mat!=null:lamp_wick_mat.set_shader_parameter("glow",lamp_fac)
-	var lamp_base=lerpf(0.04,5.4,lamp_fac)
+	var lamp_base=lerpf(0.04,6.0,lamp_fac)
 	for rec in night_lights:
 		var l=rec[0]
 		if is_instance_valid(l):
 			var be=float(rec[1]);var br=float(rec[3])
+			var att0=float(rec[5]) if rec.size()>5 else 1.0
+			var rel_h=float(rec[6]) if rec.size()>6 else l.global_position.y
 			var lk=lamp_base
-			# small low-energy street-lamp fixtures reach further across the road at night
-			if be<=0.95 and br<=7.0:
-				lk=lamp_base*1.25
-				var nr=br*lerpf(1.0,1.85,lamp_fac)
+			# Small low-energy street lamps (Quay lamps range 5.8-6.4, TownLife lamps 0.85/7.5)
+			# all share the same night boost. Range cap keeps very wide fixtures from flooding
+			# whole towns; attenuation eases toward 1.05 so TownLife's steeper 1.35 falloff matches.
+			if be<=1.0 and br<=8.0:
+				lk=lamp_base*1.35
+				var nr=minf(br*lerpf(1.0,1.85,lamp_fac),12.5)
 				if absf(l.omni_range-nr)>0.002:l.omni_range=nr
+				var na=lerpf(att0,minf(att0,1.05),lamp_fac)
+				if absf(l.omni_attenuation-na)>0.002:l.omni_attenuation=na
 				# strong volumetric scattering so street-lamp light diffuses through night mist
-				var nf=lerpf(0.0,1.6,lamp_fac)
+				var nf=maxf(lerpf(0.0,1.6,lamp_fac),float(rec[2])*lerpf(0.12,2.0,lamp_fac))
 				if absf(l.light_volumetric_fog_energy-nf)>0.002:l.light_volumetric_fog_energy=nf
 			else:
 				if l.omni_range!=br:l.omni_range=br
+				if absf(l.omni_attenuation-att0)>0.002:l.omni_attenuation=att0
 				var nf2=maxf(float(rec[2])*lerpf(0.12,2.0,lamp_fac),0.0)
 				if absf(l.light_volumetric_fog_energy-nf2)>0.002:l.light_volumetric_fog_energy=nf2
 			var ne=be*(lerpf(.86,1.84,lamp_fac) if rec[4] else lk)
+			# building upper-floor window lights are dimmed at night so facade gradients read
+			# warm at ground level and cooler/darker under the roofs. Use height above local
+			# terrain instead of world y so hillside/valley new districts classify correctly.
+			if !rec[4] and be>0.95:
+				ne*=lerpf(1.0,0.34 if rel_h<=4.6 else 0.055,lamp_fac)
 			if absf(l.light_energy-ne)>0.0005:l.light_energy=ne
+	# ---- night polish: fake-GI bounce lights, ground pools, wet road sheen, grading & bloom ----
+	var bounce_fac=smoothstep(0.02,0.45,lamp_fac)
+	for rec in bounce_lights:
+		var bl:OmniLight3D=rec[0]
+		if is_instance_valid(bl):
+			bl.light_energy=float(rec[1])*bounce_fac
+			bl.visible=bounce_fac>0.01
+	for rec in spill_lights:
+		var sl:SpotLight3D=rec[0]
+		if is_instance_valid(sl):
+			sl.light_energy=float(rec[1])*bounce_fac
+			sl.visible=bounce_fac>0.01
+	if pool_mat!=null:pool_mat.set_shader_parameter("strength",bounce_fac*1.25)
+	if pool_node!=null:pool_node.visible=bounce_fac>0.01
+	if halo_mat!=null:halo_mat.set_shader_parameter("strength",bounce_fac)
+	if halo_node!=null:halo_node.visible=bounce_fac>0.01
+	night_strength_cache=night_strength
+	RenderingServer.global_shader_parameter_set(&"night_amount",night_strength)
+	if terrain_cloud_shadow_mat!=null:terrain_cloud_shadow_mat.set_shader_parameter("night_dark",night_strength)
+	var wet_fac=clampf(night_strength*0.88,0.0,1.0)
+	for rm in road_mats.values():
+		if rm is ShaderMaterial:
+			var srm:ShaderMaterial=rm
+			srm.set_shader_parameter("night_wet",wet_fac)
+			srm.set_shader_parameter("moon_strength",night_strength)
+			srm.set_shader_parameter("moon_dir",moon_dir)
+	if quay_finish!=null:
+		quay_finish.set_shader_parameter("night_wet",wet_fac)
+		quay_finish.set_shader_parameter("night",night_strength)
+		quay_finish.set_shader_parameter("moon_amount",night_strength)
+		quay_finish.set_shader_parameter("moon_dir",moon_dir)
+		quay_finish.set_shader_parameter("moon_tint",Vector3(0.44,0.62,0.96))
+	if quay_panes!=null:
+		quay_panes.set_shader_parameter("night",lamp_fac)
+	last_lamp_fac=lamp_fac
+	preload("res://scripts/PaintedBuilding.gd").apply_night_fill(night_strength*lerpf(1.0,0.72,mood))
+	_update_local_shadows()
+	env.adjustment_contrast=lerpf(1.14,1.18,night_strength)
+	env.adjustment_saturation=lerpf(1.18,1.14,night_strength)
+	env.glow_intensity=lerpf(.30,.52,night_strength)
+	env.glow_hdr_threshold=lerpf(1.12,1.02,night_strength)
+	env.glow_bloom=lerpf(.026,.055,night_strength)
+	env.volumetric_fog_ambient_inject=lerpf(.55,.34,night_strength)
 	# midnight / early-dawn street ground fog: full 00:00-06:00, fading in ~22:30, gone by ~08:30
 	var dh_dawn=absf(fposmod(hour-3.0+12.0,24.0)-12.0)
-	var fog_amt=(1.0-smoothstep(2.8,5.6,dh_dawn))*ground_fog_strength
+	var fog_phase=1.0-smoothstep(2.8,5.6,dh_dawn)
+	var fog_amt=fog_phase*ground_fog_strength
 	ground_fog_amount=fog_amt
+	# Ray-marched fluid mist on cold Lakeside nights: thinner shoulder season mist from dusk,
+	# full thick rolling currents around midnight-06:00.
+	fluid_fog_amount=ground_fog_strength*smoothstep(0.05,0.45,night_strength)*(0.38+0.62*fog_phase)
+	fluid_moon_dir=moon_dir
+	if fluid_fog_mat!=null:
+		fluid_fog_mat.set_shader_parameter("fog_amount",fluid_fog_amount)
+		fluid_fog_mat.set_shader_parameter("moon_strength",night_strength)
+		fluid_fog_mat.set_shader_parameter("moon_dir",moon_dir)
+		fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
+	var moon_fog_glow:float=night_strength*night_strength*(0.55+0.45*smoothstep(0.08,0.42,moon_dir.y))*0.032
 	for m in ground_fog_mats:
 		m.set_shader_parameter("amount",fog_amt)
 		m.set_shader_parameter("drift",weather_time)
 		m.set_shader_parameter("wind",cloud_state.wind)
+		m.set_shader_parameter("moon_glow",moon_fog_glow)
+		m.set_shader_parameter("moon_tint",Color("9fb9e8"))
 	for fv in ground_fog_nodes:
 		fv.visible=fog_amt>0.002
 func _update_glass_camera()->void:

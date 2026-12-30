@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_never, blend_mix;
 // Quay storefront glass: teal glass + moderate street mirror reflections + sunlight glare.
 uniform float reflection : hint_range(0.0,4.0) = 1.85;
 uniform float sun_glint : hint_range(0.0,4.0) = 1.0;
+uniform float night : hint_range(0.0,1.0) = 0.0;
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 global uniform vec3 glass_sun_dir;
 global uniform vec3 glass_sun_color;
@@ -94,6 +95,7 @@ void fragment(){
 	ALBEDO=vec3(.058,.19,.24);
 	ROUGHNESS=.095;
 	METALLIC=.26;
-	EMISSION=sky_col*(.17+.45*edge)*0.72 + refl*reflection*(0.22+0.60*edge) + sr_col*sr_hit*ssr_strength*1.08 + sun_em;
+	EMISSION=sky_col*(.17+.45*edge)*0.72 + refl*reflection*(0.22+0.60*edge) + sr_col*sr_hit*ssr_strength*1.08 + sun_em
+		+ vec3(.24,.13,.06)*night*(.18+.82*edge)*0.42;
 	ALPHA=clamp(.16+.45*edge+sr_hit*ssr_strength*0.12+core*sun_face*sun_pw*0.32,0.0,0.93);
 }

@@ -52,7 +52,7 @@ void fragment(){
 	float reflection=pow(1.-facing,3.);
 	vec3 sky=vec3(.156,.261,.378)*(.32+.68*smoothstep(-.33,.32,-dot(VIEW,up)));
 	ALBEDO=room*.24+sky*.23;
-	EMISSION=mix(room*(vec3(.235)+lit*vec3(1.49,.934,.52)),sky,.085+.54*reflection);
+	EMISSION=mix(room*(vec3(.235)+lit*vec3(1.78,1.12,0.62)),sky,.085+.54*reflection);
 	ROUGHNESS=.164;
 	SPECULAR=.53;
 }

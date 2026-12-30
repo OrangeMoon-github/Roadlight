@@ -112,6 +112,136 @@ func _ready():
 	check(m.terrain_cloud_shadow!=null and m.terrain_cloud_shadow.mesh!=null and m.terrain_cloud_shadow.visible,"terrain-following cloud shadow overlay mesh is built")
 	var cg=m.godray_mat.get_shader_parameter("cloud_gap")
 	check(cg!=null and float(cg)>=0.0 and m.godray_mat.get_shader_parameter("cloud_noise")!=null,"cloud-gap god ray uniforms are bound")
+	# --- night lighting polish: fake-GI bounce lights, ground pools, wet roads, grading/glow ---
+	var day_keep=m.day_hour
+	m.set_time_of_day(21.5)
+	check(m.bounce_lights.size()>=20 and m.pool_node!=null and m.pool_node.visible,"night fake-GI bounce lights and ground pools are built")
+	var pool_cnt=0
+	if m.pool_node!=null and m.pool_node.multimesh!=null:pool_cnt=m.pool_node.multimesh.visible_instance_count
+	check(pool_cnt==m.bounce_lights.size() and m.pool_mat!=null,"one additive ground pool per bounce light in a single MultiMesh")
+	var rw=0.0
+	var rms=0.0
+	for rm in m.road_mats.values():
+		if rm is ShaderMaterial:
+			var wv=rm.get_shader_parameter("night_wet")
+			if wv!=null:rw=maxf(rw,float(wv))
+			var mv=rm.get_shader_parameter("moon_strength")
+			if mv!=null:rms=maxf(rms,float(mv))
+	check(rw>0.5 and rms>0.5,"wet night road reflection and moonlight road highlight parameters are driven at night")
+	check(m.env.glow_intensity>0.45 and m.env.adjustment_contrast>1.12 and m.env.ambient_light_energy<0.17 and m.env.ambient_light_energy>0.09,"night is darker with punchier highlights and higher contrast")
+	m.set_time_of_day(day_keep)
+	check(m.pool_node!=null and !m.pool_node.visible and m.env.glow_intensity<0.34,"night bounce pools and extra glow hide during the day")
+	check(!preload("res://scripts/PaintedBuilding.gd").night_fill_active(),"deep-blue night sky fill switches off during the day")
+	# --- Plan A night realism: selective local shadows, directional shop spill, lamp halos, wet materials ---
+	m.set_time_of_day(21.5)
+	m._shadow_dirty=true
+	m._update_local_shadows(true)
+	check(m.spill_lights.size()>=8,"directional shop-window spill spotlights are built")
+	var halo_cnt=0
+	if m.halo_node!=null and m.halo_node.multimesh!=null:halo_cnt=m.halo_node.multimesh.visible_instance_count
+	check(m.halo_node!=null and halo_cnt>=40,"night lamp halos are batched in one MultiMesh")
+	var sh_on=0
+	for l in m.shadow_candidates:
+		if l.shadow_enabled:sh_on+=1
+	var sp_on=0
+	for r in m.spill_lights:
+		if r[0].shadow_enabled:sp_on+=1
+	check(sh_on>0 and sh_on<=m.local_shadow_max and sp_on<=2,"selective night local shadows stay within the nearest-light budget")
+	var qwet=m.quay_finish.get_shader_parameter("night_wet") if m.quay_finish!=null else null
+	var qnight=m.quay_panes.get_shader_parameter("night") if m.quay_panes!=null else null
+	var qdark=m.quay_finish.get_shader_parameter("night") if m.quay_finish!=null else null
+	check(qwet!=null and float(qwet)>0.5 and qnight!=null and float(qnight)>0.5 and qdark!=null and float(qdark)>0.5,"building facade wetness, night emission dimming and glass night shaders are driven at night")
+	var qmoon=m.quay_finish.get_shader_parameter("moon_amount") if m.quay_finish!=null else null
+	var qmdir=m.quay_finish.get_shader_parameter("moon_dir") if m.quay_finish!=null else null
+	check(qmoon!=null and float(qmoon)>0.5 and qmdir!=null,"rooftop moon sheen parameters are driven at night")
+	# --- all-town night ground fog + enhanced window/door spill ---
+	check(m.ground_fog_nodes.size()>=16,"night ground fog volumes cover street corridors and all town/district blankets")
+	var fog_targets={}
+	for t in m.towns:
+		if str(t.id)=="tussock":fog_targets["tussock"]=Vector2(float(t.main_x),float(t.main_z)+25.0)
+		elif str(t.id)=="southfield":fog_targets["southfield"]=Vector2(float(t.main_x),float(t.main_z)-5.0)
+	fog_targets["lido"]=Vector2(-180.0,-70.0)
+	fog_targets["borgo"]=Vector2(-245.0,-35.0)
+	fog_targets["riva"]=Vector2(-403.0,-68.0)
+	var fog_covered={}
+	var fog_height_ok=true
+	for fv in m.ground_fog_nodes:
+		if !(fv is FogVolume):continue
+		var fm:ShaderMaterial=fv.material
+		if fm==null:continue
+		if fm.get_shader_parameter("height_tex")==null:fog_height_ok=false
+		var fc:Vector2=fm.get_shader_parameter("center")
+		var fh:Vector2=fm.get_shader_parameter("half_size")
+		for key in fog_targets:
+			var tp:Vector2=fog_targets[key]
+			if absf(tp.x-fc.x)<=fh.x and absf(tp.y-fc.y)<=fh.y:fog_covered[key]=true
+	check(fog_height_ok and fog_covered.size()==fog_targets.size() and fog_covered.has("tussock") and fog_covered.has("southfield") and fog_covered.has("lido") and fog_covered.has("borgo") and fog_covered.has("riva"),"night fog follows terrain heightfield and blankets Tussock/Southfield/Lido/Borgo/Riva")
+	m._update_god_rays()
+	var ff_ok=m.fluid_fog_mat!=null and m.fluid_fog_overlay!=null and m.fluid_fog_overlay.layers==4
+	if ff_ok:
+		ff_ok=m.fluid_fog_mat.get_shader_parameter("sim_state_tex")!=null and m.fluid_fog_mat.get_shader_parameter("sim_detail_tex")!=null and m.fluid_fog_mat.get_shader_parameter("height_tex")!=null
+		var ff_amt=m.fluid_fog_mat.get_shader_parameter("fog_amount")
+		ff_ok=ff_ok and ff_amt!=null and float(ff_amt)>0.25 and m.fluid_fog_amount>0.25
+		ff_ok=ff_ok and m.fluid_sim_state_vps.size()==1 and m.fluid_sim_detail_vps.size()==1
+		if ff_ok:
+			var sm0:ShaderMaterial=m.fluid_sim_state_mats[0]
+			var dm0:ShaderMaterial=m.fluid_sim_detail_mats[0]
+			ff_ok=sm0.get_shader_parameter("height_tex")!=null and sm0.get_shader_parameter("cloud_noise")!=null and dm0!=null and int(sm0.get_shader_parameter("grid_w"))==96
+	check(ff_ok,"shallow-water Lakeside fluid fog sim + raymarch overlay are active at night with terrain height & 2D thickness map")
+	m.add_fluid_fog_burst(Vector3(0.0,0.0,10.0),3.0,5.0,4.0,0.5)
+	check(m.fluid_fog_bursts.size()==1,"fluid fog accepts radial push bursts (kick / splash / explosion)")
+	var house_spills=0
+	for rec in m.bounce_lights:
+		var hl:OmniLight3D=rec[0]
+		if is_instance_valid(hl) and str(hl.name).begins_with("HouseSpill"):house_spills+=1
+	var max_spill=0.0
+	for rec in m.spill_lights:max_spill=maxf(max_spill,float(rec[1]))
+	check(house_spills>=60 and m.bounce_lights.size()>150 and m.pool_node.multimesh.visible_instance_count==m.bounce_lights.size() and max_spill>1.5,"residential window spill lights & pools cover all districts and shopfront spill is strengthened")
+	# --- new district light parity fixes ---
+	var townlamp_ok=false
+	for rec in m.night_lights:
+		var tl:OmniLight3D=rec[0]
+		if is_instance_valid(tl) and float(rec[1])<=1.0 and float(rec[3])>=7.4:
+			if tl.omni_range>10.5 and tl.light_energy>5.5 and tl.omni_attenuation<1.15:townlamp_ok=true
+	check(townlamp_ok,"TownLife 7.5m street lamps receive the night range/energy/attenuation boost")
+	var sol_ok=false
+	for rec in m.night_lights:
+		var sl:OmniLight3D=rec[0]
+		if is_instance_valid(sl) and str(sl.get_parent().name)=="Solarium":
+			sol_ok=float(rec[1])>0.95 and sl.light_energy>1.2
+	check(sol_ok and m.spill_lights.size()>=17,"hillside high-energy lights classify by local terrain height and skipped single lights get spill treatment")
+	# every lampglass/wick lantern site must have at least one real OmniLight (auto-repaired from wick mesh)
+	var wick_missing=0;var auto_lights=0
+	var qdist=m.get_node_or_null("SouthernQuay")
+	if qdist!=null:
+		for cnode in qdist.get_children():
+			if !(cnode is Node3D):continue
+			var has_wick=false;var lc=0
+			for cc in cnode.get_children():
+				if cc is MeshInstance3D and str(cc.name)=="wick":has_wick=true
+				if cc is OmniLight3D:
+					lc+=1
+					if str(cc.name).begins_with("AutoFixtureLight"):auto_lights+=1
+			if has_wick and lc==0:wick_missing+=1
+	check(wick_missing==0 and auto_lights>=100,"all lampglass/wick lantern sites have real OmniLights (auto-repaired fixtures)")
+	# --- translucent foliage fill + moonlit fog / moon shafts ---
+	var fog_moon_glow=0.0
+	for fmat in m.ground_fog_mats:
+		var mg=fmat.get_shader_parameter("moon_glow")
+		if mg!=null:fog_moon_glow=maxf(fog_moon_glow,float(mg))
+	check(fog_moon_glow>0.015 and m.sun.light_volumetric_fog_energy>0.9 and m.moon_godray_strength>0.05,"moonlight illuminates night ground fog, volumetric fog and moon-gap shaft source")
+	var PB=preload("res://scripts/PaintedBuilding.gd")
+	check(PB.night_fill_active(),"deep-blue night sky fill is active on hand-painted StandardMaterial buildings")
+	# NOTE: checked again after restoring day hour below (fill must switch off by day)
+	m.set_time_of_day(day_keep)
+	m._shadow_dirty=true
+	m._update_local_shadows(true)
+	var sh_day=0
+	for l in m.shadow_candidates:
+		if l.shadow_enabled:sh_day+=1
+	check(sh_day==0 and m.halo_node!=null and !m.halo_node.visible,"night local shadows and lamp halos switch off by day")
+	m._update_god_rays()
+	check(m.fluid_fog_amount<0.01 and m.fluid_fog_overlay!=null and !m.fluid_fog_overlay.visible,"fluid fog switches off by day")
 	# --- steering: full U-turn at low speed on the town pad ---
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose();p.seat()
 	await ticks(6)
