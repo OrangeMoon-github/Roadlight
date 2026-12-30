@@ -156,3 +156,9 @@ In giardino.py the same polygon defines the park boundary and gate piers.
 Keep greenways in the pavement mask. The garden path mesh carries its own
 collision and excludes the existing footpaths. Test the four entrances and
 the passage to the instrument with TownPhysicsTest after moving any gates.
+
+Garden fences follow inset parcel edges. Keep corners and end posts paired,
+and reserve the gates, stoops and existing walls when adding new runs.
+Run trim_borders after the park paths are available. It checks the planted
+radius against the combined road and walk footprint. Zero-sized records
+preserve the deterministic planting sequence and are skipped at runtime.

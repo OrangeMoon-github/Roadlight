@@ -135,18 +135,16 @@ var fluid_fog_mat:ShaderMaterial
 var fluid_fog_overlay:MeshInstance3D
 var fluid_fog_amount:float=0.0
 var fluid_moon_dir:Vector3=Vector3(-0.22,0.36,-0.68)
-const FLUID_SIM_W:=96
-const FLUID_SIM_H:=160
-var fluid_sim_origin:=Vector2(-64.0,-156.0)
-var fluid_sim_size:=Vector2(132.0,236.0)
-var fluid_sim_max_height:=4.2
-var fluid_sim_state_vps:Array=[]
-var fluid_sim_detail_vps:Array=[]
-var fluid_sim_state_mats:Array=[]
-var fluid_sim_detail_mats:Array=[]
-var fluid_sim_read_idx:=0
-var fluid_sim_state_imgtex:ImageTexture
-var fluid_sim_detail_imgtex:ImageTexture
+const FLUID_SIM_W:=224
+const FLUID_SIM_H:=224
+const MIST_BOUNDS:=Rect2(-475.,-264.,572.,426.)
+var fluid_sim_origin:=Vector2.ZERO
+var fluid_sim_size:=Vector2(112.,112.)
+var fluid_sim_max_height:=1.48
+var fluid_state:SubViewport
+var fluid_step:ShaderMaterial
+var fluid_detail:ShaderMaterial
+var fluid_drift:=Vector2.ZERO
 var fluid_sim_time:=0.0
 var fluid_sim_accum:=0.0
 var fluid_sim_initialized:=false
@@ -968,67 +966,32 @@ func _build_ground_fog()->void:
 		ground_fog_nodes.append(fv)
 		idx+=1
 
-func _make_fluid_sim_viewport(vp_name:String, sh:Shader)->Array:
-	var vp=SubViewport.new()
-	vp.name=vp_name
-	vp.size=Vector2i(FLUID_SIM_W,FLUID_SIM_H)
-	vp.disable_3d=true
-	vp.transparent_bg=false
-	vp.use_hdr_2d=true
-	vp.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
-	vp.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	add_child(vp)
-	var rect=ColorRect.new()
-	rect.color=Color(1.0,1.0,1.0,1.0)
-	rect.position=Vector2.ZERO
-	rect.size=Vector2(float(FLUID_SIM_W),float(FLUID_SIM_H))
-	rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var mat=ShaderMaterial.new()
-	mat.shader=sh
-	rect.material=mat
-	vp.add_child(rect)
-	return [vp,mat]
-
 func _build_fluid_fog_overlay()->void:
-	fluid_sim_state_vps.clear();fluid_sim_detail_vps.clear()
-	fluid_sim_state_mats.clear();fluid_sim_detail_mats.clear()
-	fluid_fog_bursts.clear()
-	var map_rect_v=Vector4(min_x,min_z,1.0/maxf(width_m,1.0),1.0/maxf(height_m,1.0))
-	var sim_shader:Shader=preload("res://shaders/fluid_fog_sim.gdshader")
-	var det_shader:Shader=preload("res://shaders/fluid_fog_detail.gdshader")
-	var sv=_make_fluid_sim_viewport("FluidStateVP",sim_shader)
-	var dv=_make_fluid_sim_viewport("FluidDetailVP",det_shader)
-	fluid_sim_state_vps.append(sv[0]);fluid_sim_state_mats.append(sv[1])
-	fluid_sim_detail_vps.append(dv[0]);fluid_sim_detail_mats.append(dv[1])
-	for i in 1:
-		var sm:ShaderMaterial=fluid_sim_state_mats[i]
-		sm.set_shader_parameter("cloud_noise",cloud_tex)
-		sm.set_shader_parameter("height_tex",height_tex)
-		sm.set_shader_parameter("map_rect",map_rect_v)
-		sm.set_shader_parameter("sim_origin",fluid_sim_origin)
-		sm.set_shader_parameter("sim_size",fluid_sim_size)
-		sm.set_shader_parameter("grid_w",float(FLUID_SIM_W))
-		sm.set_shader_parameter("grid_h",float(FLUID_SIM_H))
-		sm.set_shader_parameter("reset_flag",1.0)
-		sm.set_shader_parameter("dt",0.0)
-		sm.set_shader_parameter("sim_time",0.0)
-		sm.set_shader_parameter("wind_vel",Vector2(0.28,0.12))
-		sm.set_shader_parameter("relax_tau",24.0)
-		sm.set_shader_parameter("edge_diffusion",2.4)
-		sm.set_shader_parameter("vel_smooth",4.0)
-		sm.set_shader_parameter("gravity_gain",3.0)
-		sm.set_shader_parameter("divergence_gain",1.7)
-		sm.set_shader_parameter("impulse_count",0)
-		var dm:ShaderMaterial=fluid_sim_detail_mats[i]
-		dm.set_shader_parameter("sim_size",fluid_sim_size)
-		dm.set_shader_parameter("grid_w",float(FLUID_SIM_W))
-		dm.set_shader_parameter("grid_h",float(FLUID_SIM_H))
-		dm.set_shader_parameter("reset_flag",1.0)
-		dm.set_shader_parameter("dt",0.0)
-		dm.set_shader_parameter("detail_reset_tau",14.0)
-	fluid_sim_read_idx=0
-	fluid_sim_state_imgtex=null
-	fluid_sim_detail_imgtex=null
+	var map_rect_v=Vector4(min_x,min_z,1./width_m,1./height_m)
+	fluid_state=SubViewport.new()
+	fluid_state.name="LakesideFogAtlas"
+	fluid_state.size=Vector2i(FLUID_SIM_W*2,FLUID_SIM_H)
+	fluid_state.disable_3d=true
+	fluid_state.use_hdr_2d=true
+	fluid_state.render_target_clear_mode=SubViewport.CLEAR_MODE_NEVER
+	fluid_state.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	add_child(fluid_state)
+	fluid_step=ShaderMaterial.new()
+	fluid_step.shader=preload("res://shaders/fluid_fog_sim.gdshader")
+	fluid_detail=ShaderMaterial.new()
+	fluid_detail.shader=preload("res://shaders/fluid_fog_detail.gdshader")
+	for mat in [fluid_step,fluid_detail]:
+		var rect=ColorRect.new()
+		rect.size=Vector2(FLUID_SIM_W,FLUID_SIM_H)
+		if mat==fluid_detail:rect.position.x=FLUID_SIM_W
+		rect.material=mat
+		rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		fluid_state.add_child(rect)
+		mat.set_shader_parameter("sim_size",fluid_sim_size)
+		mat.set_shader_parameter("reset_flag",1.)
+	fluid_step.set_shader_parameter("cloud_noise",cloud_tex)
+	fluid_step.set_shader_parameter("height_tex",height_tex)
+	fluid_step.set_shader_parameter("map_rect",map_rect_v)
 	fluid_sim_time=0.0
 	fluid_sim_initialized=false
 	fluid_sim_last_frame=-1
@@ -1043,14 +1006,14 @@ func _build_fluid_fog_overlay()->void:
 	fluid_fog_mat.set_shader_parameter("cloud_noise",cloud_tex)
 	fluid_fog_mat.set_shader_parameter("height_tex",height_tex)
 	fluid_fog_mat.set_shader_parameter("map_rect",map_rect_v)
-	fluid_fog_mat.set_shader_parameter("fog_y_min",-1.0)
-	fluid_fog_mat.set_shader_parameter("fog_y_max",11.0)
-	fluid_fog_mat.set_shader_parameter("max_distance",72.0)
-	fluid_fog_mat.set_shader_parameter("density_per_m",0.56)
-	fluid_fog_mat.set_shader_parameter("soft_top_fraction",0.5)
-	fluid_fog_mat.set_shader_parameter("min_soft_top",0.30)
+	fluid_fog_mat.set_shader_parameter("fog_y_min",-8.0)
+	fluid_fog_mat.set_shader_parameter("fog_y_max",7.0)
+	fluid_fog_mat.set_shader_parameter("max_distance",50.0)
+	fluid_fog_mat.set_shader_parameter("density_per_m",0.39)
+	fluid_fog_mat.set_shader_parameter("soft_top_fraction",.18)
+	fluid_fog_mat.set_shader_parameter("min_soft_top",.047)
 	fluid_fog_mat.set_shader_parameter("near_fade_start",0.5)
-	fluid_fog_mat.set_shader_parameter("near_fade_end",2.4)
+	fluid_fog_mat.set_shader_parameter("near_fade_end",1.12)
 	fluid_fog_mat.set_shader_parameter("fog_amount",0.0)
 	fluid_fog_mat.set_shader_parameter("fog_tint",Vector3(0.29,0.41,0.67))
 	fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
@@ -1069,8 +1032,7 @@ func _build_fluid_fog_overlay()->void:
 	fluid_fog_overlay.layers=4
 	fluid_fog_overlay.visible=false
 	add_child(fluid_fog_overlay)
-	fluid_fog_mat.set_shader_parameter("sim_state_tex",fluid_sim_state_vps[0].get_texture())
-	fluid_fog_mat.set_shader_parameter("sim_detail_tex",fluid_sim_detail_vps[0].get_texture())
+	fluid_fog_mat.set_shader_parameter("sim_state_tex",fluid_state.get_texture())
 
 func add_fluid_fog_burst(pos:Vector3,radius:float=5.0,strength:float=8.5,thin:float=5.2,life:float=0.85)->void:
 	# One-shot radial push (spin-kick / splash / explosion style) that opens a hole in the fog
@@ -1099,8 +1061,8 @@ func _collect_fluid_impulses(dt:float)->Array:
 					if fluid_player_last_valid:
 						var pv=(pp-fluid_player_last)/maxf(dt,0.001);pv.y=0.0
 						var sp=pv.length()
-						if sp>0.2 and _in_fluid_sim_xz(pp.x,pp.z):
-							out.append([Vector4(pp.x,pp.z,3.4,clampf(sp*1.6,2.2,5.5)),Vector4(pv.x*0.55,0.0,clampf(sp*1.3,1.6,4.2),0.0)])
+						if sp>0.2 and sp<17. and _in_fluid_sim_xz(pp.x,pp.z):
+							out.append([Vector4(pp.x,pp.z,1.62,clampf(sp*1.15,1.4,4.4)),Vector4(pv.x,pv.z,clampf(sp*.89,1.1,3.4),0.0)])
 					fluid_player_last=pp;fluid_player_last_valid=true
 				else:
 					fluid_player_last_valid=false
@@ -1110,8 +1072,8 @@ func _collect_fluid_impulses(dt:float)->Array:
 			if fluid_car_last_valid:
 				var cvel=(cp-fluid_car_last)/maxf(dt,0.001);cvel.y=0.0
 				var csp=cvel.length()
-				if csp>0.5 and _in_fluid_sim_xz(cp.x,cp.z,3.0):
-					out.append([Vector4(cp.x,cp.z,4.8,clampf(csp*0.90,1.7,5.8)),Vector4(cvel.x*0.35,cvel.z*0.35,clampf(csp*0.75,1.1,4.3),0.0)])
+				if csp>0.5 and csp<90. and _in_fluid_sim_xz(cp.x,cp.z,3.0):
+					out.append([Vector4(cp.x,cp.z,3.04,clampf(csp*0.90,1.7,5.8)),Vector4(cvel.x*0.35,cvel.z*0.35,clampf(csp*0.75,1.1,4.3),0.0)])
 			fluid_car_last=cp;fluid_car_last_valid=true
 	var keep=[]
 	for b in fluid_fog_bursts:
@@ -1133,11 +1095,17 @@ func _update_fluid_fog()->void:
 		fluid_fog_overlay.visible=false
 		return
 	var cam_pos=cam.global_position
-	var sim_center=fluid_sim_origin+fluid_sim_size*0.5
-	var near_lakeside=Vector2(cam_pos.x-sim_center.x,cam_pos.z-sim_center.y).length()<245.0
-	var show=fluid_fog_amount>0.002 and near_lakeside
-	fluid_fog_overlay.visible=show
-	if !show:return
+	var eye=Vector2(cam_pos.x,cam_pos.z)
+	var margin=24.
+	var border=minf(minf(eye.x-MIST_BOUNDS.position.x,MIST_BOUNDS.end.x-eye.x),minf(eye.y-MIST_BOUNDS.position.y,MIST_BOUNDS.end.y-eye.y))
+	var local_amount=fluid_fog_amount*smoothstep(-margin,0.,border)
+	fluid_fog_overlay.visible=local_amount>.002
+	if not fluid_fog_overlay.visible:
+		fluid_sim_initialized=false
+		fluid_car_last_valid=false
+		fluid_player_last_valid=false
+		fluid_fog_bursts.clear()
+		return
 	var d=0.22
 	var size=get_viewport().get_visible_rect().size
 	var aspect=size.aspect() if size.y>0.0 else 16.0/9.0
@@ -1148,68 +1116,45 @@ func _update_fluid_fog()->void:
 	var frame=Engine.get_process_frames()
 	if fluid_sim_last_frame!=frame:
 		fluid_sim_last_frame=frame
-		if !fluid_sim_initialized:
+		fluid_sim_accum+=clampf(fluid_last_dt,0.,.10)
+		if !fluid_sim_initialized or fluid_sim_accum>=1./30.-.0002:
+			var dt=minf(fluid_sim_accum,.067)
+			fluid_sim_accum=0.
+			# A shift by whole cells keeps the existing wake fixed in the world.
+			var cell=fluid_sim_size/Vector2(FLUID_SIM_W,FLUID_SIM_H)
+			var origin=eye.snapped(cell)-fluid_sim_size*.5
+			var shift=(origin-fluid_sim_origin)/fluid_sim_size
+			var reset=!fluid_sim_initialized or shift.length()>.52
+			fluid_sim_origin=origin
 			fluid_sim_initialized=true
-			var sm0:ShaderMaterial=fluid_sim_state_mats[0]
-			sm0.set_shader_parameter("reset_flag",1.0)
-			sm0.set_shader_parameter("dt",0.0)
-			sm0.set_shader_parameter("sim_time",0.0)
-			sm0.set_shader_parameter("impulse_count",0)
-			var dm0:ShaderMaterial=fluid_sim_detail_mats[0]
-			dm0.set_shader_parameter("reset_flag",1.0)
-			dm0.set_shader_parameter("dt",0.0)
-			fluid_sim_state_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
-			fluid_sim_detail_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
-		else:
-			fluid_sim_accum+=clampf(fluid_last_dt,0.0,0.25)
-			var dt=0.0
-			if fluid_sim_accum>=1.0/30.0-0.0002:
-				dt=minf(fluid_sim_accum,1.0/30.0)
-				fluid_sim_accum=0.0
-			if dt>0.0:
-				# Read back the previous simulation result into regular ImageTextures (sampling a
-				# ViewportTexture inside another SubViewport's canvas shader is unreliable), then
-				# render the next shallow-water step reading those textures.
-				var simg=fluid_sim_state_vps[0].get_texture().get_image()
-				var dimg=fluid_sim_detail_vps[0].get_texture().get_image()
-				if simg!=null:
-					if fluid_sim_state_imgtex==null:fluid_sim_state_imgtex=ImageTexture.create_from_image(simg)
-					else:fluid_sim_state_imgtex.update(simg)
-				if dimg!=null:
-					if fluid_sim_detail_imgtex==null:fluid_sim_detail_imgtex=ImageTexture.create_from_image(dimg)
-					else:fluid_sim_detail_imgtex.update(dimg)
-				if fluid_sim_state_imgtex!=null:
-					var impulses=_collect_fluid_impulses(dt)
-					var imp_pos:=PackedVector4Array()
-					var imp_vel:=PackedVector4Array()
-					var imp_n=mini(impulses.size(),12)
-					for i in 12:
-						if i<imp_n:
-							imp_pos.append(impulses[i][0]);imp_vel.append(impulses[i][1])
-						else:
-							imp_pos.append(Vector4(0.0,0.0,0.0,0.0));imp_vel.append(Vector4(0.0,0.0,0.0,0.0))
-					var wv=Vector2(cloud_state.wind.x,cloud_state.wind.y)
-					if wv.length()>0.001:wv=wv.normalized()*0.35
-					fluid_sim_time+=dt
-					var sm:ShaderMaterial=fluid_sim_state_mats[0]
-					sm.set_shader_parameter("state_prev",fluid_sim_state_imgtex)
-					sm.set_shader_parameter("reset_flag",0.0)
-					sm.set_shader_parameter("dt",dt)
-					sm.set_shader_parameter("sim_time",fluid_sim_time)
-					sm.set_shader_parameter("wind_vel",wv)
-					sm.set_shader_parameter("impulse_pos",imp_pos)
-					sm.set_shader_parameter("impulse_vel",imp_vel)
-					sm.set_shader_parameter("impulse_count",imp_n)
-					var dm:ShaderMaterial=fluid_sim_detail_mats[0]
-					dm.set_shader_parameter("detail_prev",fluid_sim_detail_imgtex)
-					dm.set_shader_parameter("state_prev",fluid_sim_state_imgtex)
-					dm.set_shader_parameter("reset_flag",0.0)
-					dm.set_shader_parameter("dt",dt)
-					fluid_sim_state_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
-					fluid_sim_detail_vps[0].render_target_update_mode=SubViewport.UPDATE_ONCE
+			var wind=Vector2(cloud_state.wind)*.060
+			wind=wind.limit_length(1.46)
+			fluid_sim_time+=dt
+			fluid_drift+=wind*dt
+			var impulses=_collect_fluid_impulses(maxf(.001,dt))
+			var poses=PackedVector4Array()
+			var speeds=PackedVector4Array()
+			poses.resize(12)
+			speeds.resize(12)
+			for i in mini(12,impulses.size()):
+				poses[i]=impulses[i][0]
+				speeds[i]=impulses[i][1]
+			fluid_step.set_shader_parameter("impulse_pos",poses)
+			fluid_step.set_shader_parameter("impulse_vel",speeds)
+			fluid_step.set_shader_parameter("impulse_count",mini(12,impulses.size()))
+			for mat in [fluid_step,fluid_detail]:
+				mat.set_shader_parameter("dt",dt)
+				mat.set_shader_parameter("shift_uv",shift)
+				mat.set_shader_parameter("reset_flag",1. if reset else 0.)
+				mat.set_shader_parameter("wind_vel",wind)
+			for mat in [fluid_step,fluid_fog_mat]:
+				mat.set_shader_parameter("sim_origin",origin)
+				mat.set_shader_parameter("sim_time",fluid_sim_time)
+				mat.set_shader_parameter("drift",fluid_drift)
+			fluid_state.render_target_update_mode=SubViewport.UPDATE_ONCE
 	fluid_fog_mat.set_shader_parameter("moon_dir",fluid_moon_dir)
 	fluid_fog_mat.set_shader_parameter("moon_strength",night_strength_cache)
-	fluid_fog_mat.set_shader_parameter("fog_amount",fluid_fog_amount)
+	fluid_fog_mat.set_shader_parameter("fog_amount",local_amount)
 	# ---- select nearest/strongest active Lakeside lamps for warm fog scatter ----
 	var focus=cam_pos - cam.global_transform.basis.z*14.0
 	var cand=[]
@@ -1218,7 +1163,7 @@ func _update_fluid_fog()->void:
 		if !is_instance_valid(l) or !l.visible:continue
 		if l.light_energy<0.15:continue
 		var lp=l.global_position
-		if lp.x<-75.0 or lp.x>82.0 or lp.z<-162.0 or lp.z>86.0:continue
+		if not _in_fluid_sim_xz(lp.x,lp.z):continue
 		var dcam=lp.distance_squared_to(cam_pos)
 		if dcam>3600.0:continue
 		var dfo=lp.distance_squared_to(focus)
@@ -1872,7 +1817,7 @@ func _light(hour:float,dt:float):
 		fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
 	var moon_fog_glow:float=night_strength*night_strength*(0.55+0.45*smoothstep(0.08,0.42,moon_dir.y))*0.032
 	for m in ground_fog_mats:
-		m.set_shader_parameter("amount",fog_amt)
+		m.set_shader_parameter("amount",fog_amt*(.27 if MIST_BOUNDS.has_point(m.get_shader_parameter("center")) else 1.))
 		m.set_shader_parameter("drift",weather_time)
 		m.set_shader_parameter("wind",cloud_state.wind)
 		m.set_shader_parameter("moon_glow",moon_fog_glow)

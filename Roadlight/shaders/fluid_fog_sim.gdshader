@@ -1,118 +1,85 @@
 shader_type canvas_item;
-// 2D shallow-water fog thickness simulation (KANA / Ocarina-style fluid fog).
-// Stores per-cell: R = fog thickness (normalized 0..1 -> max_height metres),
-// G/B = flow velocity x/y (m/s). Fog is heavier than air, so it is treated as a
-// thin shallow-water layer: advects with velocity, slides from thick to thin,
-// piles up on convergence, relaxes to the weather base over ~tens of seconds,
-// diffuses edges and gets pushed/thinned by moving actors/impulses.
-uniform sampler2D state_prev : filter_nearest, repeat_disable;
+render_mode unshaded, blend_disabled;
+// Read the last simulation frame (CLEAR_MODE_NEVER). The adjacent detail
+// rectangle reads the same screen copy. Velocity is biased for RGB targets.
+uniform sampler2D previous : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D height_tex : filter_linear, repeat_disable;
-uniform vec4 map_rect = vec4(-7950.0, -2912.5, 0.0000625, 0.0001);
-uniform vec2 sim_origin = vec2(-64.0, -156.0);
-uniform vec2 sim_size = vec2(132.0, 236.0);
-uniform float grid_w = 192.0;
-uniform float grid_h = 320.0;
-uniform float reset_flag = 0.0;
-uniform float dt = 0.0;
-uniform float sim_time = 0.0;
-uniform vec2 wind_vel = vec2(0.28, 0.12);
-uniform float relax_tau = 16.0;
-uniform float edge_diffusion = 3.0;
-uniform float vel_smooth = 4.0;
-uniform float gravity_gain = 5.0;
-uniform float divergence_gain = 1.15;
+uniform vec4 map_rect;
+uniform vec2 sim_origin;
+uniform vec2 sim_size;
+uniform vec2 shift_uv;
+uniform vec2 wind_vel;
+uniform vec2 drift;
+uniform float reset_flag;
+uniform float dt;
+uniform float sim_time;
 uniform vec4 impulse_pos[12];
 uniform vec4 impulse_vel[12];
-uniform int impulse_count = 0;
+uniform int impulse_count;
 
-float terrain_h(vec2 xz) {
-	vec2 uv = (xz - map_rect.xy) * map_rect.zw;
-	if (uv.x > 0.001 && uv.x < 0.999 && uv.y > 0.001 && uv.y < 0.999) {
-		return texture(height_tex, uv).r;
-	}
-	return 0.0;
+vec3 read_cell(vec2 uv,vec2 pad) {
+	vec3 raw=textureLod(previous,clamp(uv,pad,1.-pad)*vec2(.5,1.),0.).rgb;
+	return vec3(raw.r,(raw.gb-.5)*8.);
 }
 
 void fragment() {
-	vec2 ts = vec2(1.0 / grid_w, 1.0 / grid_h);
-	vec2 wp = sim_origin + UV * sim_size;
-	// ---- weather base thickness ----
-	float gh = terrain_h(wp);
-	float low = 1.0 - smoothstep(2.0, 8.0, gh);
-	float edge = smoothstep(0.0, 0.05, UV.x) * (1.0 - smoothstep(0.95, 1.0, UV.x))
-		* smoothstep(0.0, 0.05, UV.y) * (1.0 - smoothstep(0.95, 1.0, UV.y));
-	float wa = texture(cloud_noise, wp * 0.0062 + wind_vel * sim_time * 0.0014).r;
-	float wb = texture(cloud_noise, wp * 0.0155 + vec2(0.37, 0.61) + wind_vel * sim_time * 0.0012).r;
-	float wblob = smoothstep(0.34, 0.72, wa * 0.65 + wb * 0.35);
-	// ground-hugging but volumetric banks: ~0.5-2.5m thick around the town, with patchy gaps
-	float base_h = (0.11 + 0.50 * wblob) * mix(0.58, 1.0, low) * edge;
-	if (reset_flag > 0.5) {
-		COLOR = vec4(base_h, 0.0, 0.0, 1.0);
-	} else {
-		vec4 st = texture(state_prev, UV);
-		float h = max(st.r, 0.0);
-		vec2 v = st.gb;
-		// sample clamped neighbor cells
-		vec2 uvL = clamp(UV - vec2(ts.x, 0.0), ts * 0.5, 1.0 - ts * 0.5);
-		vec2 uvR = clamp(UV + vec2(ts.x, 0.0), ts * 0.5, 1.0 - ts * 0.5);
-		vec2 uvD = clamp(UV - vec2(0.0, ts.y), ts * 0.5, 1.0 - ts * 0.5);
-		vec2 uvU = clamp(UV + vec2(0.0, ts.y), ts * 0.5, 1.0 - ts * 0.5);
-		vec4 sL = texture(state_prev, uvL);
-		vec4 sR = texture(state_prev, uvR);
-		vec4 sD = texture(state_prev, uvD);
-		vec4 sU = texture(state_prev, uvU);
-		float hL = max(sL.r, 0.0), hR = max(sR.r, 0.0), hD = max(sD.r, 0.0), hU = max(sU.r, 0.0);
-		vec2 vL = sL.gb, vR = sR.gb, vD = sD.gb, vU = sU.gb;
-		vec2 cell = sim_size / vec2(grid_w, grid_h);
-		vec2 inv_cell = 1.0 / cell;
-		float ds2 = max((cell.x * cell.x + cell.y * cell.y) * 0.5, 0.001);
-		// 1) semi-Lagrangian backtrace (follows velocity, self-advection of thickness)
-		vec2 back_uv = clamp(UV - v * dt / sim_size, ts * 0.5, 1.0 - ts * 0.5);
-		float h_adv = max(texture(state_prev, back_uv).r, 0.0);
-		// 2) thickness gradient force: thick fog slides toward thin areas (shallow-water gravity)
-		vec2 grad_h = vec2(hR - hL, hU - hD) * 0.5 * inv_cell;
-		v -= gravity_gain * grad_h * dt;
-		// 3) divergence / convergence: spreading thins fog, converging piles it up
-		float div = (vR.x - vL.x) * 0.5 * inv_cell.x + (vU.y - vD.y) * 0.5 * inv_cell.y;
-		float h_new = h_adv - dt * div * h_adv * divergence_gain;
-		// 4) velocity diffusion (removes cell-to-cell sawtooth after impulses)
-		vec2 lap_v = (vL + vR + vD + vU - 4.0 * v) / ds2;
-		v += vel_smooth * dt * lap_v;
-		// 5) wind drag + friction
-		v += (wind_vel - v) * (1.0 - exp(-dt * 0.45));
-		v *= exp(-dt * 1.1);
-		// 6) thickness edge diffusion
-		float lap_h = (hL + hR + hD + hU - 4.0 * h) / ds2;
-		h_new += edge_diffusion * dt * lap_h;
-		// 7) pile-up cap (limits steep ridges at convergence)
-		float max_n = max(max(hL, hR), max(hD, hU));
-		h_new = min(h_new, max(max_n * 1.38, base_h * 1.75));
-		h_new = max(h_new, 0.0);
-		// 8) relax back to weather base (holes refill slowly, ~relax_tau seconds)
-		float relax = 1.0 - exp(-dt / max(relax_tau, 0.1));
-		h_new = mix(h_new, base_h, relax);
-		// 9) impulses: push velocity outward + thinning inside; convergence naturally builds a ring
-		for (int i = 0; i < 12; i++) {
-			if (i >= impulse_count) { break; }
-			vec4 ip = impulse_pos[i];
-			vec4 iv = impulse_vel[i];
-			vec2 d = wp - ip.xy;
-			float dist = length(d);
-			if (dist < ip.z) {
-				float fall = 1.0 - smoothstep(ip.z * 0.15, ip.z, dist);
-				vec2 dir = dist > 0.001 ? d / dist : vec2(1.0, 0.0);
-				float k = 1.0 - exp(-dt * 13.0);
-				v += (dir * ip.w + iv.xy) * fall * k;
-				h_new *= 1.0 - clamp(fall * iv.z * dt * 5.2, 0.0, 0.88);
-			}
+	vec2 wp=sim_origin+UV*sim_size;
+	vec2 uv=UV+shift_uv;
+	vec2 texel=SCREEN_PIXEL_SIZE*vec2(2.,1.);
+	vec2 cell=sim_size*texel;
+	vec2 pad=.5*texel;
+	float border=min(min(UV.x,UV.y),min(1.-UV.x,1.-UV.y));
+	vec2 w=normalize(wind_vel+vec2(.0001,0.));
+	vec2 n=vec2(-w.y,w.x);
+	vec2 p=wp-drift;
+	vec2 q=vec2(dot(p,w),dot(p,n));
+	float eddy=textureLod(cloud_noise,p*.016+vec2(0.,sim_time*.0016),0.).r-.5;
+	q.y+=eddy*3.7;
+	float bank=textureLod(cloud_noise,q*vec2(.009,.026),0.).r;
+	float curl=textureLod(cloud_noise,q*vec2(.022,.063)+vec2(.24,.73),0.).r;
+	float sheet=smoothstep(.435,.635,bank*.62+curl*.38);
+	vec2 terrain_uv=((wp-map_rect.xy)*map_rect.zw*vec2(1599.,999.)+.5)/vec2(1600.,1000.);
+	float y=textureLod(height_tex,terrain_uv,0.).r;
+	float humidity=mix(1.12,.83,smoothstep(-6.5,4.,y));
+	float edge=smoothstep(.0,.052,border);
+	float base=sheet*(.28+.36*curl)*humidity*edge;
+	vec2 wind=wind_vel*(.92+eddy*.67)+n*(eddy*.76+.12*sin(dot(wp,w)*.48-sim_time*.92));
+	float h=base;
+	vec2 v=wind;
+	if(reset_flag<.5 && all(greaterThan(uv,pad)) && all(lessThan(uv,1.-pad))){
+		vec3 s=read_cell(uv,pad);
+		vec3 a=read_cell(uv-vec2(texel.x,0.),pad);
+		vec3 b=read_cell(uv+vec2(texel.x,0.),pad);
+		vec3 c=read_cell(uv-vec2(0.,texel.y),pad);
+		vec3 d=read_cell(uv+vec2(0.,texel.y),pad);
+		vec3 adv=read_cell(uv-s.gb*dt/sim_size,pad);
+		vec3 lap=(a+b-2.*s)/(cell.x*cell.x)+(c+d-2.*s)/(cell.y*cell.y);
+		vec2 slope=.5*vec2(b.r-a.r,d.r-c.r)/cell;
+		float div=.5*((b.g-a.g)/cell.x+(d.b-c.b)/cell.y);
+		v=adv.gb+dt*(.085*lap.gb-1.13*slope);
+		v=mix(v,wind,1.-exp(-1.32*dt));
+		h=adv.r*exp(clamp(-div*dt,-.26,.19))+.016*lap.r*dt;
+		// Restore the moving banks, not a uniform minimum blanket.
+		h=mix(max(h,0.),base,1.-exp(-dt*.28));
+		for(int i=0;i<12;i++){
+			if(i>=impulse_count) break;
+			vec4 ip=impulse_pos[i];
+			vec4 iv=impulse_vel[i];
+			vec2 dir=iv.xy/max(length(iv.xy),.001);
+			vec2 delta=wp-ip.xy;
+			float along=dot(delta,dir);
+			vec2 side=delta-along*dir;
+			float r=length(delta)/ip.z;
+			float core=1.-smoothstep(.12,.89,r);
+			float lip=smoothstep(.42,.86,r)*(1.-smoothstep(.86,1.21,r));
+			vec2 push=side+.46*max(along,0.)*dir;
+			if(length(iv.xy)<.01) push=delta;
+			v+=(ip.w*push/max(.23,length(push))+.17*iv.xy)*core*(1.-exp(-dt*4.2));
+			h*=exp(-core*iv.z*dt*2.4);
+			h+=lip*dt*ip.w*.22*min(.56,adv.r+base*.36);
 		}
-		// boundary damping / edge fade
-		float evel = smoothstep(0.0, 0.03, UV.x) * (1.0 - smoothstep(0.97, 1.0, UV.x))
-			* smoothstep(0.0, 0.03, UV.y) * (1.0 - smoothstep(0.97, 1.0, UV.y));
-		v *= evel;
-		h_new *= mix(0.25, 1.0, evel);
-		h_new = clamp(h_new, 0.0, 1.05);
-		COLOR = vec4(h_new, v.x, v.y, 1.0);
+		h*=mix(.45,1.,edge);
 	}
+	COLOR=vec4(clamp(h,0.,.98),.5+clamp(v,vec2(-3.9),vec2(3.9))*.125,1.);
 }

@@ -1,6 +1,6 @@
 shader_type spatial;
 // Fluid fog renderer (Ocarina-style): ray-marches a 2D shallow-water thickness map.
-// Each pixel walks ~18 segments from the fog box top/entry to the scene depth; each segment's
+// Each pixel walks 24 segments from the fog box top/entry to the scene depth; each segment's
 // fog thickness is interpolated linearly from the two endpoint samples and integrated
 // analytically (no random jitter, no stair-step slices). The fog top has a soft ramp whose
 // width grows with thickness, thick overhead fog self-shadows, and the fluid detail texture
@@ -9,7 +9,8 @@ render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_dis
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform sampler2D sim_state_tex : filter_linear, repeat_disable;
-uniform sampler2D sim_detail_tex : filter_linear, repeat_disable;
+uniform vec2 drift;
+uniform float sim_time;
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D height_tex : filter_linear, repeat_disable;
 uniform vec4 map_rect = vec4(-7950.0, -2912.5, 0.0000625, 0.0001);
@@ -42,24 +43,27 @@ uniform int fluid_lamp_count = 0;
 float terrain_h(vec2 xz) {
 	vec2 uv = (xz - map_rect.xy) * map_rect.zw;
 	if (uv.x > 0.001 && uv.x < 0.999 && uv.y > 0.001 && uv.y < 0.999) {
-		return texture(height_tex, uv).r;
+		return textureLod(height_tex,(uv*vec2(1599.,999.)+.5)/vec2(1600.,1000.),0.).r;
 	}
 	return 0.0;
 }
 
 // sample thickness (metres) and flowing detail noise at a world xz
 vec4 fog_sample(vec2 xz) {
-	vec2 suv = (xz - sim_origin) / sim_size;
-	float inside = step(0.0, suv.x) * step(suv.x, 1.0) * step(0.0, suv.y) * step(suv.y, 1.0);
-	vec4 st = texture(sim_state_tex, clamp(suv, vec2(0.0), vec2(1.0)));
-	vec2 label = texture(sim_detail_tex, clamp(suv, vec2(0.0), vec2(1.0))).rg;
-	vec2 lw = sim_origin + label * sim_size;
-	float d1 = texture(cloud_noise, lw * 0.085).r;
-	float d2 = texture(cloud_noise, lw * 0.190 + vec2(0.31, 0.63)).r;
-	float edge = smoothstep(0.0, 0.05, suv.x) * (1.0 - smoothstep(0.95, 1.0, suv.x))
-		* smoothstep(0.0, 0.05, suv.y) * (1.0 - smoothstep(0.95, 1.0, suv.y));
-	float thick = max(st.r, 0.0) * inside * edge * max_height * mix(0.82, 1.18, d1);
-	return vec4(thick, d1, d2, terrain_h(xz));
+	vec2 uv=clamp((xz-sim_origin)/sim_size,vec2(.003),vec2(.997));
+	vec2 left=uv*vec2(.5,1.);
+	vec3 field=textureLod(sim_state_tex,left,0.).rgb;
+	float floor_y=terrain_h(xz);
+	if(field.r<.031) return vec4(0.,0.,0.,floor_y);
+	vec2 label=(textureLod(sim_state_tex,left+vec2(.5,0.),0.).rg-.5)*8.;
+	vec2 flow=xz-drift+label;
+	vec2 vel=(field.gb-.5)*8.;
+	float billow=textureLod(cloud_noise,flow*.047+vec2(0.,sim_time*.0032),0.).r;
+	vec2 curled=flow+vec2(.94,-.68)*(billow-.5)-vel*.26;
+	float fringe=textureLod(cloud_noise,curled*.117+vec2(.31,.63),.65).r;
+	float body=smoothstep(.036,.27,field.r+.22*(billow-.51)+.08*(fringe-.5));
+	float top=max(0.,field.r*(.61+.89*billow)+.115*(fringe-.5))*body;
+	return vec4(top*max_height,billow,fringe,floor_y);
 }
 
 // antiderivative of clamp(x, 0, 1): G'(x) = clamp(x, 0, 1)
@@ -82,9 +86,12 @@ void fragment() {
 		vec2 suv = SCREEN_UV;
 		vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
 		float depth_raw = texture(depth_tex, suv).x;
+		#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		depth_raw=depth_raw*2.-1.;
+		#endif
 		vec4 ndc = vec4(suv * 2.0 - 1.0, depth_raw, 1.0);
 		vec4 sview = INV_PROJECTION_MATRIX * ndc;
-		sview /= sview.w;
+		sview /= max(.000001,sview.w);
 		vec3 rd = normalize((INV_VIEW_MATRIX * vec4(normalize(sview.xyz), 0.0)).xyz);
 		float raw_dist = length(sview.xyz);
 		float scene_dist = min(raw_dist, max_distance);
@@ -97,11 +104,11 @@ void fragment() {
 		vec3 tmx = max(ta, tb);
 		float t0 = max(max(max(tmn.x, tmn.y), tmn.z), 0.0);
 		float t1 = min(min(min(tmx.x, tmx.y), tmx.z), scene_dist);
-		if (t1 > t0 + 0.12 && raw_dist < 230.0) {
+		if (t1 > t0 + 0.12) {
 			vec3 md = normalize(moon_dir);
 			float cos_m = dot(rd, md);
 			float phase = 0.32 + 0.72 * pow(clamp(cos_m, 0.0, 1.0), 3.0) + 0.28 * pow(clamp(-cos_m, 0.0, 1.0), 2.0);
-			const int STEPS = 14;
+			const int STEPS = 24;
 			float span = t1 - t0;
 			float dt_seg = span / float(STEPS);
 			// endpoint samples (each interior point is shared by two segments -> STEPS+1 lookups)
@@ -112,7 +119,9 @@ void fragment() {
 			vec3 acc = vec3(0.0);
 			float trans = 1.0;
 			for (int i = 0; i < STEPS; i++) {
-				float t_nxt = t0 + dt_seg * float(i + 1);
+				float u=float(i+1)/float(STEPS);
+				float t_nxt=t0+span*u*(.32+.68*u);
+				dt_seg=t_nxt-t_cur;
 				vec3 p_nxt = cam_pos + rd * t_nxt;
 				vec4 s_nxt = fog_sample(p_nxt.xz);
 				float top_nxt = s_nxt.w + s_nxt.x;
@@ -126,13 +135,13 @@ void fragment() {
 				//  1) low ground-hugging veil up to ~50% thickness, soft top
 				//  2) mid rolling bank (32%..78% thickness) gated by flowing detail d1
 				//  3) upper curling wisps (60%..100% thickness) gated by flowing detail d2
-				float soft1 = max(0.46 * max(thick_mid * 0.50, 0.03), 0.10);
+				float soft1 = max(soft_top_fraction*thick_mid,min_soft_top);
 				float g_low = ramp_integral((h0 + s_cur.x * 0.50 - p_cur.y) / soft1, (h1 + s_nxt.x * 0.50 - p_nxt.y) / soft1);
-				float soft_mid = max(0.34 * thick_mid, 0.10);
+				float soft_mid = max(.15*thick_mid,.047);
 				float mid_top = ramp_integral((h0 + s_cur.x * 0.78 - p_cur.y) / soft_mid, (h1 + s_nxt.x * 0.78 - p_nxt.y) / soft_mid);
 				float mid_bot = ramp_integral((h0 + s_cur.x * 0.30 - p_cur.y) / soft_mid, (h1 + s_nxt.x * 0.30 - p_nxt.y) / soft_mid);
 				float g_mid = max(mid_top - mid_bot, 0.0);
-				float soft_hi = max(0.28 * thick_mid, 0.09);
+				float soft_hi = max(.124*thick_mid,.038);
 				float hi_top = ramp_integral((h0 + s_cur.x - p_cur.y) / soft_hi, (h1 + s_nxt.x - p_nxt.y) / soft_hi);
 				float hi_bot = ramp_integral((h0 + s_cur.x * 0.58 - p_cur.y) / soft_hi, (h1 + s_nxt.x * 0.58 - p_nxt.y) / soft_hi);
 				float g_hi = max(hi_top - hi_bot, 0.0);
@@ -142,12 +151,13 @@ void fragment() {
 					+ gate_mid * g_mid * 0.86 * (0.78 + 0.32 * detail_hi)
 					+ gate_hi * g_hi * 0.72;
 				// keep the ramp integral bounded like a density and preserve thick-fog opacity
-				ramp = clamp(ramp, 0.0, 1.5);
+				float below=ramp_integral((h0-p_cur.y)/soft1,(h1-p_nxt.y)/soft1);
+				ramp=clamp(ramp-below,0.,1.25)*smoothstep(.025,.29,thick_mid);
 				if (ramp > 0.0005) {
 					float tm = t_cur + dt_seg * 0.5;
 					float near_fade = smoothstep(near_fade_start, near_fade_end, tm);
 					float seg_len = dt_seg; // rd is unit length
-					float tau = density_per_m * seg_len * ramp * fog_amount * near_fade;
+					float tau = density_per_m * seg_len * ramp * fog_amount * near_fade * (1.-smoothstep(33.,max_distance,tm));
 					float a = 1.0 - exp(-tau);
 					if (a > 0.0005) {
 						vec3 pm = cam_pos + rd * tm;
@@ -155,8 +165,10 @@ void fragment() {
 						float fmid = top_mid - pm.y; // height below fog top
 						float depth = clamp(fmid / max(thick_mid, 0.15), 0.0, 1.0); // 0 top, 1 base
 						// thick overhead fog self-shadows: deeper/under thicker mist = darker
-						float self_sh = exp(-depth * 0.95);
-						float top_w = 0.40 + 0.60 * (1.0 - depth);
+						float side=(s_nxt.x-s_cur.x)/max(dt_seg,.035);
+						float rim=clamp(side*cos_m*1.4,-.4,.7);
+						float self_sh=exp(-depth*1.38)*(1.+rim);
+						float top_w = 0.45 + 0.55 * (1.0 - depth);
 						vec3 amb = fog_tint * ambient_power * top_w * (0.6 + 0.4 * self_sh);
 						vec3 moon = moon_tint * moon_strength * moon_power * phase * top_w * (0.40 + 0.60 * self_sh);
 						vec3 lamp = vec3(0.0);
@@ -180,9 +192,9 @@ void fragment() {
 				s_cur = s_nxt;
 				top_cur = top_nxt;
 			}
-			float fog_a = clamp(1.0 - trans, 0.0, 0.94);
+			float fog_a = clamp(1.0 - trans, 0.0, 0.79);
 			if (fog_a > 0.001) {
-				ALBEDO = acc / max(fog_a, 0.001);
+				ALBEDO = acc / max(1.-trans, 0.001);
 				ALPHA = fog_a;
 			}
 		}

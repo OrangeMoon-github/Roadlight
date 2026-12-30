@@ -1,26 +1,22 @@
 shader_type canvas_item;
-// Flow-following detail coordinates. RG stores a material label (in simulation UV units):
-// it is advected backwards with the fog velocity so the fine fog texture moves with the
-// fluid, then gently re-anchors to world UV to avoid unbounded shear/stretching.
-uniform sampler2D detail_prev : filter_nearest, repeat_disable;
-uniform sampler2D state_prev : filter_nearest, repeat_disable;
-uniform vec2 sim_size = vec2(132.0, 236.0);
-uniform float grid_w = 192.0;
-uniform float grid_h = 320.0;
-uniform float reset_flag = 0.0;
-uniform float dt = 0.0;
-uniform float detail_reset_tau = 14.0;
-
-void fragment() {
-	if (reset_flag > 0.5) {
-		COLOR = vec4(UV, 0.0, 1.0);
-	} else {
-		vec2 ts = vec2(1.0 / grid_w, 1.0 / grid_h);
-		vec2 v = texture(state_prev, UV).gb;
-		vec2 back_uv = clamp(UV - v * dt / sim_size, ts * 0.5, 1.0 - ts * 0.5);
-		vec2 label = texture(detail_prev, back_uv).rg;
-		float rw = 1.0 - exp(-dt / max(detail_reset_tau, 0.5));
-		label = mix(label, UV, rw);
-		COLOR = vec4(label, 0.0, 1.0);
+render_mode unshaded, blend_disabled;
+// Right half of the persistent atlas. Store a signed residual in metres,
+// not absolute world UVs (small sub-cell motions otherwise round to zero).
+uniform sampler2D previous : hint_screen_texture, filter_linear, repeat_disable;
+uniform vec2 sim_size;
+uniform vec2 shift_uv;
+uniform vec2 wind_vel;
+uniform float dt;
+uniform float reset_flag;
+void fragment(){
+	vec2 uv=UV+shift_uv;
+	vec2 pad=SCREEN_PIXEL_SIZE*vec2(1.,.5);
+	vec2 offset=vec2(0.);
+	if(reset_flag<.5 && all(greaterThan(uv,pad)) && all(lessThan(uv,1.-pad))){
+		vec2 vel=(textureLod(previous,uv*vec2(.5,1.),0.).gb-.5)*8.;
+		vec2 back=clamp(uv-vel*dt/sim_size,pad,1.-pad);
+		vec2 old=(textureLod(previous,vec2(.5,0.)+back*vec2(.5,1.),0.).rg-.5)*8.;
+		offset=(old+(wind_vel-vel)*dt)*exp(-dt*.49);
 	}
+	COLOR=vec4(clamp(.5+offset*.125,vec2(0.),vec2(1.)),0.,1.);
 }

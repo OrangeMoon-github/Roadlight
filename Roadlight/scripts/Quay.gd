@@ -165,7 +165,7 @@ static func build(parent:Node3D):
 		for tree in site.get("grove",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),false)
 		for shrub in site.get("hedge",[]):
-			VEG.shrub(local,vec(shrub,0),shrub[3])
+			if shrub[3]>0.:VEG.shrub(local,vec(shrub,0),shrub[3])
 		if spec.has("bloom"):_plant_border(local,spec.bloom)
 		for tree in site.get("trees",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
@@ -236,6 +236,7 @@ static func _plant_border(parent:Node3D,beds:Array)->void:
 	var groups={}
 	for i in beds.size():
 		var bed=beds[i]
+		if bed[3]<=0.:continue
 		var p=vec(bed,0)
 		var low=i%3!=0 and beds.size()>8
 		var key=Vector3i(floori(p.x/42.),int(low),floori(p.z/42.))

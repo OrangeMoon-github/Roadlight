@@ -244,7 +244,7 @@ def courtside(pockets,keep,surface):
     count=0
     initial=len(planted_at)
     beds=0
-    rails=random.Random(7315)
+    rails=[]
     keep_clear=avoid.buffer(.63)
     for start in range(0,len(pockets),26):
         begin('CourtyardIris'+str(start))
@@ -271,22 +271,62 @@ def courtside(pockets,keep,surface):
                 x,z=d.coords[0]
                 if k%4==0:mesh.info.setdefault('hedge',[]).append([x,grade(-x,z)-.057,z,rng.uniform(.71,1.11)])
                 else:mesh.info.setdefault('bloom',[]).append([x,grade(-x,z)-.036,z,rng.uniform(.58,.86)])
-            if p.area<19 or rails.random()>.626:continue
+            if p.area<13:continue
             # Chamfered panels follow the kerb, clipping away existing masonry.
-            for island in shapely.get_parts(p.buffer(-.308,quad_segs=3)):
-                if island.area<12:continue
-                rim=island.simplify(.38).exterior
-                n=min(16,max(5,round(rim.length/2.6)))
-                pts=[rim.interpolate(i/n,normalized=True).coords[0] for i in range(n)]
-                omit=[0]
-                for j,u in enumerate(pts):
-                    span=LineString([u,pts[(j+1)%n]])
-                    if not p.buffer(-.202).covers(span) or avoid.distance(span)<.38 or span.length<1:omit.append(j)
-                if n-len(set(omit))<3:continue
+            # Offset the full footprint, including the square corner caps.
+            inner=p.buffer(-.334,quad_segs=4)
+            safe=p.buffer(-.291)
+            for island in shapely.get_parts(inner):
+                if island.area<7.2:continue
+                # Retain sharp returns. Subdivide long edges so the opening
+                # occupies only a short span, never the whole side of a plot.
+                rim=island.simplify(.19).exterior
+                pts=[]
+                for a,b in zip(rim.coords,rim.coords[1:]):
+                    length=hypot(b[0]-a[0],b[1]-a[1])
+                    for t in np.arange(max(1,round(length/2.75)))/max(1,round(length/2.75)):
+                        pt=(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+                        if pts and Point(pt).distance(Point(pts[-1]))<.71:continue
+                        pts.append(pt)
+                if len(pts)>2 and Point(pts[-1]).distance(Point(pts[0]))<.71:pts.pop()
+                n=len(pts)
+                if n<3:continue
+                spans=[LineString([a,b]) for a,b in zip(pts,pts[1:]+pts[:1])]
+                omit={j for j,line in enumerate(spans) if not safe.covers(line) or
+                      avoid.distance(line)<.42 or abs(surface(*pts[j])-surface(*pts[(j+1)%n]))>.31*line.length}
+                if not omit:
+                    omit.add(min(range(n),key=lambda j:abs(spans[j].length-2.08)))
+                # No floating single panels or short stubs between openings.
+                omit.update([j for j in range(n) if (j-1)%n in omit and (j+1)%n in omit])
+                if n-len(omit)<2:continue
+                rails.extend(line for j,line in enumerate(spans) if j not in omit)
                 enclosure(pts,lambda x,z:surface(x,z)+.016,False,omit)
                 count+=1
         if mesh.groups:save()
     print('Garden parcels',beds,'fenced',count,'new trees',len(planted_at)-initial)
+    return union(rails)
+
+
+def trim_borders(paving):
+    # Matched to VegetationArt's crown + tip extent including wind sway.
+    # Keep all bloom indices stable: Quay selects flower/shrub by index.
+    checked=trimmed=0
+    for key,site in manifest.items():
+        if not key.startswith(('CourtyardIris','InnerGardens','Parterre','Hedgerow','SolariaGarden')):continue
+        for kind in ['hedge','bloom']:
+            plants=site.get(kind,[])
+            for j,plant in enumerate(plants):
+                x,y,z,size=plant
+                if size<=0:continue
+                distance=paving.distance(Point(x,z))
+                limit=max(0.,(distance-.072)/1.24)
+                if size>limit:
+                    plant[3]=limit if limit>=.23 else 0.
+                    trimmed+=1
+                if plant[3]>0:assert distance>=plant[3]*1.24+.071
+                checked+=1
+    print('Planted borders',checked,'resized or omitted',trimmed)
+
 
 
 def sill_box(x,y):

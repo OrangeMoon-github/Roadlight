@@ -179,14 +179,13 @@ func _ready():
 	m._update_god_rays()
 	var ff_ok=m.fluid_fog_mat!=null and m.fluid_fog_overlay!=null and m.fluid_fog_overlay.layers==4
 	if ff_ok:
-		ff_ok=m.fluid_fog_mat.get_shader_parameter("sim_state_tex")!=null and m.fluid_fog_mat.get_shader_parameter("sim_detail_tex")!=null and m.fluid_fog_mat.get_shader_parameter("height_tex")!=null
+		ff_ok=m.fluid_fog_mat.get_shader_parameter("sim_state_tex")!=null and m.fluid_fog_mat.get_shader_parameter("height_tex")!=null
 		var ff_amt=m.fluid_fog_mat.get_shader_parameter("fog_amount")
 		ff_ok=ff_ok and ff_amt!=null and float(ff_amt)>0.25 and m.fluid_fog_amount>0.25
-		ff_ok=ff_ok and m.fluid_sim_state_vps.size()==1 and m.fluid_sim_detail_vps.size()==1
-		if ff_ok:
-			var sm0:ShaderMaterial=m.fluid_sim_state_mats[0]
-			var dm0:ShaderMaterial=m.fluid_sim_detail_mats[0]
-			ff_ok=sm0.get_shader_parameter("height_tex")!=null and sm0.get_shader_parameter("cloud_noise")!=null and dm0!=null and int(sm0.get_shader_parameter("grid_w"))==96
+		ff_ok=ff_ok and m.fluid_state.size==Vector2i(m.FLUID_SIM_W*2,m.FLUID_SIM_H)
+		ff_ok=ff_ok and m.fluid_state.render_target_clear_mode==SubViewport.CLEAR_MODE_NEVER
+		ff_ok=ff_ok and m.fluid_step.get_shader_parameter("height_tex")!=null and m.fluid_detail!=null
+		ff_ok=ff_ok and m.fluid_sim_size.x/m.FLUID_SIM_W<=.5 and m.MIST_BOUNDS.has_point(Vector2(-400,-70))
 	check(ff_ok,"shallow-water Lakeside fluid fog sim + raymarch overlay are active at night with terrain height & 2D thickness map")
 	m.add_fluid_fog_burst(Vector3(0.0,0.0,10.0),3.0,5.0,4.0,0.5)
 	check(m.fluid_fog_bursts.size()==1,"fluid fog accepts radial push bursts (kick / splash / explosion)")

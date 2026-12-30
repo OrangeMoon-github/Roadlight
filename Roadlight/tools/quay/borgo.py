@@ -1007,9 +1007,19 @@ def ecotone():
                     prev=None
                     continue
                 h=grade(-u,v)
-                with at(u,h,v,a-.062+rng.uniform(-.042,.042),.023,rng.uniform(-.054,.054)):
-                    panel(0,.496,0,.144,1.34,.144,oak,5,.014)
-                    box(0,1.131,0,.16,.088,.16,iron,1)
+                post=(u,h,v,a-.062+rng.uniform(-.042,.042),.023,rng.uniform(-.054,.054))
+                if prev is not None:
+                    edge=LineString([(prev[0],prev[2]),(u,v)])
+                    if edge.length<.49 or avoid.distance(edge)<.49:
+                        prev=None
+                if prev is None:
+                    pending=post
+                else:
+                    for joint in ([pending,post] if pending else [post]):
+                        with at(*joint):
+                            panel(0,.496,0,.144,1.34,.144,oak,5,.014)
+                            box(0,1.131,0,.16,.088,.16,iron,1)
+                    pending=None
                 if prev is not None:
                     start=np.array(prev)
                     end=np.array([u,h,v])
@@ -1018,7 +1028,7 @@ def ecotone():
                     for y in [.316,.814]:
                         with at(*((start+end)/2+[0,y,0]),atan2(-along[2],along[0]),0,atan2(along[1],hypot(along[0],along[2]))):
                             box(0,0,0,l+.021,.118,.078,'a07655',5)
-                    with at(*((start+end)/2+[0,.491,0]),atan2(-along[2],along[0])):hit(0,0,0,l,1.031,.118)
+                    with at(*((start+end)/2+[0,.491,0]),atan2(-along[2],along[0]),0,atan2(along[1],hypot(along[0],along[2]))):hit(0,0,0,l,1.031,.118)
                 prev=(u,h,v)
         save(smooth=True)
 
@@ -1188,18 +1198,18 @@ def planting():
                     mesh.info.setdefault('bloom',[]).append([x,surface(x,z)+.012,z,size])
         if mesh.groups:save()
     print('Edged gardens',len(pockets))
-    giardino.courtside(pockets,keep,surface)
+    return giardino.courtside(pockets,keep,surface)
 
-def courtyard_rails():
+def courtyard_rails(rims):
     # Masonry piers, capstones and ironwork framing the garden side of the
     # main alleys. Set back from the walk, never across a doorway or a path.
     begin('MewsWall')
     batch('detail')
-    clear=union([pavement,port_houses,*facades,*fittings,*doors,rect(-405,-113,-367,-33)])
+    clear=union([pavement,rims.buffer(.42),giardino.boundary,giardino.greenways,port_houses,*facades,*fittings,*doors,rect(-405,-113,-367,-33)])
     trunks=union([Point(x,z) for v in manifest.values() for x,y,z,*a in v.get('grove',[])])
     built=[]
     for i,e in enumerate(entries):
-        if (i*7)%12>=5 or e.width>11:continue
+        if e.width>11:continue
         for s in [(-1)**i,-(-1)**i]:
             x=e.width/2+1.398
             def side(t):return e.point(s*x,t)
@@ -1319,9 +1329,10 @@ def assemble():
     ecotone()
     islands()
     furnish()
-    planting()
-    courtyard_rails()
+    rims=planting()
+    courtyard_rails(rims)
     park_walk=giardino.solaria(surface,pavement,veh,paint,reveal)
+    giardino.trim_borders(union([pavement,park_walk,roadbed]))
     lido.hotel()
     riva.court()
     lido.harbour(True)
