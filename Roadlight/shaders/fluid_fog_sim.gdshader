@@ -44,7 +44,7 @@ void fragment() {
 	q.y+=eddy*3.7;
 	float bank=textureLod(cloud_noise,q*vec2(.009,.026),0.).r;
 	float curl=textureLod(cloud_noise,q*vec2(.022,.063)+vec2(.24,.73),0.).r;
-	float sheet=smoothstep(.435,.635,bank*.62+curl*.38);
+	float sheet=smoothstep(.461,.652,bank*.62+curl*.38);
 	vec2 terrain_uv=((wp-map_rect.xy)*map_rect.zw*vec2(1599.,999.)+.5)/vec2(1600.,1000.);
 	float y=textureLod(height_tex,terrain_uv,0.).r;
 	float humidity=mix(1.12,.83,smoothstep(-6.5,4.,y));

@@ -105,6 +105,8 @@ def save(smooth=False):
         a[:,:,11]=np.clip(.86+.14*(a[:,:,1]-a[:,:,1].min(axis=1)[:,None]),.86,1)
         if smooth:a[:,:,11]=.964
         if k=="parallax":
+            # Alpha tags a window's interior family, never opacity.
+            if name in ('Officina','Fonderia','Vetro'):a[:,:,9]=.25
             # Unit pane coordinates after Godot winding conversion.
             a[:,:,10:]=np.tile([[0,0],[1,1],[1,0],[0,0],[0,1],[1,1]],(len(n)//2,1)).reshape(-1,3,2)
         a=a.reshape(-1,12)

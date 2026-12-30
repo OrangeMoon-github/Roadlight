@@ -92,7 +92,25 @@ void fragment(){
     }else if(finish_id==12.){
         metal=.32;
         rough=.447+.044*tooth;
-        grain+=.063*cos(local.y*27.+.08*tooth);
+        // Course direction follows the pitch in object space, including
+        // the steep mansards. Fade subpixel lips before they shimmer.
+        vec3 along=cross(vec3(0.,1.,0.),normal_local);
+        if (dot(along,along)>.05 && normal_local.y>.18){
+            along=normalize(along);
+            vec3 up_slope=cross(normal_local,along);
+            vec2 tile=vec2(dot(local,along)/.486,dot(local,up_slope)/.332);
+            float blur=max(length(dFdx(tile)),length(dFdy(tile)));
+            float fade=1.-smoothstep(.15,.93,blur);
+            tile.x+=.5*mod(floor(tile.y),2.);
+            vec2 st=fract(tile);
+            float lap=1.-smoothstep(.012,.085+.33*blur,st.y);
+            float joint=1.-smoothstep(.004,.024+.29*blur,min(st.x,1.-st.x));
+            float fleck=hash(floor(tile))-.5;
+            grain+=fade*(.096*fleck-.26*lap-.14*joint+.047*st.y);
+            rough+=fade*(.085*lap+.12*joint+.072*fleck);
+            vec3 relief=up_slope*(.27*lap-.028)+along*sign(st.x-.5)*.14*joint;
+            NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*relief*fade);
+        }
     }else if(finish_id==2.||finish_id==9.){
         glow=finish_id==2.?2.15:.49;
         rough=.31;

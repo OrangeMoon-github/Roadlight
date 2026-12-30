@@ -783,7 +783,9 @@ def vine(x,y,z,k):
                     color=['336549','62813f','719542','437348','4a6c35'][(i+j*2+k)%5]
                     for v in S:
                         q=[(0,0,0),(v*.356*r,-.359*r,.121*r),(0,-r,.15*r),(0,-.543*r,.264*r)]
-                        quad(*q,color);quad(*q[::-1],color)
+                        # Split along the raised rib on both sides. Flipping the
+                        # vertex order of a non-planar quad changed its diagonal.
+                        emit(q,[(0,1,3),(1,2,3),(3,1,0),(3,2,1)],color)
                 if i==1 and j%2==0:
                     with at(*p(t)):
                         for a2 in range(5):

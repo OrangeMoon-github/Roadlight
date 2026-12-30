@@ -64,6 +64,24 @@ func _ready():
 	check(district.find_children("parallax","MeshInstance3D",true,false).size()>=38,"recessed window batches")
 	check(district.get_node("LakesideInnModel/wick").material_override==district.get_meta("lamp_wick_mat"),"shared lighting")
 	check(district.get_node("Pontile/lampglass").material_override==district.get_meta("lamp_glass_mat"),"shared glass")
+	# The industrial family uses the same material/batch as the townhouses.
+	var glazing_ok=true
+	for id in ["Fonderia","Officina","Oliva","Rame","LakesideInnModel"]:
+		var panes=district.get_node(id+"/parallax").mesh.surface_get_arrays(0)
+		var works=id in ["Fonderia","Officina"]
+		for col in panes[Mesh.ARRAY_COLOR]:
+			if (col.a<.5)!=works:glazing_ok=false
+	check(glazing_ok,"workshop windows show service galleries and residential windows keep room interiors")
+	var inn=district.get_node("LakesideInnModel")
+	var covered={}
+	for vertex in inn.get_node("shell").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		# The hem must project beyond the facade in each bay on both sides.
+		if absf(vertex.x)>9.60 and vertex.y>1.93 and vertex.y<2.39:
+			var bay=roundi((vertex.z+4.5)/3.)
+			if abs(bay)<=1:covered[Vector2i(signi(roundi(vertex.x)),bay)]=true
+	check(covered.size()==6,"each side window of the inn has its own awning")
+	var rail_ray=PhysicsRayQueryParameters3D.create(inn.to_global(Vector3(-7.9,3.91,1.3)),inn.to_global(Vector3(-9.,3.91,1.3)),32)
+	check(not space.intersect_ray(rail_ray).is_empty(),"inn gallery west end has a physical guardrail")
 	var marina=district.get_node("WakaMarina")
 	check(marina.get_node("wick").material_override==district.get_meta("lamp_wick_mat"),"pier lantern cores use the town dimmer")
 	check(district.get_meta("orrery")==district.get_node("Ephemeris"),"time-driven armillary is registered")
@@ -86,7 +104,7 @@ func _ready():
 	check(attached,"all six lines stay on both dock and moving deck")
 	var samples=0
 	var valid=true
-	for part in ["Alba/shell","villa12/shell","villa13/shell","Brio/shell","Oriel0/shell"]:
+	for part in ["Alba/shell","villa12/shell","villa13/shell","Brio/shell","Oriel0/shell","Rame/detail","Oliva/detail","Fico/detail","Fonderia/detail","LakesideInnModel/detail"]:
 		var arr=district.get_node(part).mesh.surface_get_arrays(0)
 		var indices=arr[Mesh.ARRAY_INDEX]
 		var ns=arr[Mesh.ARRAY_NORMAL]

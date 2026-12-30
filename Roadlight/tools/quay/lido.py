@@ -146,24 +146,30 @@ def portico(title,col,v):
                 letters(0,.071,.031,.413,.541,title[0],cream,9,'C059-Bold')
                 for i in range(3):box(0,-.293-i*.056,.05,.481-i*.1,.026,.031,brass,1)
 
-def house_entry(col,v):
+def house_entry(col,v,width=10.5):
     # Townhouse variants replace commercial frontage with recessed fanlights and timber shutters.
-    panel(0,1.957,.167,2.299,3.814,.358,stone)
+    # Reserve the edge pier and downpipe before placing the shutter pair.
+    centre=min(3.175,width*.5-1.84)
+    panel(0,1.808,.167,2.299,3.516,.358,stone)
     panel(0,1.397,.356,1.834,2.624,.157,col)
     for s in S:
         for i in range(3):
             panel(.414*s,.533+.776*i,.439,.674,.681,.076,ink,5)
             panel(.414*s,.533+.776*i,.471,.573,.583,.065,col)
         pole((.13*s,.922,.586),(.13*s,1.29,.586),.029,brass)
-        window(s*3.175,1.943,.001,1.833,2.2,col,v+int(s))
+        for y in [.922,1.29]:pole((.13*s,y,.488),(.13*s,y,.586),.026,brass)
+        window(s*centre,1.943,.001,1.833,2.2,col,v+int(s))
         for a in S:
-            x=s*3.175+a*1.246
+            x=s*centre+a*1.183
             box(x,1.943,.097,.377,2.231,.134,col)
-            for j in range(14):box(x,.979+j*.145,.177,.347,.056,.064,ink)
+            for j in range(14):
+                with at(x,.979+j*.145,.169,0,-.38):
+                    box(0,0,0,.331,.083,.073,ink)
+            for j in [.947,2.957]:box(x,j,.208,.365,.056,.042,brass,1)
         for y in [.233,2.684]:panel(1.114*s,y,.249,.317,.21,.59,cream)
         cyl(s*1.114,1.467,.347,.119,2.344,teal,1)
-        pole((1.621*s,1.939,.073),(1.621*s,1.939,.408),.047,brass)
-        lantern(1.621*s,2.009,.419,.818)
+        pole((1.472*s,1.939,.002),(1.472*s,1.939,.408),.047,brass)
+        lantern(1.472*s,2.009,.419,.818)
     with at(0,2.701,.412):
         arc(0,0,0,.834,.151,.207,cream,0)
         for j in range(9):
@@ -178,7 +184,8 @@ def hotel_trim():
             for x in [-3,0,3]:
                 for i in [0,1]:
                     window(x,1.668+i*3.272,0,1.753,1.946,teal,i+int(x))
-                    if not i:canopy(2.333,teal,2.82,.168)
+                    if not i:
+                        with at(x,0,0):canopy(2.333,teal,2.82,.168)
             for x in [-4.299,-1.515,1.515,4.299]:
                 panel(x,3.21,.103,.328,6.39,.279,stone)
                 for h in [.419,2.987,3.423,6.115]:panel(x,h,.124,.48,.135,.39,cream)
@@ -359,6 +366,62 @@ def lobby(j):
         lathe(.38,1.11,-5.89,[(0,.111),(.048,.11),(.137,.066),(.151,.026),(.169,.048)],brass,1)
     letters(0,1.995,-8.364,4.43,.442,'S A L O N' if j else 'M E R I D I A N',gilt,9,'C059-Bold')
 
+def gallery_trim():
+    # Bronze spandrel on the street face of the stair. The upper edge follows
+    # the pitch below the nosings, leaving the full ascent and landing clear.
+    old=mesh.kind
+    batch('shell')
+    a,b=3.424,8.88
+    def grade_at(x):return (9.1-x)*3.36/5.7
+    quad((a,.025,2.686),(b,.025,2.686),(b,grade_at(b)-.073,2.686),
+         (a,grade_at(a)-.073,2.686),'285457',1)
+    batch('detail')
+    for y,r,c in [(-.048,.074,teal),(-.128,.023,brass)]:
+        pole((a,grade_at(a)+y,2.716),(b,grade_at(b)+y,2.716),r,c,1,10)
+    panel(6.05,.104,2.729,5.251,.184,.123,ink,1)
+    box(6.05,.213,2.739,5.193,.025,.079,brass,1)
+    for i in range(3):
+        x=4.178+1.344*i
+        y=1.523-i*.608
+        # Arched grilles with radial bars above the vertical pickets.
+        with at(x,y,2.704):
+            r=.472
+            h=y-.244
+            box(0,-h/2,.012,2*r,h,.032,ink,1)
+            pts=[(0,0,.029)]+[(r*cos(t),r*sin(t),.029) for t in np.linspace(0,pi,17)]
+            emit(pts,[(0,j,j+1) for j in range(1,17)],ink,1)
+            arc(0,0,.049,r,.061,.083,brass,1,n=20)
+            for j in range(1,8):
+                t=j*pi/8
+                pole((0,0,.047),(r*cos(t),r*sin(t),.047),.014,brass,1,5)
+            for s in S:
+                box(s*(r+.03),-h*.5,.045,.066,h,.087,brass,1)
+            for u in range(-3,4):
+                box(u*.119,-h*.5,.052,.021,h,.041,slate,1)
+            box(0,0,.063,1.043,.043,.052,brass,1)
+    # Return at the open west end of the upper gallery.
+    with at(-8.469,3.36,1.336,pi/2):
+        rail(0,0,0,2.46,.99)
+        hit(0,.484,0,2.46,.974,.102)
+    for z in [.929,2.631]:
+        for j in range(21):
+            x=9.1-(j+.5)*5.7/21
+            top=grade_at(x)
+            if j%3!=1:
+                box(x,top+.514,z,.032,.858,.032,ink,1)
+        for j in range(8):
+            x=9.1-j*5.7/7
+            lathe(x,j*.48+.948,z,[(0,.063),(.064,.076),(.089,.046),(.141,.027)],brass,1,8)
+    for x in [-8.,-4.,2.98]:
+        for s in S:
+            if abs(x+s*.774+2.551)>5.91:continue
+            with at(x,3.106,2.339):
+                arc(.781*s,-.679,0,.586,.096,.14,teal,1,
+                    pi/2 if s>0 else 0,pi if s>0 else pi/2,14)
+                pole((s*.173,-.647,0),(s*.726,-.055,0),.027,brass,1,7)
+    batch(old)
+
+
 def hotel():
     begin('LakesideInn',(17,0,-78.7),-pi/2)
     for j in [0,1]:
@@ -378,6 +441,7 @@ def hotel():
             lobby(j)
     batch('shell')
     hotel_trim()
+    gallery_trim()
     # Gallery slab is cut away over the stair flight; front lobby path remains open.
     panel(-2.551,3.237,1.322,11.91,.245,2.72,cream,0,.047)
     hit(-2.551,3.235,1.322,11.91,.25,2.72,True)
@@ -420,6 +484,12 @@ def hotel():
     panel(0,6.19,2.623,10.51,1.33,.431,ink,1,.184)
     for s in S:panel(0,6.19+s*.564,2.844,10.11,.046,.067,gilt,11)
     letters(0,6.19,2.852,8.89,.741,'M E R I D I A N',gilt,11,'C059-Bold')
+    # Cantilever the blade sign from both floors. Keep the sockets on the
+    # outside pier, clear of the lit hotel windows and their balconies.
+    for y in [8.484,12.948]:
+        panel(7.93,y,.192,.342,.61,.28,teal,1,.038)
+        pole((7.93,y,.221),(7.93,y,.662),.081,brass)
+        pole((7.93,y-.226,.223),(7.93,y,.588),.043,ink)
     with at(7.93,10.71,1.57,pi/2):
         panel(0,0,0,2.22,6.362,.442,teal,1,.182)
         for s in S:

@@ -1,6 +1,7 @@
 """Lake Waka hinterland. Distances in metres. Station t runs west along Via Waka (x=-t)."""
 from riva import *
 import lido, riva, giardino
+import facades as joinery
 from shapely import LineString, Point, Polygon, box as rect
 from shapely import union_all as union, segmentize, constrained_delaunay_triangles
 
@@ -284,15 +285,15 @@ types={
  'Vetro':(11.8,10.82,6.12,'a85a4b',teal,'314857'),
  'Officina':(12.6,11.94,7.38,'bc795d',ink,'486462'),
  'Fonderia':(14.2,12.13,7.56,'a85949',wine,'3e5363')}
-def gable(w,d,h,rise,wall,top,c):
+def gable(w,d,h,rise,wall,top,c,name):
     # Folded ridge, boxed eaves, staggered slate courses, flared lower edges.
     a=w*.5+.39
     for s in S:
-        end=0 if s>0 else -d
+        end=.014 if s>0 else -d-.014
         v=[(-a,h-.16,end),(a,h-.16,end),(0,h+rise,end)]
         emit(v,[[0,1,2] if s>0 else [2,1,0]],wall,3)
         with at(0,h,end,0 if s>0 else pi):
-            window(0,rise*.32,.03,1.11,rise*.457,c,1)
+            joinery.attic(w,rise,c,name)
             for b in S:
                 pole((b*a,-.13,.139),(0,rise,.139),.083,cream,0)
         with at(0,h+rise,-d/2,0 if s>0 else pi,0,-atan2(rise+.16,a)):
@@ -304,10 +305,15 @@ def gable(w,d,h,rise,wall,top,c):
                 panel(l*.5,0,z,l+.12,.29,.132,c,1)
                 pole((0,.141,z),(l,.141,z),.034,brass)
     pipe([(0,h+rise+.088,.54),(0,h+rise+.088,-d-.54)],.138,copper)
+    joinery.ridge_detail(w,d,h,rise,c)
     x=w*.244
     box(x,h+rise-.88,-d*.74,.846,3.12,.735,'9b5846',3)
     for dy in [.436,.667]:panel(x,h+rise+dy,-d*.74,1.023,.124,.865,stone)
-    for s in S:lathe(x+s*.204,h+rise+.725,-d*.74,[(0,.163),(.249,.12),(.36,.171),(.414,.167)],copper,3,16)
+    for s in S:
+        with at(x+s*.204,h+rise+.725,-d*.74):
+            lathe(0,0,0,[(0,.163),(.249,.12),(.33,.135),(.36,.171),(.414,.167)],copper,1,16)
+            cyl(0,.418,0,.129,.013,ink,0,16)
+            cyl(0,.121,0,.154,.041,brass,1,16)
 
 def drains(w,d,h,c):
     batch('detail')
@@ -321,6 +327,7 @@ def drains(w,d,h,c):
 def workshop(name,w,d,h,c,top):
     # A clerestory with three asymmetric saw teeth and standing-seam flashings.
     step=d/3.
+    joinery.clerestory(w,h,step,c)
     for j in range(3):
         z=-j*step
         with at(0,h,z):
@@ -331,7 +338,7 @@ def workshop(name,w,d,h,c,top):
             panel(0,1.83,0,w+.837,.216,.236,c,1)
             for k in range(7):
                 x=(k-3)*w/7
-                window(x,.898,.025,w/7-.296,1.36,c,0)
+                window(x,.898,.025,w/7-.463,1.36,c,0)
             for s in S:
                 v=[(s*w/2,0,0),(s*w/2,0,-step),(s*w/2,1.828,0)]
                 emit(v,[[0,1,2] if s>0 else [2,1,0]],'c08162',3)
@@ -376,7 +383,10 @@ def courtyard_house(w,d,h,wall,c,top,name):
             panel(x,h/2,.069,.274,h,.137,stone)
             for i in np.arange(1,h,.86):box(x,i,.101,.341,.181,.142,cream)
             if k!=0:window(s*a*.226,1.847,.03,1.466,1.811,c,k)
-            if h>5:window(s*a*.212,4.86,.03,1.422,1.665,c,k+1)
+            if h>5:
+                window(s*a*.212,4.86,.03,1.422,1.665,c,k+1)
+                if k==0 or (k in (1,3) and s>0 and name=='Oliva'):
+                    joinery.guard(s*a*.212,3.85,1.723,c)
     drains(w,d,h,c)
     with at(-1.572,0,.061):
         panel(0,1.351,.056,1.63,2.757,.157,c)
@@ -387,16 +397,19 @@ def courtyard_house(w,d,h,wall,c,top,name):
         arc(0,2.733,.175,.73,.193,.321,cream,0)
         for t in np.linspace(.18,pi-.18,6):
             pole((0,2.691,.246),(.759*cos(t),2.703+.759*sin(t),.241),.021,brass)
-    window(1.123,1.717,.061,2.38,1.913,c,0)
+    if name in ('Oliva','Cedro'):
+        joinery.bay(1.123,1.825,2.382,1.774,c)
+    else:
+        window(1.123,1.717,.061,2.38,1.913,c,0)
     with at(1.12,3.247,.251):scallop(0,0,0,2.747,c)
-    with at(1.114,.644,.393):
+    with at(1.114,.494,.393):
         panel(0,0,0,2.652,.311,.47,c,1)
         for j in [-1,0,1]:vine(j*.78,.16,.192,j%2)
     pole((-.407,2.107,0),(-.407,2.107,.649),.039,iron)
     lantern(-.407,2.104,.532,.786)
     for i,k in enumerate([.0,.156]):
         box(0,h-.197+k,-d/2,w+.24+i*.103,.129,d+.255+i*.12,c if i==0 else cream)
-    gable(w,d,h,2.357,wall,top,c)
+    gable(w,d,h,2.357,wall,top,c,name)
 
 def infill():
     # Place only in the remaining short frontages. Check the entire projection
@@ -444,8 +457,14 @@ def prototype(name):
         if k!=0:
             for j in range(1 if industrial else int(h/3)):
                 for i in [-1,0,1]:
-                    window(i*a*.299,(2.718 if industrial else 1.844)+j*3.072,.026,2.33 if industrial else 1.333,3.318 if industrial else 1.813,c,i+k+j)
-                    if not industrial and j==0 and i==(k+len(name))%3-1:
+                    projecting=not industrial and i==0 and k!=2 and name in ['Fico','Albaia'] and j==0
+                    if projecting:
+                        joinery.bay(0,1.844,1.848,1.792,c)
+                    else:
+                        window(i*a*.299,(2.718 if industrial else 1.844)+j*3.072,.026,2.33 if industrial else 1.333,3.318 if industrial else 1.813,c,i+k+j)
+                    if not industrial and j and i==0:
+                        joinery.guard(0,1.844+j*3.072-1.095,1.689,c)
+                    if not industrial and j==0 and i==(k+len(name))%3-1 and not projecting:
                         giardino.sill_box(i*a*.299,.774)
         for s in S:
             x=s*(a*.5-.178)
@@ -454,7 +473,7 @@ def prototype(name):
                 box(x,i,.108,.407,.236,.132,cream)
     if industrial:workshop(name,w,d,h,c,top)
     else:
-        house_entry(c,list(types).index(name)+4)
+        house_entry(c,list(types).index(name)+4,w)
         for j in range(1,int(h/3)):
             for i in [-1,0,1]:
                 window(i*w*.31,1.977+j*3.062,.028,1.516,1.894,c,j+i,i==0)
@@ -462,9 +481,12 @@ def prototype(name):
         drains(w,d,h,c)
         if name in ['Lanterna','Bianca']:
             cornice(w,d,h,c);hip(w,d,h+.142,2.57,top,.477)
-        else:gable(w,d,h,2.64 if h<4 else 3.406,wall,top,c)
-        if name in ['Garda','Albaia','Fico']:
-            with at(0,3.512,.472):scallop(0,0,0,3.31,c)
+        else:gable(w,d,h,2.64 if h<4 else 3.406,wall,top,c,name)
+        if name=='Fico':
+            with at(0,3.582,.389):scallop(0,0,0,3.11,c)
+        elif name in ('Garda','Albaia'):
+            for s in S:
+                with at(s*min(3.175,w*.5-1.84),3.32,.21):scallop(0,0,0,2.23,c)
     save(smooth=True)
 
 # Manual anchors along named streets. Offset is measured on the normal to the road,

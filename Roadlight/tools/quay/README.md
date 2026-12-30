@@ -162,3 +162,13 @@ and reserve the gates, stoops and existing walls when adding new runs.
 Run trim_borders after the park paths are available. It checks the planted
 radius against the combined road and walk footprint. Zero-sized records
 preserve the deterministic planting sequence and are skipped at runtime.
+
+### Loggia / street facades
+
+The Borgo bake uses facades.py for canted bays, curved balcony guards,
+attic lights and clerestory returns. Keep projections in local +Z and use
+an individual parallax quad for each angled pane. Mesh colour alpha in
+the parallax batch selects the room type (0.25 for workshops, 1 for homes).
+The hotel and its staircase are built by lido.hotel() as a Borgo override.
+Run LidoTest and TownPhysicsTest after rebaking to check the shopfronts,
+hotel stairs, gallery rail, awnings and road clearance.
