@@ -140,7 +140,9 @@ const FLUID_SIM_H:=224
 const MIST_BOUNDS:=Rect2(-475.,-264.,572.,426.)
 var fluid_sim_origin:=Vector2.ZERO
 var fluid_sim_size:=Vector2(112.,112.)
-var fluid_sim_max_height:=1.48
+var fluid_sim_max_height:=2.08
+const MIST_WIND_SCALE:=.017
+const MIST_WIND_MAX:=.43
 var fluid_state:SubViewport
 var fluid_step:ShaderMaterial
 var fluid_detail:ShaderMaterial
@@ -1004,16 +1006,18 @@ func _build_fluid_fog_overlay()->void:
 	fluid_fog_mat.set_shader_parameter("sim_size",fluid_sim_size)
 	fluid_fog_mat.set_shader_parameter("max_height",fluid_sim_max_height)
 	fluid_fog_mat.set_shader_parameter("cloud_noise",cloud_tex)
+	if cloud_detail_vol==null:cloud_detail_vol=_load_cloud_volume(CLOUD_DETAIL_NOISE,64)
+	fluid_fog_mat.set_shader_parameter("mist_noise",cloud_detail_vol)
 	fluid_fog_mat.set_shader_parameter("height_tex",height_tex)
 	fluid_fog_mat.set_shader_parameter("map_rect",map_rect_v)
 	fluid_fog_mat.set_shader_parameter("fog_y_min",-8.0)
 	fluid_fog_mat.set_shader_parameter("fog_y_max",7.0)
 	fluid_fog_mat.set_shader_parameter("max_distance",50.0)
-	fluid_fog_mat.set_shader_parameter("density_per_m",0.39)
-	fluid_fog_mat.set_shader_parameter("soft_top_fraction",.18)
+	fluid_fog_mat.set_shader_parameter("density_per_m",.59)
+	fluid_fog_mat.set_shader_parameter("soft_top_fraction",.22)
 	fluid_fog_mat.set_shader_parameter("min_soft_top",.047)
-	fluid_fog_mat.set_shader_parameter("near_fade_start",0.5)
-	fluid_fog_mat.set_shader_parameter("near_fade_end",1.12)
+	fluid_fog_mat.set_shader_parameter("near_fade_start",.32)
+	fluid_fog_mat.set_shader_parameter("near_fade_end",.85)
 	fluid_fog_mat.set_shader_parameter("fog_amount",0.0)
 	fluid_fog_mat.set_shader_parameter("fog_tint",Vector3(0.29,0.41,0.67))
 	fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
@@ -1062,7 +1066,7 @@ func _collect_fluid_impulses(dt:float)->Array:
 						var pv=(pp-fluid_player_last)/maxf(dt,0.001);pv.y=0.0
 						var sp=pv.length()
 						if sp>0.2 and sp<17. and _in_fluid_sim_xz(pp.x,pp.z):
-							out.append([Vector4(pp.x,pp.z,1.62,clampf(sp*1.15,1.4,4.4)),Vector4(pv.x,pv.z,clampf(sp*.89,1.1,3.4),0.0)])
+							out.append([Vector4(pp.x,pp.z,1.62,clampf(sp*1.15,1.4,4.4)),Vector4(pv.x,pv.z,clampf(sp*.89,1.1,3.4),minf(sp*dt,1.2))])
 					fluid_player_last=pp;fluid_player_last_valid=true
 				else:
 					fluid_player_last_valid=false
@@ -1073,7 +1077,7 @@ func _collect_fluid_impulses(dt:float)->Array:
 				var cvel=(cp-fluid_car_last)/maxf(dt,0.001);cvel.y=0.0
 				var csp=cvel.length()
 				if csp>0.5 and csp<90. and _in_fluid_sim_xz(cp.x,cp.z,3.0):
-					out.append([Vector4(cp.x,cp.z,3.04,clampf(csp*0.90,1.7,5.8)),Vector4(cvel.x*0.35,cvel.z*0.35,clampf(csp*0.75,1.1,4.3),0.0)])
+					out.append([Vector4(cp.x,cp.z,3.04,clampf(csp*0.90,1.7,5.8)),Vector4(cvel.x,cvel.z,clampf(csp*0.75,1.1,4.3),minf(csp*dt,6.))])
 			fluid_car_last=cp;fluid_car_last_valid=true
 	var keep=[]
 	for b in fluid_fog_bursts:
@@ -1127,8 +1131,7 @@ func _update_fluid_fog()->void:
 			var reset=!fluid_sim_initialized or shift.length()>.52
 			fluid_sim_origin=origin
 			fluid_sim_initialized=true
-			var wind=Vector2(cloud_state.wind)*.060
-			wind=wind.limit_length(1.46)
+			var wind=(Vector2(cloud_state.wind)*MIST_WIND_SCALE).limit_length(MIST_WIND_MAX)
 			fluid_sim_time+=dt
 			fluid_drift+=wind*dt
 			var impulses=_collect_fluid_impulses(maxf(.001,dt))
@@ -1817,9 +1820,12 @@ func _light(hour:float,dt:float):
 		fluid_fog_mat.set_shader_parameter("moon_tint",Vector3(0.56,0.72,1.02))
 	var moon_fog_glow:float=night_strength*night_strength*(0.55+0.45*smoothstep(0.08,0.42,moon_dir.y))*0.032
 	for m in ground_fog_mats:
-		m.set_shader_parameter("amount",fog_amt*(.27 if MIST_BOUNDS.has_point(m.get_shader_parameter("center")) else 1.))
-		m.set_shader_parameter("drift",weather_time)
-		m.set_shader_parameter("wind",cloud_state.wind)
+		var lakeside=MIST_BOUNDS.has_point(m.get_shader_parameter("center"))
+		m.set_shader_parameter("amount",fog_amt*(.22 if lakeside else 1.))
+		# Match accumulated displacement, including during a weather transition.
+		# ground_fog samples at +wind*.0015t in .026 UV/m.
+		m.set_shader_parameter("drift",1. if lakeside else weather_time)
+		m.set_shader_parameter("wind",-fluid_drift*(.026/.0015) if lakeside else cloud_state.wind)
 		m.set_shader_parameter("moon_glow",moon_fog_glow)
 		m.set_shader_parameter("moon_tint",Color("9fb9e8"))
 	for fv in ground_fog_nodes:

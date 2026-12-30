@@ -1,6 +1,6 @@
 shader_type spatial;
 // Fluid fog renderer (Ocarina-style): ray-marches a 2D shallow-water thickness map.
-// Each pixel walks 24 segments from the fog box top/entry to the scene depth; each segment's
+// Each pixel walks 32 segments from the fog box top/entry to the scene depth; each segment's
 // fog thickness is interpolated linearly from the two endpoint samples and integrated
 // analytically (no random jitter, no stair-step slices). The fog top has a soft ramp whose
 // width grows with thickness, thick overhead fog self-shadows, and the fluid detail texture
@@ -9,6 +9,7 @@ render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_dis
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform sampler2D sim_state_tex : filter_linear, repeat_disable;
+uniform sampler3D mist_noise : repeat_enable, filter_linear;
 uniform vec2 drift;
 uniform float sim_time;
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
@@ -49,7 +50,8 @@ float terrain_h(vec2 xz) {
 }
 
 // sample thickness (metres) and flowing detail noise at a world xz
-vec4 fog_sample(vec2 xz) {
+vec4 fog_sample(vec2 xz, out vec2 parcel) {
+	parcel=xz-drift;
 	vec2 uv=clamp((xz-sim_origin)/sim_size,vec2(.003),vec2(.997));
 	vec2 left=uv*vec2(.5,1.);
 	vec3 field=textureLod(sim_state_tex,left,0.).rgb;
@@ -57,13 +59,17 @@ vec4 fog_sample(vec2 xz) {
 	if(field.r<.031) return vec4(0.,0.,0.,floor_y);
 	vec2 label=(textureLod(sim_state_tex,left+vec2(.5,0.),0.).rg-.5)*8.;
 	vec2 flow=xz-drift+label;
+	parcel=flow;
 	vec2 vel=(field.gb-.5)*8.;
-	float billow=textureLod(cloud_noise,flow*.047+vec2(0.,sim_time*.0032),0.).r;
-	vec2 curled=flow+vec2(.94,-.68)*(billow-.5)-vel*.26;
+	float billow=textureLod(cloud_noise,flow*.038+vec2(0.,sim_time*.0011),0.).r;
+	vec2 curled=flow+vec2(.94,-.68)*(billow-.5)-vel*.12;
 	float fringe=textureLod(cloud_noise,curled*.117+vec2(.31,.63),.65).r;
 	float body=smoothstep(.036,.27,field.r+.22*(billow-.51)+.08*(fringe-.5));
 	float top=max(0.,field.r*(.61+.89*billow)+.115*(fringe-.5))*body;
-	return vec4(top*max_height,billow,fringe,floor_y);
+	// Keep the crest under eye level even where colliding wakes pile up.
+	float metres=top*max_height;
+	metres=min(metres,.94)+.48*(1.-exp(-max(0.,metres-.94)/.48));
+	return vec4(metres,billow,fringe,floor_y);
 }
 
 // antiderivative of clamp(x, 0, 1): G'(x) = clamp(x, 0, 1)
@@ -108,13 +114,14 @@ void fragment() {
 			vec3 md = normalize(moon_dir);
 			float cos_m = dot(rd, md);
 			float phase = 0.32 + 0.72 * pow(clamp(cos_m, 0.0, 1.0), 3.0) + 0.28 * pow(clamp(-cos_m, 0.0, 1.0), 2.0);
-			const int STEPS = 24;
+			const int STEPS = 32;
 			float span = t1 - t0;
 			float dt_seg = span / float(STEPS);
 			// endpoint samples (each interior point is shared by two segments -> STEPS+1 lookups)
 			float t_cur = t0;
 			vec3 p_cur = cam_pos + rd * t_cur;
-			vec4 s_cur = fog_sample(p_cur.xz);
+			vec2 parcel, next_parcel;
+			vec4 s_cur = fog_sample(p_cur.xz,parcel);
 			float top_cur = s_cur.w + s_cur.x;
 			vec3 acc = vec3(0.0);
 			float trans = 1.0;
@@ -123,7 +130,7 @@ void fragment() {
 				float t_nxt=t0+span*u*(.32+.68*u);
 				dt_seg=t_nxt-t_cur;
 				vec3 p_nxt = cam_pos + rd * t_nxt;
-				vec4 s_nxt = fog_sample(p_nxt.xz);
+				vec4 s_nxt = fog_sample(p_nxt.xz,next_parcel);
 				float top_nxt = s_nxt.w + s_nxt.x;
 				float thick_mid = max((s_cur.x + s_nxt.x) * 0.5, 0.02);
 				float detail_mid = (s_cur.y + s_nxt.y) * 0.5;
@@ -145,32 +152,46 @@ void fragment() {
 				float hi_top = ramp_integral((h0 + s_cur.x - p_cur.y) / soft_hi, (h1 + s_nxt.x - p_nxt.y) / soft_hi);
 				float hi_bot = ramp_integral((h0 + s_cur.x * 0.58 - p_cur.y) / soft_hi, (h1 + s_nxt.x * 0.58 - p_nxt.y) / soft_hi);
 				float g_hi = max(hi_top - hi_bot, 0.0);
-				float gate_mid = smoothstep(0.40, 0.66, detail_hi);
-				float gate_hi = smoothstep(0.48, 0.74, detail_mid);
+				float gate_mid = smoothstep(.25,.65,detail_hi);
+				float gate_hi = smoothstep(.31,.70,detail_mid);
 				float ramp = g_low * (0.78 + 0.28 * detail_mid)
-					+ gate_mid * g_mid * 0.86 * (0.78 + 0.32 * detail_hi)
-					+ gate_hi * g_hi * 0.72;
+					+ gate_mid * g_mid * 1.02 * (0.78 + 0.32 * detail_hi)
+					+ gate_hi * g_hi * .94;
 				// keep the ramp integral bounded like a density and preserve thick-fog opacity
 				float below=ramp_integral((h0-p_cur.y)/soft1,(h1-p_nxt.y)/soft1);
 				ramp=clamp(ramp-below,0.,1.25)*smoothstep(.025,.29,thick_mid);
 				if (ramp > 0.0005) {
 					float tm = t_cur + dt_seg * 0.5;
 					float near_fade = smoothstep(near_fade_start, near_fade_end, tm);
-					float seg_len = dt_seg; // rd is unit length
+					// Evaluate the actual 3D interior at the midpoint of this
+					// interval. Drift follows the parcel; vertical shear turns
+					// the upper lobes away from the base of each ridge.
+					vec3 pm = (p_cur+p_nxt)*.5;
+					float above=max(0.,pm.y-.5*(h0+h1));
+					vec2 flow=(parcel+next_parcel)*.5;
+					vec3 uvw=vec3(flow.x,above*1.85,flow.y)*.105;
+					uvw.y-=sim_time*.007;
+					uvw.xz+=vec2(detail_mid-.5,detail_hi-.5)*above*.114;
+					float cell=textureLod(mist_noise,uvw,0.).r;
+					float loft=smoothstep(.02,.84,above/thick_mid);
+					float volume=mix(.82,1.15,cell)+loft*.64*(cell-.43);
+					float seg_len = dt_seg*volume;
 					float tau = density_per_m * seg_len * ramp * fog_amount * near_fade * (1.-smoothstep(33.,max_distance,tm));
 					float a = 1.0 - exp(-tau);
 					if (a > 0.0005) {
-						vec3 pm = cam_pos + rd * tm;
 						float top_mid = 0.5 * (top_cur + top_nxt);
 						float fmid = top_mid - pm.y; // height below fog top
 						float depth = clamp(fmid / max(thick_mid, 0.15), 0.0, 1.0); // 0 top, 1 base
 						// thick overhead fog self-shadows: deeper/under thicker mist = darker
 						float side=(s_nxt.x-s_cur.x)/max(dt_seg,.035);
 						float rim=clamp(side*cos_m*1.4,-.4,.7);
-						float self_sh=exp(-depth*1.38)*(1.+rim);
+						// A short probe towards the moon shades the leeward
+						// side even when the viewpoint turns along a bank.
+						float cover=textureLod(mist_noise,uvw+md*.052,0.).r;
+						float self_sh=exp(-depth*1.53)*(1.+rim)*clamp(1.+(cell-cover)*.79,.55,1.50);
 						float top_w = 0.45 + 0.55 * (1.0 - depth);
 						vec3 amb = fog_tint * ambient_power * top_w * (0.6 + 0.4 * self_sh);
-						vec3 moon = moon_tint * moon_strength * moon_power * phase * top_w * (0.40 + 0.60 * self_sh);
+						vec3 moon = moon_tint * moon_strength * moon_power * phase * top_w * (0.31 + 0.85 * self_sh);
 						vec3 lamp = vec3(0.0);
 						for (int li = 0; li < 4; li++) {
 							if (li >= fluid_lamp_count) { break; }
@@ -187,6 +208,7 @@ void fragment() {
 						if (trans < 0.02) { break; }
 					}
 				}
+				parcel=next_parcel;
 				t_cur = t_nxt;
 				p_cur = p_nxt;
 				s_cur = s_nxt;
