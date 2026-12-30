@@ -179,8 +179,14 @@ def solaria(surface,pavement,veh,paint,reveal):
     batch('detail')
     rng=random.Random(4624)
     old=[Point(x,z) for site in manifest.values() for x,_,z,*_ in site.get('grove',[])]
-    for x,z,r in [(-143,-86,-.88),(-133,-86,.88),(-143,-78,-2.23),(-133,-78,2.23),
-                  (-121,-82,0),(-115,-96,pi),(-164,-95,pi)]:
+    # Place both feet on the apron, facing the fountain. Avoid approach fans.
+    seats=[(-121,-82,0),(-115,-96,pi),(-164,-95,pi)]
+    for angle in [20,195,228,325]:
+        a=angle*pi/180
+        x,z=hub[0]+6.1*sin(a),hub[1]+6.1*cos(a)
+        assert min(curve(path).distance(Point(x,z)) for path in routes)>2.8
+        seats.append((x,z,a+pi))
+    for x,z,r in seats:
         with at(x,ground(x,z)-.013,z,r):courts.settee()
     for x,z in [(-144,-84),(-132,-80),(-145,-78),(-131,-86),(-114,-96),(-168,-95)]:
         with at(x,ground(x,z)-.07,z):streetlight()
