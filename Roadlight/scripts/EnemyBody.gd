@@ -134,8 +134,7 @@ func _dial(center,r,case_color):
 	for layer in [[0.,1.,case_color],[.022,.86,DARK],[.038,.66,BRASS],[.048,.55,"153347"]]:
 		var ring=_disc(visual,center+Vector3.FORWARD*layer[0],r*layer[1],.032,layer[2])
 		ring.rotation.x=PI*.5
-	_orb(visual,center+Vector3.FORWARD*.061,Vector3(r*.85,r*.85,.048),"65fff2",true)
-	_orb(visual,center+Vector3(-r*.19,r*.17,-.081),Vector3.ONE*r*.21,"fffbe1",true)
+	tactics.radar.eye(visual,center+Vector3.FORWARD*.063,r*.95,.049,"65fff2")
 
 func _build_visual():
 	visual=G.group(self)
@@ -456,6 +455,7 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 
 func _die():
 	dead=true
+	tactics.radar.animate_eyes(0.)
 	if hull:
 		hull.update_ports()
 		for jet in hull.jets:jet[1].hide()
@@ -532,6 +532,7 @@ func _physics_process(dt:float):
 		plume.scale.y=power
 		jet_light.light_energy=.59*power
 		_animate_visual()
+	tactics.radar.animate_eyes(dt)
 	if flight>0.:return
 	if frost>0. or stagger>0.03 or global_basis.y.y<.62:
 		tactics.radar.disable()

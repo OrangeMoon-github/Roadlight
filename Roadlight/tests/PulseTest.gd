@@ -47,12 +47,19 @@ func _ready():
 	var close=listener(Vector3(6,0,6))
 	var far=listener(Vector3(16,0,6))
 	await tick(14)
+	var radar=e.tactics.radar
+	check(radar.global_position.distance_to(radar.origin())<.001 and radar.global_position.y>1.2,"wave follows eye rather than floor")
+	var bounds=radar.mesh.get_aabb()
+	check(bounds.position.y<-.5 and bounds.end.y>.5,"scan has upper and lower lobes")
+	var pupil=radar.eyes[0][0]
+	var eye_at=pupil.position
 	check(e.tactics.radar.visible and !e.tactics.target,"wave must reach player before contact")
 	await tick(25)
 	check(e.tactics.target==player and e.tactics.radar.reporting>0. and e.tactics.state==0,"reports before attacking")
 	check(close.tactics.memory>0. and !close.tactics.target and far.tactics.memory==0.,"ordinary radio limits range and shares a snapshot")
 	player.position.x=1.5
 	await tick(14)
+	check(eye_at.distance_to(pupil.position)>.001 and radar.focus>.96,"pupil tracks moving target and contracts")
 	check(close.tactics.last_seen.x==0.,"ordinary alert cannot track behind walls")
 	await tick(46)
 	check(e.position.z<5.2,"pursuit starts after radio delay")

@@ -96,7 +96,6 @@ func update_ports():
 			row[0].collision_layer=0
 		else:row[0].global_position=row[1].to_global(row[2])
 
-static var optic:Shader
 func lens(parent,at,r,tint):
 	var p=G.group(parent,at)
 	p.scale=Vector3.ONE*r
@@ -106,27 +105,7 @@ func lens(parent,at,r,tint):
 	for d in [[-.22,1.11,.059,MID],[.09,1.02,.052,BRONZE],[.206,.825,.055,e.NICKEL],[.25,.65,.045,e.DARK]]:
 		ring(tube,Vector3.UP*d[0],d[1],d[2],d[3])
 	e._orb(p,Vector3.FORWARD*.17,Vector3(1.61,1.61,.56),"122432")
-	if !optic:
-		optic=Shader.new()
-		optic.code="""
-shader_type spatial;
-render_mode unshaded;
-uniform vec4 tint : source_color;
-varying vec2 disk;
-void vertex(){disk=VERTEX.xy*2.;}
-void fragment(){
-	float r=length(disk);
-	float annulus=smoothstep(.36,.53,r)*(1.-smoothstep(.70,.92,r));
-	float bezel=1.-smoothstep(.015,.06,abs(r-.93));
-	float dot_light=1.-smoothstep(.05,.153,length(disk-vec2(-.28,.3)));
-	ALBEDO=vec3(.016,.036,.053)+tint.rgb*(.14+annulus*1.46+bezel*.69)+vec3(dot_light);
-}
-"""
-	var mat=ShaderMaterial.new()
-	mat.shader=optic
-	mat.set_shader_parameter("tint",Color(tint))
-	e._orb(p,Vector3.FORWARD*.388,Vector3(1.13,1.13,.266),tint).material_override=mat
-	e._orb(p,Vector3(-.341,.297,-.46),Vector3(.264,.171,.046),ENAMEL,true)
+	e.tactics.radar.eye(p,Vector3.FORWARD*.388,1.13,.266,tint)
 	for i in 6:
 		var a=i*PI/3.
 		e._disc(p,Vector3(.913*cos(a),.913*sin(a),-.18),.049,.09,e.NICKEL).rotation.x=PI*.5
@@ -359,7 +338,11 @@ func animate(dt):
 			for i in 2:e.arm_roots[i].rotation.z=(1 if i else -1)*(.11+.96*charge-.63*hit)
 			y=.17*charge-.18*hit
 		"scout":
-			rotor.rotation.y=sin(phase*.91)*(.15 if is_instance_valid(t.target) else 1.1)
+			var watch=sin(phase*.91)*1.1
+			if t._valid(t.target):
+				var delta=e.visual.to_local(t.target.global_position)-rotor.position
+				watch=atan2(-delta.x,-delta.z)
+			rotor.rotation.y=lerp_angle(rotor.rotation.y,watch,1.-exp(-dt*9.))
 			for i in 2:
 				var sign_side=1 if i else -1
 				e.arm_roots[i].rotation=Vector3(-.69+pitch*2.+.22*sign_side*turn,0,.17*sign_side-bank)
