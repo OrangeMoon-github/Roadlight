@@ -34,6 +34,7 @@ func setup(tactics):
 		period=1.76
 		sweep_time=1.04
 	elif logic.kind=="crawler":reach=18.
+	elif logic.kind=="prism":reach=21.
 	signal_ring=preload("res://scripts/ScrapLob.gd").ring(source,.52,"ff6579" if !scout else "ff7add")
 	signal_ring.position.y=.72
 	signal_ring.hide()
@@ -174,13 +175,21 @@ func observe(dt):
 	var front=age/sweep_time*reach
 	material_override.set_shader_parameter("front",front)
 	material_override.set_shader_parameter("fade",clampf((sweep_time-age)*9.,.18,1.))
+	var best=null
+	var score=INF
 	for p in source.world.players.values():
 		if !logic._valid(p):continue
 		var d=Vector2(p.global_position.x-start.x,p.global_position.z-start.z).length()
 		if d<old-.38 or d>front+.08:continue
-		if accepts(p,start,bearing):
-			contact(p)
-			return
+		if !accepts(p,start,bearing):continue
+		# Only compare contacts caught in this sweep, never hidden players.
+		var cost=d+logic.pressure(p)*3.
+		if cost<score:
+			score=cost
+			best=p
+	if best:
+		contact(best)
+		return
 	if age>=sweep_time:
 		stop_wave()
 		pause_left=period-sweep_time if logic.memory<=0. else .36

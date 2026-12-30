@@ -347,6 +347,7 @@ func close_bench(apply:bool):
 
 func pause_game(value):
 	if value and combat:combat.cancel_charge()
+	if combat and combat.relay.active():combat.relay.view.visible=!value
 	if value and world_map:world_map.close()
 	if !NetworkManager.online:PhysicsServer3D.set_active(!value)
 	paused=value
@@ -829,7 +830,14 @@ func _unhandled_input(e):
 			if combat.charging:combat.release_trigger(combat.local_player())
 		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
 	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
-	if active and !paused and !tablet.opened and kit.input_event(e):return
+	if active and !paused and !tablet.opened:
+		var pilot=combat.local_player()
+		if pilot and combat.relay.active():
+			if combat.relay.input(e,pilot):return
+		elif pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_K and !kit.held and !kit.radial and !kit.service_open:
+			combat.relay.start(pilot)
+			return
+		elif kit.input_event(e):return
 	if active and tablet.opened:
 		tablet.handle(e)
 		return
@@ -926,7 +934,9 @@ func _physics_process(dt):
 		me.jump_held=Input.is_key_pressed(KEY_SPACE)
 	dodge_clock+=dt
 	dodge_local_cd=maxf(0.0,dodge_local_cd-dt)
-	var move_input_ok=!paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
+	var navigating=combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT
+	if navigating:me.jump_held=false
+	var move_input_ok=!navigating and !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
 	var axes=Vector2.ZERO
 	if move_input_ok:
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
@@ -985,9 +995,13 @@ func _physics_process(dt):
 	car.cabin.tick(dt,grid)
 	rig.tick(dt)
 	for p in players.values():
-		var temp=rig.degrees(p)
+		if combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT:continue
+		var temp=22. if combat.relay.active() else rig.degrees(p)
 		p.life.tick(dt,temp,!p.inside and p.running and p.axes.length()>.1 and p.held<0,p.sleeping)
 		if p.life.hp<=0:
+			if combat.relay.active():
+				combat.relay.end(combat.relay.LOST)
+				continue
 			utility.cancel_cook(p)
 			p.wire_tool=false
 			Gun.release(p,cargo.goods,false)
@@ -1075,11 +1089,14 @@ func _process(dt):
 	utility.animate(dt)
 	kit.update(p,dt)
 	if combat!=null and combat.arena_active:
-		if combat.cannon_active:
+		if combat.relay.active():
+			ui.detail.text=combat.hud_status() if combat.cannon_active else ""
+			ui.bottom.text=combat.hud_controls(true)+"  双击方向闪避" if combat.cannon_active else ""
+		elif combat.cannon_active:
 			ui.detail.text=combat.drill_title()+"    /    "+combat.hud_status()
-			ui.bottom.text=combat.hud_controls(true)+"  Y 切换模式"
+			ui.bottom.text=combat.hud_controls(true)+"  Y 模式  K 中继试炼"
 		else:
-			ui.detail.text=combat.drill_title()+"    Y 切换模式"
+			ui.detail.text=combat.drill_title()+"    Y 模式  K 中继试炼"
 			ui.bottom.text="按收藏键或长按 Tab 取出发射器    P 返回房车" if p.life.launcher_ready() else "Tab 背包 · 点击发射器分配收藏键    P 返回房车"
 	elif combat!=null and combat.cannon_active and !p.hammer:
 		ui.detail.text=combat.hud_status()

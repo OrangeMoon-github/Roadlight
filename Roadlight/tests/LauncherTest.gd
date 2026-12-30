@@ -25,7 +25,7 @@ func tick(n=1):
 
 func _ready():
 	enumerate_parts(0,{})
-	check(combinations==15552 and failed==0,"all 15552 builds resolve")
+	check(combinations==46080 and failed==0,"all 46080 builds resolve")
 	check(Parts.normalize({"body":"body_auto","finish":"unknown"}).body=="body_auto" and Parts.normalize({}).sight=="iron","old configs retain valid slots")
 	var k=DB.furniture_index("launcher_bench")
 	check(Pack.cargo_id(k)==26 and Pack.piece_id(26)==k and Cargo.weight(26)==29.,"bench crate maps to furniture 20")

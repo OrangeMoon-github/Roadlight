@@ -13,7 +13,9 @@ func save_station(grid,cargo):
 	if 1 not in world.players:return
 	var rig=car.rig
 	var cabin=car.cabin
-	var player_data=world.players[1].life.pack()
+	var survivor=world.players[1].life
+	if world.get("combat") and world.combat.relay.active():survivor=world.combat.relay.road_life
+	var player_data=survivor.pack()
 	player_data[3]=Array(player_data[3])
 	var contents=[]
 	for bytes in cabin.contents():contents.append(Array(bytes))

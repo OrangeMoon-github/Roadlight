@@ -33,12 +33,17 @@ var pump_node:Node3D
 var pump_base_z=0.0
 var enemies:Array=[]
 var hazards=[]
+var debris=[]
+const FX=preload("res://scripts/FieldEffects.gd")
 const ROSTER=["runner","ram","lobber","repair"]
 const CONVOY=["carrier","crawler","scout","burner"]
-const ALL_TYPES=ROSTER+CONVOY
+const SPECIALISTS=["prism","chime"]
+const LINE=ROSTER+CONVOY
+const ALL_TYPES=LINE+SPECIALISTS
 const MODES=["混编","单挑","波次","警戒车队"]
 const DRILL_ORDER=[0,3,1,2]
 const WAVES=[["runner","runner"],["ram","lobber","runner"],ROSTER]
+var relay=preload("res://scripts/RelayRun.gd").new()
 var arena_mode=0
 var arena_started=false
 var round_id=0
@@ -78,6 +83,7 @@ func setup(main_node):
 	arena=CombatArena.new()
 	w.add_child(arena)
 	arena.build(w)
+	relay.setup(self)
 
 # ---------------------------------------------------------------------------
 # Modular parts config / data
@@ -133,7 +139,8 @@ func hud_status()->String:
 func hud_controls(arena_mode:=false)->String:
 	var s="按住左键蓄压 · 松开发射" if _stats.charge else "左键 开火"
 	s+="  右键 竖切" if parts.head=="fries" else "  右键 机瞄"
-	s+="  R 换弹  X 收起"
+	s+="  R 换弹"
+	if !relay.active():s+="  X 收起"
 	if arena_mode:s+="  Esc 试装  P 返回"
 	return s
 
@@ -166,15 +173,15 @@ func _build_cannon():
 	muzzle_flash=G.oval(cannon,Vector3(0,.028,muzzle_z-.055),Vector3(.14,.14,.20),"ffd27a")
 	var fm=StandardMaterial3D.new()
 	fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color=Color("ffd27a")
+	fm.albedo_color=Color("aefbff" if parts.barrel=="arc" else "ffd27a")
 	fm.emission_enabled=true
-	fm.emission=Color("ffb55a")
+	fm.emission=Color("4fd5ff" if parts.barrel=="arc" else "ffb55a")
 	fm.emission_energy_multiplier=3.0
 	fm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	muzzle_flash.material_override=fm
 	muzzle_flash.visible=false
 	muzzle_light=OmniLight3D.new()
-	muzzle_light.light_color=Color("ffbd6a")
+	muzzle_light.light_color=fm.emission
 	muzzle_light.light_energy=0.0
 	muzzle_light.omni_range=4.5
 	muzzle_light.position=Vector3(0,.028,muzzle_z-.08)
@@ -237,6 +244,7 @@ func set_cannon(on:bool):
 	if w!=null and w.ui!=null and w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(on)
 
 func on_play():
+	relay.stop()
 	clear_world()
 	if arena!=null and arena.has_method("exit_space"):arena.exit_space()
 	arena_active=false
@@ -260,7 +268,11 @@ func on_play():
 		if w.ui.has_method("set_cannon_mode"):w.ui.set_cannon_mode(false)
 		if w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(false)
 
-func clear_world():
+func clear_world(keep_fragments=false):
+	if !keep_fragments:
+		for part in debris:
+			if is_instance_valid(part):part.queue_free()
+		debris.clear()
 	for hazard in hazards:
 		if is_instance_valid(hazard):hazard.queue_free()
 	hazards.clear()
@@ -272,6 +284,7 @@ func clear_world():
 	enemies.clear()
 
 func reset():
+	relay.stop()
 	if arena_active and arena_return.has("parts"):
 		parts=arena_return.parts
 		_on_parts_changed()
@@ -391,6 +404,7 @@ func update(dt:float):
 		bob+=Vector3(0.0,sin(bob_t*.35)*.0012*(1.0-aim_ease*.7),0.0)
 		draw_progress=move_toward(draw_progress,1.,dt*4.8)
 		var draw_down=1.-smoothstep(0.,1.,draw_progress)
+		if rig.turbine:rig.turbine.rotation.z+=dt*(1.25+22.*absf(recoil)+4.*compression)*(-1. if parts.barrel=="tide" else 1.)
 		if rig.bellows:rig.bellows.scale.z=1.-compression*.67
 		if parts.head=="fries":rig.head.rotation.z=aim_ease*PI*.5
 		var k:float=recoil
@@ -442,6 +456,8 @@ func fire(p,pressure:=1.0) -> bool:
 		return false
 	if p.driving() or p.sleeping or p.climb!=0.0 or (w.editor and w.editor.active) or w.tablet.opened:return false
 	var st=_stats
+	var charged=relay.stored>0.
+	relay.stored=0.
 	var volley:=mini(int(st.pellets),ammo_in_mag)
 	cooldown=float(st.fire_delay)
 	var kick=st.kick*pressure*(1.+.18*(volley-1))
@@ -490,6 +506,15 @@ func fire(p,pressure:=1.0) -> bool:
 			potato.setup(w,st.mass/st.pieces,st.gravity,st.damage_coeff)
 			potato.set_payload(st.payload)
 			potato.process_round(st.head)
+			if charged:potato.damage_scale*=1.65
+			potato.platform=parts.barrel
+			potato.precision=parts.sight=="iris" and ads_blend>.94
+			if parts.mag=="mag_cell" and ammo_in_mag==0 and i==volley-1:potato.damage_scale*=1.4
+			if potato.platform in ["arc","tide"]:
+				var shell=potato.mesh.material_override
+				shell.emission_enabled=true
+				shell.emission=Color("2deeff" if potato.platform=="arc" else "ffa350")
+				shell.emission_energy_multiplier=.9
 			w.add_child(potato)
 			potato.global_position=spawn_base+basis.x*(i-(volley-1)*.5)*.11
 			potato.last_pos=origin
@@ -509,6 +534,7 @@ func fire(p,pressure:=1.0) -> bool:
 
 func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:String="body"):
 	if w==null:return
+	relay.on_hit(enemy,damage,headshot)
 	if w.ui and w.ui.has_method("combat_hit"):w.ui.combat_hit(killed,headshot,damage,zone)
 	if w.fps_view and cannon_active:
 		w.fps_view.kick((.007 if killed else .0025)*w.fps_view.shake_scale,0.)
@@ -518,7 +544,8 @@ func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:
 		if p!=null:w.note(p,"击倒 · "+enemy.tactics.title)
 
 func register_kill(enemy):
-	pass
+	relay.on_kill()
+	FX.explode(self,enemy)
 
 func enemy_attacked(enemy,target,damage:float=4.0):
 	if w==null:return
@@ -618,7 +645,7 @@ func toggle_arena(p=null):
 	if arena_active:exit_arena(true)
 	else:enter_arena(p)
 
-func enter_arena(p):
+func enter_arena(p,trial=false):
 	if arena_active or p==null or w==null or !w.active or w.paused:return
 	if p.sleeping or p.driving() or p.climb!=0.0:return
 	if p.held>=0:
@@ -639,13 +666,15 @@ func enter_arena(p):
 	p.climb=0.0
 	p.offset=Vector3.ZERO
 	arena_mode=0
-	start_drill(p)
-	if carry:set_cannon(true)
+	if !trial:
+		start_drill(p)
+		if carry:set_cannon(true)
 	if w.ui and w.ui.has_method("set_arena_mode"):w.ui.set_arena_mode(true)
-	if w.has_method("note"):w.note(p,"战斗测试场 · 收藏键取出发射器 · Esc 试装 · P 返回" if p.life.launcher_ready() else "请先在背包收藏土豆发射器")
+	if !trial and w.has_method("note"):w.note(p,"战斗测试场 · 收藏键取出发射器 · Esc 试装 · P 返回" if p.life.launcher_ready() else "请先在背包收藏土豆发射器")
 
 func exit_arena(restore=true):
 	if !arena_active:return
+	relay.stop()
 	var ret=arena_return
 	if ret.has("parts"):
 		parts=ret.parts
@@ -691,7 +720,7 @@ func drill_title():
 	return title+" · 剩余 %d"%alive_enemies()
 
 func cycle_drill(p):
-	if !arena_active or w.paused:return
+	if !arena_active or w.paused or relay.active():return
 	arena_mode=DRILL_ORDER[(DRILL_ORDER.find(arena_mode)+1)%MODES.size()]
 	start_drill(p)
 	w.note(p,MODES[arena_mode]+"训练 · Y 切换模式")
@@ -759,6 +788,9 @@ func _arena_update_keep(dt:float,p):
 			e.queue_free()
 	enemies=enemies.filter(func(x):return is_instance_valid(x))
 	arena_respawn_timer-=dt
+	if relay.active():
+		relay.tick(dt,p)
+		return
 	var alive:=alive_enemies()
 	if !arena_started:return
 	if arena_mode!=0:

@@ -261,7 +261,7 @@ func _ready():
 	veil.color=Color("07111cb7")
 	pause_dialog=panel(pause_layer,-201,-241,402,482,Ink,.5,.5,12)
 	var dialog=pause_dialog
-	label(dialog,"R O A D L I G H T      /      旅途暂停",0,432,402,30,14,Mint,1)
+	label(dialog,"单人旅途按 K 进入中继试炼",0,432,402,30,14,Mint,1)
 	label(dialog,"余晖公路",0,10,402,62,32,Honey,1)
 	label(dialog,"联机时世界继续运行，旅途自动存档",0,66,402,28,15,Cream,1)
 	button(dialog,"返回公路",47,100,308,"resume",true)

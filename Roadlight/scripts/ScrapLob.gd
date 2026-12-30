@@ -63,7 +63,7 @@ func detonate(at):
 	spent=true
 	world.combat.impact_fx(at,26.,true,Vector3.UP,Color("ff8136"))
 	for p in world.players.values():
-		if !is_instance_valid(p) or p.sleeping or p.inside or p.life.hp<=0.:continue
+		if !is_instance_valid(p) or p.sleeping or p.inside or p.life.hp<=0. or p.dodge_t>.075:continue
 		var delta=p.global_position+Vector3.UP*.3-at
 		if delta.length()>=RADIUS:continue
 		var ray=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.09,p.global_position+Vector3.UP*.85,SOLIDS)

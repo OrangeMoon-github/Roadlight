@@ -18,6 +18,8 @@ const PARTS={
 		{"id":"barrel_single","name":"透明玻璃单管","desc":"短玻璃枪管 · 单发 · 初速 ×1.00（默认）","pellets":1,"vel":1.00,"spread":0.012,"cycle":1.00,"pump":false},
 		{"id":"barrel_multi","name":"三管集束","desc":"三根玻璃管 · 齐射最多 3 粒（受弹仓限制）· 初速 ×0.90","pellets":3,"vel":0.90,"spread":0.050,"cycle":1.35,"pump":false},
 		{"id":"barrel_pump","name":"泵动式长管","desc":"长玻璃枪管 + 滑动泵动护木 · 初速 ×1.15 · 射速慢","pellets":1,"vel":1.15,"spread":0.007,"cycle":1.55,"pump":true},
+		{"id":"arc","name":"雷邮电弧枪","desc":"线圈加速 · 直击后向 6 米内的可见敌人跳电两次，伤害逐跳衰减。","pellets":1,"vel":1.13,"spread":.009,"cycle":1.38,"pump":false},
+		{"id":"tide","name":"潮汐牵引炮","desc":"首个落点产生 5 米引力涡旋 · 可打地面聚敌，重型目标不易移动。","pellets":1,"vel":.96,"spread":.016,"cycle":1.85,"pump":false},
 	],
 	"body":[
 		{"id":"body_single","name":"单发机匣","desc":"每次点击发射一发（默认）","full_auto":false,"vel":1.00,"fire_delay":0.42,"spread":1.00},
@@ -29,11 +31,13 @@ const PARTS={
 		{"id":"mag_single","name":"单发弹仓","desc":"弹容 1 · 换弹 0.62s（默认单发）","capacity":1,"reload":0.62},
 		{"id":"mag_tube","name":"管式弹仓","desc":"弹容 4 · 换弹 1.25s","capacity":4,"reload":1.25},
 		{"id":"mag_drum","name":"转轮弹仓","desc":"弹容 6 · 旋转供弹 · 换弹 1.85s","capacity":6,"reload":1.85},
+		{"id":"mag_cell","name":"蜂巢电仓","desc":"八格双排供弹 · 换弹较慢，最后一发提供 40% 额外动能伤害。","capacity":8,"reload":2.45},
 	],
 	"sight":[
 		{"id":"iron","name":"黄铜环瞄","desc":"轻巧通透，适合行进中快速瞄准。","zoom":.76,"raise":1.,"aim":.66},
 		{"id":"reflex","name":"萤火反射镜","desc":"琥珀光点与开阔视野，抬枪最快。","zoom":.87,"raise":1.32,"aim":.72},
-		{"id":"survey","name":"巡林短镜","desc":"高倍率，瞄准更集中，抬枪较慢。","zoom":.53,"raise":.72,"aim":.32}
+		{"id":"survey","name":"巡林短镜","desc":"高倍率，瞄准更集中，抬枪较慢。","zoom":.53,"raise":.72,"aim":.32},
+		{"id":"iris","name":"鸢尾测距镜","desc":"开镜稳定后击中头部提升 50% 直击伤害，举枪偏慢。","zoom":.62,"raise":.8,"aim":.45}
 	],
 	"stock":[
 		{"id":"bare","name":"轻便尾盖","desc":"反应迅速，连续射击时枪口上跳明显。","kick":1.,"raise":1.,"recover":1.},

@@ -11,6 +11,11 @@ var mesh:MeshInstance3D
 var damage_scale=0.058
 var payload_id="plain"
 var tint=Color("d6a35e")
+const FX=preload("res://scripts/FieldEffects.gd")
+var platform=""
+var precision=false
+var field_spent=false
+var trail:MeshInstance3D
 var incoming=Vector3.ZERO
 
 var head_id="open"
@@ -185,6 +190,7 @@ func _physics_process(dt:float):
 	if world and world.paused and !NetworkManager.online:return
 	life+=dt
 	if splatted:return
+	if platform in ["arc","tide"]:_trail()
 	if life>8.0 or global_position.y<GameState.height_at(global_position.x,global_position.z)-12.0:
 		_splat(global_position,false)
 		return
@@ -213,13 +219,17 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 	if splatted:return
 	var speed:=maxf(linear_velocity.length(),incoming.length())
 	if head_id=="kettle" and !vented:_vent(point,speed)
+	if platform=="tide" and !field_spent:
+		field_spent=true
+		FX.pull(world.combat,point+normal*.08,.28 if head_id=="fries" else 1.)
 	if body!=null and body.has_method("take_hit"):
 		if body.dead:
 			_splat(point,true)
 			return
 		# Kinetic damage plus the brittle bonus on the first follow-up.
-		var speed_now:float=linear_velocity.length()
-		var dir:Vector3=linear_velocity.normalized() if speed_now>.1 else -global_transform.basis.z
+		var approach=incoming if incoming.length_squared()>linear_velocity.length_squared() else linear_velocity
+		var speed_now:float=approach.length()
+		var dir:Vector3=approach.normalized() if speed_now>.1 else -global_transform.basis.z
 		var kinetic:float=0.5*mass*speed_now*speed_now
 		var damage:float=clampf(kinetic*damage_scale,.6 if head_id=="fries" else 3.,140.)
 		var shattered=body.has_method("shatter") and body.frost>0.
@@ -229,10 +239,12 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3):
 		elif head_id=="brine" and body.has_method("chill"):
 			body.chill()
 		# momentum transfer follows the projectile's own momentum (mass * velocity)
-		var impulse:Vector3=linear_velocity*mass*.94
+		var impulse:Vector3=approach*mass*(.16 if platform=="tide" else .94)
 		var rel:Vector3=body.to_local(point)
 		var headshot:bool=rel.y>.30
+		if headshot and precision:damage*=1.5
 		body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
+		if platform=="arc":FX.chain(world.combat,body,damage)
 		if payload_id=="mash" and !body.dead and body.has_method("gum_up"):body.gum_up(point)
 		if world and world.combat:
 			var zone="head" if headshot else ("jet" if rel.y<-.27 and !body.tactics.vehicle else "body")
@@ -268,3 +280,27 @@ func _splat(point:Vector3,mashed:bool):
 	if mashed and world and world.combat:
 		world.combat.impact_fx(point,linear_velocity.length(),true,Vector3.UP,tint)
 	queue_free()
+
+# Tapered velocity streak independent of the spinning rigid body.
+func _trail():
+	if !trail:
+		trail=MeshInstance3D.new()
+		var taper=CylinderMesh.new()
+		taper.top_radius=.026 if head_id!="fries" else .01
+		taper.bottom_radius=.001
+		taper.height=1.
+		taper.radial_segments=8
+		trail.mesh=taper
+		trail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var light=StandardMaterial3D.new()
+		light.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		light.albedo_color=Color("70e8ff" if platform=="arc" else "ffc465")
+		trail.material_override=light
+		add_child(trail)
+	var speed=linear_velocity.length()
+	trail.visible=speed>8. and bounces==0
+	if !trail.visible:return
+	var direction=linear_velocity/speed
+	var length=minf(life,.037)*speed
+	var frame=Basis(Quaternion(Vector3.UP,direction))*Basis.from_scale(Vector3(1.,maxf(length,.001),1.))
+	trail.global_transform=Transform3D(frame,global_position-direction*length*.5)

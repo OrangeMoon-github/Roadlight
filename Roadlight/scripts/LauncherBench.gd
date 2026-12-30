@@ -14,7 +14,9 @@ const PRESETS=[
 	["黏薯快递",["barrel_single","body_auto","mag_tube","reflex","bare","mash","night"]],
 	["薯条暴雨",["barrel_multi","body_single","mag_drum","reflex","spring","rubber","rust","fries"]],
 	["冰盐脆皮",["barrel_single","body_auto","mag_tube","iron","walnut","mash","night","brine"]],
-	["汽鸣风箱",["barrel_pump","bellows","mag_tube","reflex","spring","heavy","quay","kettle"]]
+	["汽鸣风箱",["barrel_pump","bellows","mag_tube","reflex","spring","heavy","quay","kettle"]],
+	["雷邮电弧",["arc","body_auto","mag_cell","iris","spring","plain","night","open"]],
+	["潮汐牵引",["tide","body_pressure","mag_tube","reflex","walnut","heavy","quay","brine"]]
 ]
 signal confirmed
 signal canceled
@@ -87,8 +89,8 @@ func _ready():
 	_make_preview()
 	for i in Parts.SLOTS.size():
 		tabs.append(_button(Parts.SLOT_NAMES[Parts.SLOTS[i]],24+91*i,424,86,40,_tab.bind(i)))
-	for i in 4:
-		choices.append(_button("",24+182*i,475,176,43,_choose.bind(i)))
+	for i in 5:
+		choices.append(_button("",24+146*i,475,140,43,_choose.bind(i)))
 	info=_text("",28,526,716,38,16,MUTED)
 	_box(764,75,332,489,UI.INSET)
 	_text("装配对比",785,90,164,32,21,IVORY)
@@ -97,7 +99,7 @@ func _ready():
 		_text(["单粒伤害","弹仓容量","发射间隔","换弹时间","瞄准倍率","举枪时间","后坐强度"][i],786,136+i*35,94,32,16,MUTED)
 		metrics.append([_text("",878,136+i*35,104,32,17,IVORY,2),_text("",987,136+i*35,87,32,15,MINT,2)])
 	_text("快速搭配",786,392,245,30,17,GOLD)
-	for i in PRESETS.size():_button(PRESETS[i][0],786+i%2*147,429+(i/2)*43,140,35,_preset.bind(i))
+	for i in PRESETS.size():_button(PRESETS[i][0],786+i%2*147,423+(i/2)*35,140,32,_preset.bind(i))
 	status=_text("",27,577,551,37,16,MINT)
 	_button("出厂配置",592,576,137,40,_factory)
 	_button("取消   Esc",765,576,139,40,func():canceled.emit())
@@ -195,7 +197,8 @@ func _factory():
 func _preset(i):
 	draft=Parts.DEFAULTS.duplicate()
 	for j in PRESETS[i][1].size():draft[Parts.SLOTS[j]]=PRESETS[i][1][j]
-	if i>=3:category=Parts.SLOTS.find("head")
+	if i>=6:category=0
+	elif i>=3:category=Parts.SLOTS.find("head")
 	_refresh()
 
 func _values(st):

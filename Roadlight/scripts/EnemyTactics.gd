@@ -2,6 +2,8 @@ extends Node3D
 const G=preload("res://scripts/Geo.gd")
 const Lob=preload("res://scripts/ScrapLob.gd")
 const TYPES={
+	"prism":["折光手",94.,16.,3.12,"53dcfa"],
+	"chime":["震音师",132.,28.,2.68,"ef8edc"],
 	"runner":["绕锋",78.,14.,3.85,"f08347"],
 	"ram":["撞钟",145.,30.,2.1,"dd5942"],
 	"lobber":["抛罐手",90.,18.,2.48,"e8ae42"],
@@ -11,8 +13,8 @@ const TYPES={
 	"carrier":["渡车",178.,78.,2.9,"4cd6d6"],
 	"crawler":["堡鲸",246.,128.,1.86,"ffa349"]
 }
-enum {SEEK, SWING, WIND_UP, RUSH, THROW, MEND, RECOVER, IGNITE, BURN, DEPLOY}
-const TELLS=["","挥击","冲撞","冲撞","抛罐","抢修","","预热","喷火","投送"]
+enum {SEEK, SWING, WIND_UP, RUSH, THROW, MEND, RECOVER, IGNITE, BURN, DEPLOY, SNIPE, PULSE}
+const TELLS=["","挥击","冲撞","冲撞","抛罐","抢修","","预热","喷火","投送","追光","蓄震"]
 var radar=preload("res://scripts/EnemyRadar.gd").new()
 var cargo=[]
 var deploy_cd=0.
@@ -40,6 +42,11 @@ var mend_cd=0.
 var label:Label3D
 var hint:Node3D
 var beam:MeshInstance3D
+var dial
+var steer_cd=0.
+var bypass=Vector3.ZERO
+const FX=preload("res://scripts/FieldEffects.gd")
+const SHOCK_RADIUS=4.65
 
 func setup(body,id,flank):
 	e=body
@@ -80,6 +87,14 @@ func setup(body,id,flank):
 			fire_mesh=preload("res://scripts/ConvoyRig.gd").torch(hint)
 		"lobber","crawler":
 			Lob.ring(hint,Lob.RADIUS,"ffbf5a")
+		"prism":
+			beam=G.box(hint,Vector3.ZERO,Vector3.ONE,"55ebff")
+			beam.material_override=StandardMaterial3D.new()
+			beam.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			beam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		"chime":
+			Lob.ring(hint,SHOCK_RADIUS,"e572cc")
+			dial=Lob.ring(hint,SHOCK_RADIUS,"ffdf89")
 		"repair":
 			beam=G.box(hint,Vector3.ZERO,Vector3.ONE,"62ffe1")
 			var material=G.paint("62ffe1").duplicate()
@@ -93,13 +108,13 @@ func _set(next,duration):
 	state=next
 	timer=duration
 	total=duration
-	hint.visible=state in [WIND_UP,THROW,MEND,IGNITE,BURN]
+	hint.visible=state in [WIND_UP,THROW,MEND,IGNITE,BURN,SNIPE,PULSE]
 	if fire_mesh:fire_mesh.visible=state==BURN
 	label.text=title if TELLS[state]=="" else title+" · "+TELLS[state]
 	label.modulate=Color(TYPES[kind][4]) if TELLS[state]=="" or state==MEND else Color("ffc799")
 
 func interrupt():
-	if state in [RUSH,WIND_UP,THROW,MEND,SWING,IGNITE,BURN,DEPLOY]:
+	if state in [RUSH,WIND_UP,THROW,MEND,SWING,IGNITE,BURN,DEPLOY,SNIPE,PULSE]:
 		e.attack_cd=maxf(e.attack_cd,.65)
 		if state==MEND:mend_cd=2.
 		if state==DEPLOY:deploy_cd=1.6
@@ -120,6 +135,7 @@ func _ally():
 	for other in e.world.combat.enemies:
 		if !is_instance_valid(other) or other==e or other.dead or other.frost>0.:continue
 		var lost=1.-other.hp/other.max_hp
+		if e.world.combat.enemies.any(func(bot):return is_instance_valid(bot) and bot!=e and !bot.dead and bot.tactics.state==MEND and bot.tactics.patient==other):continue
 		if lost>need and other.global_position.distance_to(e.global_position)<11. and clear_path(other.global_position):
 			need=lost
 			pick=other
@@ -133,9 +149,25 @@ func _steer(dir:Vector3,dt,speed):
 		gap.y=0.
 		if gap.length_squared()<2.56:avoid+=gap.normalized()*(1.6-gap.length())
 	dir=(dir+avoid*1.4).normalized()
-	if !clear_path(e.global_position+dir*1.28):
-		var across=dir.cross(Vector3.UP)*side
-		dir=across if clear_path(e.global_position+across) else -across
+	# Hold a detour across frames to avoid oscillating against the same corner.
+	steer_cd-=dt
+	if steer_cd<=0. or bypass.dot(dir)<-.55:
+		steer_cd=.14
+		var best=-INF
+		var chosen=Vector3.ZERO
+		var reach=2.35 if vehicle else 1.5
+		for angle in [0.,.74,-.74,1.48,-1.48,2.28,-2.28]:
+			var candidate=dir.rotated(Vector3.UP,angle*side)
+			var probe=e.global_position+candidate*reach
+			var edge=candidate.cross(Vector3.UP)*(.77 if vehicle else .26)
+			if !clear_path(probe+edge) or !clear_path(probe-edge):continue
+			var score=candidate.dot(dir)+.38*candidate.dot(bypass)
+			if score>best:
+				chosen=candidate
+				best=score
+			if angle==0.:break
+		bypass=chosen
+	dir=bypass
 	if e.world.combat.arena_active:
 		var edge=e.global_position-e.world.combat.arena.center
 		if absf(edge.x)>12.7 and dir.x*edge.x>0.:dir.x=0.
@@ -143,6 +175,7 @@ func _steer(dir:Vector3,dt,speed):
 	e._move(dir,dt,speed)
 
 func _hurt(victim,damage,force):
+	if victim.dodge_t>.075:return
 	victim.life.hurt(damage)
 	victim.velocity+=locked*force+Vector3.UP*(.6+force*.11)
 	e.world.combat.enemy_attacked(e,victim,damage)
@@ -156,6 +189,9 @@ func _resolve(dt):
 	timer=maxf(timer-dt,0.)
 	if state==RECOVER:
 		if timer<=0.:_set(SEEK,0.)
+		return
+	if state in [PULSE,SNIPE]:
+		_special(dt)
 		return
 	if state==MEND:
 		if !is_instance_valid(patient) or patient.dead or patient.frost>0. or e.global_position.distance_to(patient.global_position)>7.5 or !clear_path(patient.global_position):
@@ -241,6 +277,7 @@ func _torch(dt):
 			var delta=p.global_position+Vector3.UP*.84-origin
 			if delta.length()>reach or delta.normalized().dot(locked)<.947:continue
 			if !clear_path(p.global_position+Vector3.UP*.84):continue
+			if p.dodge_t>.075:continue
 			p.life.hurt(1.6)
 			if p.life.burning<=0.:e.world.combat.enemy_attacked(e,p,1.6)
 			p.life.burning=maxf(p.life.burning,1.85)
@@ -352,7 +389,20 @@ func step(dt):
 			e._face(move.normalized(),dt)
 			_set(MEND,1.3)
 		return
-	if e.attack_cd<=0. and clear_path(goal+Vector3.UP*.85):
+	if e.attack_cd<=0. and clear_path(goal+Vector3.UP*.85) and pressure(target)<2:
+		if kind=="prism" and d>3.:
+			_set(SNIPE,1.56)
+			_special(0.)
+			return
+		if kind=="chime" and d<4.:
+			var foot=e.global_position
+			var floor_hit=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(foot,foot+Vector3.DOWN*3.,Lob.SOLIDS))
+			if floor_hit:
+				destination=floor_hit.position+Vector3.UP*.055
+				hint.global_position=destination
+				_set(PULSE,1.28)
+				_special(0.)
+				return
 		locked=dir if d>.01 else Vector3.FORWARD
 		if kind=="burner" and d<5.75:
 			_set(IGNITE,.85)
@@ -377,7 +427,9 @@ func step(dt):
 				hint.global_position=destination+Vector3.UP*.035
 				return
 	var drive=dir
-	if kind in ["lobber","crawler"]:
+	if kind=="prism":
+		drive=tangent*.65+dir*clampf((d-11.)*.55,-1.,1.)
+	elif kind in ["lobber","crawler"]:
 		if d<6.5:drive=-dir+tangent*.35
 		elif d<11.:drive=Vector3.ZERO if vehicle else tangent
 	elif kind=="burner" and d<4.:drive=tangent
@@ -385,3 +437,69 @@ func step(dt):
 		drive=dir+tangent*.68
 	elif d<1.55:drive=tangent*.5
 	_steer(drive,dt,1.)
+
+# Reserve only committed attack windows. A heal or a scout report costs no slot.
+func pressure(p):
+	var count=0
+	for bot in e.world.combat.enemies:
+		if !is_instance_valid(bot) or bot==e or bot.dead:continue
+		var t=bot.tactics
+		if t.target==p and t.state in [SWING,THROW,WIND_UP,RUSH,BURN,IGNITE,SNIPE,PULSE]:count+=1
+	return count
+
+func _special(dt):
+	if state==PULSE:
+		dial.scale=Vector3.ONE*maxf(.02,1.-timer/total)
+		if timer>0.:return
+		var origin=destination+Vector3.UP*.16
+		FX.pulse(e.world,origin,SHOCK_RADIUS,"ffaddf")
+		for p in e.world.players.values():
+			if !_valid(p):continue
+			var delta=p.global_position-destination
+			if absf(delta.y)>.55:continue
+			delta.y=0.
+			if delta.length()>SHOCK_RADIUS or !FX.visible_from(e.world,origin,p.global_position+Vector3.UP*.45):continue
+			locked=delta.normalized()
+			_hurt(p,10.,8.)
+		e.attack_anim=e.ATTACK_TIME
+		_finish(3.1)
+		return
+	if !_valid(target):
+		interrupt()
+		return
+	var start=e.global_position+Vector3.UP*.44
+	if timer>.58:
+		var aim=target.global_position+Vector3.UP*.94
+		if !FX.visible_from(e.world,start,aim):
+			interrupt()
+			return
+		locked=start.direction_to(aim)
+	else:label.text=title+" · 锁定"
+	e._face(Vector3(locked.x,0.,locked.z).normalized(),dt)
+	var stop=start+locked*23.
+	var wall=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start,stop,Lob.SOLIDS))
+	if wall:stop=wall.position
+	hint.global_position=(start+stop)*.5
+	if start.distance_to(stop)>.01:hint.look_at(stop,Vector3.RIGHT if absf(locked.y)>.99 else Vector3.UP)
+	var r=.018 if timer>.58 else .038
+	beam.scale=Vector3(r,r,maxf(.01,start.distance_to(stop)))
+	beam.material_override.albedo_color=Color("62e9ff" if timer>.58 else "ff6246")
+	if timer>0.:return
+	# Fire on the displayed line, even if the original target has since dodged.
+	var closest=start.distance_to(stop)
+	var victim=null
+	for p in e.world.players.values():
+		if !_valid(p):continue
+		var off=p.global_position+Vector3.UP*.93-start
+		var along=off.dot(locked)
+		if along<0. or along>=closest:continue
+		var miss=off-locked*along
+		if Vector2(miss.x,miss.z).length()>.4 or absf(miss.y)>.8:continue
+		closest=along
+		victim=p
+	if victim:_hurt(victim,14.,3.)
+	var impact=start+locked*closest
+	FX.line(e.world,start,impact,"92fcff",.052,0.)
+	e.world.combat.impact_fx(impact,20.,false)
+	e.attack_anim=e.ATTACK_TIME
+	_finish(2.55)

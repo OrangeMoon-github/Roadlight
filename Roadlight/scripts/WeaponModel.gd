@@ -38,6 +38,11 @@ static func _ensure_mats():
 	glow.emission=Color("ffb95e")
 	glow.emission_energy_multiplier=2.4
 	mats["glow"]=glow
+	var neon=glow.duplicate()
+	neon.albedo_color=Color("4adbdc")
+	neon.emission=Color("42d5fa")
+	mats["ion"]=neon
+	mats["copper"]=_std("ca7148",.81,.28,.3)
 	var glass=ShaderMaterial.new()
 	glass.shader=preload("res://shaders/glass.gdshader")
 	# clear blue-tinted project glass, no sun/sky blow-out on the near-camera viewmodel
@@ -209,7 +214,12 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 	var barrel=G.group(parent)
 	barrel.name="Barrel"
 	# ================= barrel variants =================
-	if b_id=="barrel_multi":
+	var turbine=null
+	if b_id in ["arc","tide"]:
+		muzzle_z=-.755 if b_id=="arc" else -.583
+		turbine=_field_barrel(barrel,b_id,muzzle_z)
+		if kit.sight=="iron":_front_sight(barrel,muzzle_z+.082,.122)
+	elif b_id=="barrel_multi":
 		muzzle_z=-.535
 		# compact brace linking three glass tubes
 		_part(barrel,Vector3(0,.028,-.195),Vector3(.175,.155,.030),"gunmetal_dark",.012)
@@ -294,6 +304,19 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 		for zz in [-.235,-.430]:
 			_part(mag,Vector3(0,-.088,zz),Vector3(.060,.050,.030),"steel",.008)
 			_cyl(mag,Vector3(0,-.128,zz),.048,.012,"steel",Vector3(PI*.5,0,0),24)
+	elif m_id=="mag_cell":
+		_part(mag,Vector3(0,-.129,-.111),Vector3(.132,.193,.136),"gunmetal_dark",.028)
+		for y in [-.211,-.063]:
+			_part(mag,Vector3(0,y,-.111),Vector3(.143,.024,.15),"brass",.011)
+		for side in [-1,1]:
+			_part(mag,Vector3(.068*side,-.137,-.111),Vector3(.012,.112,.118),"gunmetal",.006)
+			for i in 8:
+				var at=Vector3(.076*side,-.1-.024*(i%4),-.136+(i/4)*.05)
+				_part(mag,at,Vector3(.006,.018,.041),"bore",.003)
+				if side<0:
+					var row=G.group(mag)
+					row.name="Round"+str(i)
+					for s in [-1,1]:_part(row,Vector3(.08*s,at.y,at.z),Vector3(.004,.01,.03),"glow" if i==0 else "ion",.002)
 	elif m_id=="mag_drum":
 		# clean rotary drum (China-Lake cue): gunmetal body, brass rims, steel hub, 6 dark chambers
 		_part(mag,Vector3(0,-.028,-.135),Vector3(.080,.060,.155),"gunmetal_dark",.012)
@@ -329,7 +352,7 @@ static func build(parent:Node3D,b_id:String,bo_id:String,m_id:String,config:Dict
 				mi.position-=rotor.position
 	var rounds=barrel.get_children().filter(func(n):return str(n.name).begins_with("Chamber"))
 	var feeds=mag.get_children().filter(func(n):return str(n.name).begins_with("Round"))
-	return {"head":head,"bellows":bellows,"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
+	return {"turbine":turbine,"head":head,"bellows":bellows,"rounds":rounds,"feeds":feeds,"mag":mag,"needle":needle,"rotor":rotor,"stock":stock,"muzzle_z":muzzle_z,"pump_node":pump_node,"pump_base_z":pump_base_z,"sight_y":SIGHT_Y}
 
 static func _optic(p:Node3D,id:String):
 	var survey=id=="survey"
@@ -338,6 +361,12 @@ static func _optic(p:Node3D,id:String):
 	var center=Vector3(0,SIGHT_Y,.004)
 	_part(p,Vector3(0,.148,0),Vector3(.054,.038,.119),"gunmetal_dark")
 	# Open bore. A solid cylinder here would obscure the point of aim.
+	if id=="iris":
+		for j in 8:
+			var fin=G.group(p,center)
+			fin.rotation.z=j*TAU/8.
+			_part(fin,Vector3(0,.047,0),Vector3(.022,.014,.044),"brass" if j%2 else "gunmetal",.006)
+			_part(fin,Vector3(0,.039,.023),Vector3(.002,.009 if j%2 else .016,.002),"ion",.0008)
 	if survey:_sleeve(p,center,r,depth,"gunmetal")
 	for i in (5 if survey else 1):
 		var z=depth*(i*.25-.5) if survey else 0.
@@ -482,3 +511,36 @@ static func _bellows(parent):
 	_cyl(concertina,Vector3(0,0,.18),.043,.015,"brass")
 	_cyl(rack,Vector3(0,0,.105),.023,.018,"hot")
 	return concertina
+
+# Conductive winding, floating commutator and independently rotating field vanes.
+static func _field_barrel(root,id,z):
+	var long=id=="arc"
+	var axis=Vector3(0,.028,z+.125)
+	var rotor=G.group(root,axis)
+	var glow="ion" if long else "glow"
+	_glass_tube(root,Vector3(0,.028,(z-.19)*.5),.058,-z-.19,.043,true)
+	for at in [-.212,z+.053,z+.015]:
+		_sleeve(root,Vector3(0,.028,at),.076,.03,"gunmetal")
+		_ring(root,Vector3(0,.028,at+.014),.066,.077,"brass")
+	for j in (4 if long else 2):
+		var center=Vector3(0,.028,-.265-j*.086)
+		_sleeve(root,center,.067,.066,"gunmetal_dark")
+		for i in 6:
+			_ring(root,center+Vector3.BACK*(i-2.5)*.01,.063,.072,"copper" if i!=2 else glow)
+	for side in [-1,1]:
+		var mid=Vector3(.078*side,.03,(z-.18)*.5)
+		_part(root,mid,Vector3(.023,.051,-z-.21),"gunmetal",.009)
+		_part(root,mid+Vector3.RIGHT*.012*side,Vector3(.004,.009,-z-.26),glow,.002)
+		for tip in [-1,1]:
+			_cyl(root,mid+Vector3(.013*side,0,(-z-.27)*.5*tip),.014,.008,"brass",Vector3(0,0,PI*.5))
+	var radius=.082 if long else .106
+	_ring(rotor,Vector3.ZERO,radius-.014,radius,"brass")
+	for j in (8 if long else 6):
+		var vane=G.group(rotor)
+		vane.rotation.z=j*TAU/(8. if long else 6.)
+		var center=Vector3(0,radius,0)
+		_part(vane,center,Vector3(.032 if long else .062,.022,.086),"gunmetal_dark",.01,Vector3(.12,0,0))
+		_part(vane,center+Vector3.UP*.012,Vector3(.018 if long else .041,.008,.059),"cream",.004,Vector3(.12,0,0))
+		_oval(vane,center+Vector3(0,.013,.031),Vector3(.012,.012,.012),glow)
+	_crown(root,0.,.028,z,.074)
+	return rotor
