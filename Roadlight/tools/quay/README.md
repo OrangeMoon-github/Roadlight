@@ -141,3 +141,17 @@ half-widths in plan.json. The meshes, plan, district and paved mask ship togethe
   uses local MultiMesh batches. Finish 19 is herringbone stone, 20 is soil.
 * The west trail is tested across both edges of its strip. Older street
   links are still authored in district.py in the service neighbourhood.
+
+### Giardino / Solaria
+
+The Borgo pass also bakes overrides for Pontile, LakesideInn, Solarium and
+Ephemeris. Ship them in assets/borgo so their previous mesh batches do not
+draw a second time. The rose is a partition of the 32 m square apron. Every
+inlay is cut out of the remaining field before triangulation. Keep all pieces
+at local Y = 0. The beacon courses (finish 21) use the tower axis in Pontile
+coordinates. Finish 22 animates the fountain basin and water jets.
+
+In giardino.py the same polygon defines the park boundary and gate piers.
+Keep greenways in the pavement mask. The garden path mesh carries its own
+collision and excludes the existing footpaths. Test the four entrances and
+the passage to the instrument with TownPhysicsTest after moving any gates.

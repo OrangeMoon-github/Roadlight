@@ -1,6 +1,6 @@
 """Lake Waka hinterland. Distances in metres. Station t runs west along Via Waka (x=-t)."""
 from riva import *
-import lido, riva
+import lido, riva, giardino
 from shapely import LineString, Point, Polygon, box as rect
 from shapely import union_all as union, segmentize, constrained_delaunay_triangles
 
@@ -445,6 +445,8 @@ def prototype(name):
             for j in range(1 if industrial else int(h/3)):
                 for i in [-1,0,1]:
                     window(i*a*.299,(2.718 if industrial else 1.844)+j*3.072,.026,2.33 if industrial else 1.333,3.318 if industrial else 1.813,c,i+k+j)
+                    if not industrial and j==0 and i==(k+len(name))%3-1:
+                        giardino.sill_box(i*a*.299,.774)
         for s in S:
             x=s*(a*.5-.178)
             box(x,h/2,.054,.347,h,.142,stone,0)
@@ -679,11 +681,12 @@ def stoop(e):
         for i in range(n):
             z=lip+.306*(i+.5)
             top=-(i+1)*dy
-            panel(x,top-.114,z,2*a,.228,.319,'b39479',18,.009)
+            # Recess the riser behind the tread. Never share a top face.
+            panel(x,top-.164,z,2*a-.046,.19,.304,'b39479',18,.009)
             panel(x,top-.037,z+.013,2*a+.029,.074,.328,'dec6a4',7,.012)
-            box(x,top-.051,z+.18,2*a-.038,.013,.01,'966947',1)
+            box(x,top-.047,z+.181,2*a-.038,.012,.014,'966947',1)
             for s in S:
-                panel(x+s*(a+.049),top-.12,z,.126,.424,.313,'af896e',3,.009)
+                panel(x+s*(a+.049),top-.147,z,.126,.382,.304,'af896e',3,.009)
                 panel(x+s*(a+.049),top+.081,z,.159,.086,.324,stone,7,.012)
         length=n*.306+.132
         with at(x,-e.drop*.5,lip+length*.5,0,atan2(e.drop,length)):
@@ -804,9 +807,9 @@ def stairs():
             t=a+(b-a)*j/n
             dx=(b-a)/n
             y=h(t)+.024
-            panel(-t-dx/2,y-.113,-70,dx+.008,.226,3.228,'d4c4ad',7,.013)
+            panel(-t-dx/2,y-.113,-70,dx,.226,3.228,'d4c4ad',7,.013)
             box(-t-dx+.058,y+.003,-70,.049,.009,3.226,'a6805a',1)
-            for side in S:panel(-t-dx/2,y-.123,-70+1.585*side,dx+.029,.429,.161,'b9a58c',3)
+            for side in S:panel(-t-dx/2,y-.123,-70+1.585*side,dx-.003,.429,.161,'b9a58c',3)
         for side in S:
             z=-70+side*1.495
             for t in np.linspace(a,b,round((b-a)/2.25)+1):
@@ -1185,6 +1188,7 @@ def planting():
                     mesh.info.setdefault('bloom',[]).append([x,surface(x,z)+.012,z,size])
         if mesh.groups:save()
     print('Edged gardens',len(pockets))
+    giardino.courtside(pockets,keep,surface)
 
 def courtyard_rails():
     # Masonry piers, capstones and ironwork framing the garden side of the
@@ -1231,6 +1235,29 @@ def courtyard_rails():
 def world(p,y):return (p[0],y,p[1])
 
 
+def check_paving_faces():
+    # Check positions *after* packing and rounding. A collision sweep cannot
+    # reveal two coplanar finishes competing for the same depth samples.
+    for key in manifest:
+        if not key.startswith(('Doorsteps','terrace','Pontile')):continue
+        with open(dest/(key+'_shell.meshbin'),'rb') as f:
+            def read(dtype='<f4'):
+                return np.frombuffer(f.read(int.from_bytes(f.read(4),'little')),dtype)
+            verts=read().reshape(-1,3)
+            normals=read().reshape(-1,3)
+            read();read()
+            faces=read('<i4').reshape(-1,3)
+        tops=verts[faces[normals[faces[:,0],1]>.99999]]
+        heights=np.round(tops[:,:,1].mean(axis=1),4)
+        for y in ([0.] if key=='Pontile' else np.unique(heights)):
+            layer=tops[heights==y]
+            tiles=shapely.polygons(layer[:,:,[0,2]])
+            covered=union(tiles).area
+            # Allow for micrometre rounding along diagonal cuts, never a
+            # second tread or a star point laid on top of an uncut square.
+            assert shapely.area(tiles).sum()-covered<.0001,(key,y,'overlap')
+            if key=='Pontile':assert abs(covered-32*32)<.0001,'incomplete compass'
+
 def check_clearance(removed):
     # Test the very same resolved catalogue (including legacy prototypes) as
     # Quay.build. A thin handrail can miss a sweep down the centre of the road.
@@ -1265,7 +1292,7 @@ def check_clearance(removed):
     # so a spurious seam or curb cap would otherwise be invisible to physics.
     tested=0
     for key,v in manifest.items():
-        if not key.startswith(('Lanes','Scalinata','MewsWall','Doorsteps','Parterre')):continue
+        if not key.startswith(("Lanes","Scalinata","MewsWall","Doorsteps","Parterre","CourtyardIris","SolariaWall","SolariaWalk")):continue
         for group in v['batches']:
             with open(dest/(key+'_'+group+'.meshbin'),'rb') as f:
                 def read(dtype):
@@ -1294,14 +1321,18 @@ def assemble():
     furnish()
     planting()
     courtyard_rails()
+    park_walk=giardino.solaria(surface,pavement,veh,paint,reveal)
+    lido.hotel()
+    riva.court()
     lido.harbour(True)
     riva.marina(False)
-    output()
-def output():
+    output(park_walk)
+def output(park_walk):
     removed=[k for k in old if k.startswith(('boulevard','stop'))]
     check_clearance(removed)
+    check_paving_faces()
     (root/'plan.json').write_text(json.dumps(dict(moves=moves,remove=removed,half_widths=[w for p,w in drives],roads=[list(p.coords) for p,w in drives]),separators=(',',':')))
-    protected=union([pavement,*legacy,*yards,rect(-404,-100,-365,-60),rect(-398,-111,-366,-50),rect(-68,-36,-39,-12)])
+    protected=union([pavement,park_walk,*legacy,*yards,rect(-404,-100,-365,-60),rect(-398,-111,-366,-50),rect(-68,-36,-39,-12)])
     x,z=np.meshgrid(np.arange(-512,0)+.5,np.arange(-272,160)+.5)
     shapely.contains_xy(protected.buffer(1.162),x,z).astype('u1').tofile(root/'paved.bin')
 if __name__=='__main__':assemble()

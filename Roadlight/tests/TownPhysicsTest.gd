@@ -113,6 +113,21 @@ func _ready():
 		add_probe("garden stairs "+str(sign_),stair_begin,[stair_end],func(p):return p.distance_to(stair_end)<.4)
 	add_probe("boatyard square to pier",Vector3(-389.,-6.07,-36.),[Vector3(-400.,-6.34,-36.)],
 		func(p):return p.distance_to(Vector3(-400.,-6.34,-36.))<.41)
+	# Enter through all four park openings with the normal player capsule.
+	var gates=[
+		["meridian",Vector2(-155.23,-66.3),Vector2(-153.92,-68.81),Vector2(-152,-72),Vector2(-149,-77),Vector2(-144,-81)],
+		["south",Vector2(-123,-59),Vector2(-123,-66),Vector2(-125,-72),Vector2(-130,-77)],
+		["north",Vector2(-124,-112),Vector2(-124,-101),Vector2(-129,-95),Vector2(-134,-90)],
+		["west",Vector2(-180,-90.4),Vector2(-174,-90),Vector2(-169,-91),Vector2(-166,-92)],
+		["dial",Vector2(-162.13,-76),Vector2(-162.13,-79.6),Vector2(-165.44,-81),Vector2(-165.44,-86),Vector2(-162.13,-87.5),Vector2(-162.13,-89.64)]]
+	for route in gates:
+		var points=[]
+		for j in range(1,route.size()):
+			var pt=route[j]
+			points.append(Vector3(pt.x,w.desert.height_at(pt.x,pt.y)+.235,pt.y))
+		var destination=points.back()
+		var start_pos=points.pop_front()+Vector3.UP*.3
+		add_probe("Solaria "+route[0],start_pos,points,func(p):return p.distance_to(destination)<.48)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true

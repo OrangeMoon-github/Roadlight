@@ -390,8 +390,8 @@ def hotel():
     for j in range(21):
         h=(j+1)*.16
         x=9.1-(j+.5)*5.7/21
-        box(x,h/2,1.78,.274,h,1.791,stone,7)
-        panel(x,h-.023,1.78,.316,.054,1.852,cream)
+        box(x,(h-.046)/2,1.78,5.7/21,h-.046,1.791,stone,7)
+        panel(x,h-.025,1.78,.311,.054,1.852,cream,7,.011)
     for z in [.929,2.631]:
         for j in range(8):
             x=9.1-j*5.7/7
@@ -598,12 +598,51 @@ def rows():
             hip(a,b,height+.17,2.54,roof,.51 if i%2 else .749)
         save()
 
+def compass_paving():
+    # A single tessellated surface. Cut the field back wherever an inlay
+    # passes, including the hub, tick marks and four long points.
+    from shapely import Point, Polygon, box as rectangle
+    def fill(g,col,m):
+        for tri in shapely.constrained_delaunay_triangles(g).geoms:
+            if tri.area<1.e-8:continue
+            v=list(tri.exterior.coords)[:3]
+            if shapely.is_ccw(tri.exterior):v.reverse()
+            emit([(x,0,z) for x,z in v],[[0,1,2]],col,m)
+    field=shapely.set_precision(rectangle(-16,-16,16,16),.00001)
+    def inlay(g,col,m=1):
+        nonlocal field
+        g=shapely.set_precision(g,.00001)
+        fill(field & g,col,m)
+        field=field-g
+    def disc(r):return Point(0,0).buffer(r,quad_segs=32)
+    def ray(a,r):return (r*sin(a),-r*cos(a))
+    inlay(disc(.394),teal)
+    inlay(disc(.487),brass)
+    for j in range(16):
+        a=j*pi/8
+        base=ray(a,.24)
+        tip=ray(a,6.837 if j%4==0 else 4.345 if j%2==0 else 2.767)
+        for s in S:
+            shoulder=ray(a+s*pi/16,1.622)
+            inlay(Polygon([base,shoulder,tip]),(cream if j%2==0 else gilt) if s>0 else ('bd8048' if j%2==0 else teal))
+    for r,w,col in [(7.79,.08,brass),(7.29,.193,cream),(4.79,.058,brass),(4.53,.112,stone),(2.066,.052,brass)]:
+        inlay(disc(r+w)-disc(r),col)
+    for j in range(64):
+        a=j*pi/32
+        r=6.884 if j%4==0 else 7.029
+        w=.011 if j%4==0 else .005
+        inlay(Polygon([ray(a-w,r),ray(a+w,r),ray(a+w,7.252),ray(a-w,7.252)]),cream if j%4==0 else brass)
+    inlay(disc(7.85),'45535b',7)
+    fill(field,'716a70',7)
+    assert abs(field.area+disc(7.87).area-1024)<.001
+
 def harbour(district=False):
     # Turning court with a sheltered lakeside colonnade and radial signal lantern.
     begin('Pontile',(-381,-6.413,-80))
     batch('shell')
     paved(-383,-80,20,21)
-    panel(0,-.225,0,32,.45,32,'716a70',7)
+    panel(0,-.291,0,32,.318,32,'716a70',7)
+    compass_paving()
     hit(0,-.225,0,32,.45,32,True)
     for s in S:
         panel(0,-.204,s*17.252,32,.72,5.534,'d1b6a1',7)
@@ -612,12 +651,6 @@ def harbour(district=False):
             panel(j,.092,s*14.491,.986,.18,.24,stone)
         for x in range(-12,13,6):
             with at(x,.155,s*15.36,s*pi/2):streetlight()
-    for r,th,col in [(7.36,.22,cream),(7.9,.04,brass),(4.86,.053,cream),(4.65,.15,cream)]:
-        with at(0,.009,0,0,-pi/2):arc(0,0,0,r,th,.012,col,1,0,pi*2,88)
-    for j in range(8):
-        with at(0,.019,0,j*pi/4):
-            a=6.872 if j%2==0 else 4.33
-            quad((0,0,0),(-.747,0,1.134),(0,0,a),(.747,0,1.134),cream if j%2==0 else brass)
     # Boardwalk doors open straight through the shelter toward the existing jetty.
     panel(-18.9,-.285,0,6.416,.721,38.97,oak,5)
     hit(-18.9,-.285,0,6.416,.721,38.97,True)
@@ -662,9 +695,30 @@ def harbour(district=False):
             light(x,3.2,0,5,1.2)
     # Ribbed breakwater beacon, glazed Fresnel housing, rotating shutter band.
     with at(-18.84,.068,10):
-        lathe(0,0,0,[(0,3),(.51,3),(.76,2.61),(1.38,2.58),(1.66,2.245),(8.87,1.62),(9.124,2.16),(9.683,2.32)],cream,3,24)
+        lathe(0,0,0,[(0,3),(.51,3),(.76,2.61),(1.38,2.58),(1.66,2.245),(8.87,1.62),(9.124,2.16),(9.683,2.32)],cream,21,48)
+        # Cut-stone foot, patinated straps and mitred flashing. Each course
+        # follows the circumference even on the splayed shoulder.
+        for i in range(32):
+            with at(0,0,0,i*pi/16):
+                pole((0,.137,3.025),(0,.137,2.972),.049,brass,1,8)
+                pole((0,.963,2.622),(0,.963,2.566),.038,brass,1,8)
+        for y,r in [(.287,3.019),(.733,2.681),(1.053,2.626),(1.664,2.268),(8.615,1.701)]:
+            lathe(0,y,0,[(-.048,r-.04),(-.027,r+.039),(.028,r+.043),(.054,r-.031)],brass,1,48)
+        for i in range(4):
+            with at(0,0,0,i*pi/2):
+                with at(0,2.734,2.16,0,-.085):
+                    panel(0,0,0,.951,1.19,.154,teal,1,.064)
+                    panel(0,0,.082,.83,1.062,.05,brass,1,.025)
+                    panel(0,0,.115,.754,.997,.039,ink,1,.021)
+                    for k in range(8):
+                        with at(0,(k-3.5)*.111,.153,0,.38):panel(0,0,0,.64,.059,.098,teal,1,.012)
         hit(0,4.66,0,4.13,9.32,4.13)
-        for y,r,h,c in [(.49,3.05,.159,teal),(1.273,2.65,.293,teal),(4.829,2.034,1.402,wine),(8.904,2.185,.276,teal),(9.46,2.359,.147,brass),(9.75,2.58,.197,teal)]:
+        # Follow the conical wall. A cylindrical stripe intersects the wider
+        # bottom course, exposing alternating teeth of masonry.
+        lathe(0,4.829,0,[(-.701,2.068),(.701,1.946)],wine,1,48)
+        for y,r in [(4.128,2.068),(5.53,1.946)]:
+            lathe(0,y,0,[(-.049,r-.024),(-.031,r+.031),(.031,r+.031),(.051,r-.026)],brass,1,48)
+        for y,r,h,c in [(.49,3.05,.159,teal),(1.273,2.65,.293,teal),(8.904,2.185,.276,teal),(9.46,2.359,.147,brass),(9.75,2.58,.197,teal)]:
             cyl(0,y,0,r,h,c,1,32)
         for i in range(16):
             with at(0,0,0,i*pi/8):

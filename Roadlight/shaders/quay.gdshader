@@ -124,6 +124,38 @@ void fragment(){
         rough=.482+.146*fibre;
         vec3 tangent=longitudinal?vec3(1,0,0):(n.y>.7?vec3(0,0,1):vec3(0,1,0));
         NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*tangent*fibre*.096);
+    }else if(finish_id==22.){
+        // Water at the fountain. Jets use their own local vertical coordinate.
+        float radius=length(local.xz);
+        float waves=sin(radius*32.-TIME*4.4+.7*wash(local.xz*6.));
+        float spill=sin(local.y*39.+TIME*10.+7.*wash(local.xz*11.));
+        float upright=1.-smoothstep(.38,.88,n.y);
+        float ripple=mix(waves,spill,upright);
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*
+            vec3(local.x,.18,local.z)*ripple*.05);
+        paint=mix(paint,vec3(.77,.94,.89),.11+.13*max(ripple,0.));
+        rough=.17;
+        glow=.082+.072*ripple;
+    }else if(finish_id==21.){
+        // Beacon masonry, continuous around the tower and its sloping plinth.
+        vec2 radial=local.xz-vec2(-18.84,10.);
+        float y=local.y-.068;
+        float a=atan(radial.y,radial.x)/TAU;
+        float count=y<1.59?32.:24.;
+        vec2 u=vec2(a*count,y/.246);
+        vec2 footprint=vec2(length(fwidth(radial))*count/(TAU*max(.5,length(radial))),fwidth(u.y));
+        u.x+=.5*mod(floor(u.y),2.);
+        vec2 edge=fract(u)-.5;
+        float fade=1.-smoothstep(.25,.95,length(footprint));
+        vec2 rim=smoothstep(vec2(.419,.382),vec2(.498),abs(edge));
+        float joint=max(rim.x,rim.y);
+        float tile=hash(vec2(mod(floor(u.x),count),floor(u.y)));
+        paint*=mix(vec3(.725,.649,.567),vec3(1.),smoothstep(1.36,1.69,y));
+        grain=1.+fade*(.099*(tile-.5)-.32*joint)+.051*(wash(vec2(length(radial),y)*24.)-.5);
+        vec3 tangent=normalize(vec3(-radial.y,0.,radial.x));
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*
+            (edge.x*rim.x*tangent+vec3(0.,edge.y*rim.y,0.))*.41*fade);
+        rough=.72+.12*joint;
     }else if(finish_id==19.){
         // Two alternating half-bonds of sandblasted stone in a herringbone pattern.
         // Rotate into the laying direction before evaluating the bevel and joints.

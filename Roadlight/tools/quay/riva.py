@@ -678,12 +678,23 @@ def court():
     batch('shell')
     panel(0,-.529,0,12.331,1.059,11.347,'b4997c',7)
     hit(0,-.096,0,12.331,.192,11.347,True)
+    # Rail runs finish on shared corner posts. Open both approaches to the dial.
+    hx,hz=5.617,5.104
     for s in S:
-        with at(s*5.617,0,0,pi/2):
-            rail(0,0,0,10.687,1.13)
-            hit(0,.553,0,10.687,1.106,.121)
-        for z in [-4.247,3.918]:
-            with at(4.337*s,0,z):planted(0,0,teal)
+        with at(s*hx,0,0,pi/2):
+            rail(0,0,0,hz*2,1.13)
+            hit(0,.559,0,hz*2,1.118,.133)
+        for t in S:
+            width=hx-1.842
+            center=s*(hx-width/2)
+            rail(center,0,t*hz,width,1.13)
+            hit(center,.559,t*hz,width,1.118,.133)
+            for x in [s*hx,s*1.842]:
+                lathe(x,0,t*hz,[(0,.159),(.132,.159),(.209,.094),(1.064,.094),
+                      (1.094,.15),(1.179,.15),(1.211,.086),(1.297,.04)],teal,1,12)
+                for y in [.16,1.177]:cyl(x,y,t*hz,.152,.034,brass,1,12)
+        for z in [-3.04,3.85]:
+            with at(4.856*s,0,z):planted(0,0,teal)
     for r in [2.592,2.753,3.913,4.007]:
         with at(0,.015,0,0,-pi/2):arc(0,0,0,r,.061,.022,brass,1,0,pi*2,52)
     lathe(0,0,0,[(0,2.287),(.21,2.282),(.25,2.041),(.489,2.017),(.551,1.706),(.692,1.637),
@@ -701,16 +712,13 @@ def court():
             with at(0,0,0,i*pi/3):
                 for a in [1.354,1.512]:
                     pole((s*a,.771,0),(s*2.297,3.439,0),.058,brass)
-    for z in [-4.695]:
-        rail(0,0,z,10.981)
-        hit(0,.5,z,10.981,1,.141)
     # Continuous double meridian supported on two bronze trunnions.
     arc(0,5.943,0,3.312,.137,.158,brass,1,0,pi*2,76)
     arc(0,5.943,0,3.174,.033,.097,mint,11,0,pi*2,76)
     pole((0,2.25,0),(0,9.784,0),.061,brass)
     lantern(0,9.863,0,1.179)
     for side in S:
-        with at(4.192*side,0,-3.614,pi/2):
+        with at(4.225*side,0,-4.314,pi/2):
             streetlight()
     light(0,3.912,0,6.,1.169)
     save(smooth=True)

@@ -122,7 +122,7 @@ static func build(parent:Node3D):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),false)
 		for shrub in site.get("hedge",[]):
 			VEG.shrub(local,vec(shrub,0),shrub[3])
-		if site.has("bloom"):_plant_border(local,site.bloom)
+		if spec.has("bloom"):_plant_border(local,spec.bloom)
 		for tree in site.get("trees",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
 		for g in site.get("gardens",[]):
