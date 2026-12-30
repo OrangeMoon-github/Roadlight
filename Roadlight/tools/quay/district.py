@@ -676,7 +676,7 @@ save()
 begin('taproom',(15.2,0,-1),-pi/2)
 batch('shell')
 with at(0,0,5.25):
-    blade(7.65,5,'TAP','234d48',warm)
+    # TAP blade sign removed (floating sign beside the tavern)
     for s in S:
         box(-1.36+s*1.68,3.53,.45,.16,.16,1.48,gold,1,.04)
         pole((-1.36+s*1.68,3.95,0),(-1.36+s*1.68,3.53,1.11),.033,gold)

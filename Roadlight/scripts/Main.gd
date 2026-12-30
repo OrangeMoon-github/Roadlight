@@ -17,6 +17,12 @@ var grid
 var cargo
 var desert
 var camera
+const DODGE_TAP_WINDOW:=0.28
+const DODGE_TAP_MIN:=0.055
+var dodge_clock:=0.0
+var dodge_local_cd:=0.0
+var dodge_prev={}
+var dodge_last={}
 var ui
 var gun
 var flux=preload("res://scripts/Flux.gd").new()
@@ -294,6 +300,10 @@ func play():
 	ui.in_game()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	look=Vector2(.48,-.53)
+	dodge_clock=0.0
+	dodge_local_cd=0.0
+	dodge_prev.clear()
+	dodge_last.clear()
 	autosave=0.
 	last_station=0
 	horn_seen=-1
@@ -629,6 +639,15 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action=="dodge":
+		if cell==4:
+			# double-tap Shift: dash along the currently held WASD direction, or forward when idle
+			var mv:=Vector3(p.axes.x,0.0,p.axes.y)
+			if mv.length()<0.15:mv=Vector3(0.0,0.0,-1.0)
+			p.start_dodge_local(mv)
+		else:
+			p.start_dodge(cell)
+		return
 	var work=car.cabin.work
 	if action in ["end_grab","end_use","stop_work"]:
 		if work.jobs.has(p.peer) and (action=="stop_work" or action=="end_"+work.jobs[p.peer].key):work.cancel(p)
@@ -905,12 +924,35 @@ func _physics_process(dt):
 	var me=players[id]
 	if !auto_test:
 		me.jump_held=Input.is_key_pressed(KEY_SPACE)
+	dodge_clock+=dt
+	dodge_local_cd=maxf(0.0,dodge_local_cd-dt)
+	var move_input_ok=!paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
 	var axes=Vector2.ZERO
-	if !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened):
+	if move_input_ok:
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var sprint=Input.is_key_pressed(KEY_SHIFT)
 	if !auto_test:
 		input_state(me,axes,look,sprint)
+		# WASD double-tap dodge (on foot). Second press within 0.28s queues a short dash.
+		if move_input_ok and dodge_local_cd<=0.0 and !me.inside and !me.sleeping and me.climb==0.0 and !me.driving():
+			for key in [KEY_A,KEY_D,KEY_W,KEY_S,KEY_SHIFT]:
+				var down=Input.is_key_pressed(key)
+				var was=bool(dodge_prev.get(key,false))
+				if down and !was:
+					var last=float(dodge_last.get(key,-99.0))
+					var gap=dodge_clock-last
+					if gap>=DODGE_TAP_MIN and gap<=DODGE_TAP_WINDOW:
+						if me.can_dodge():
+							var code={KEY_A:0,KEY_D:1,KEY_W:2,KEY_S:3,KEY_SHIFT:4}[key]
+							issue("dodge",code)
+							dodge_local_cd=0.34
+						dodge_last[key]=-99.0
+					else:
+						dodge_last[key]=dodge_clock
+				dodge_prev[key]=down
+		else:
+			for key in [KEY_A,KEY_D,KEY_W,KEY_S,KEY_SHIFT]:
+				dodge_prev[key]=Input.is_key_pressed(key)
 	if !multiplayer.is_server():
 		if !auto_test:
 			send_input.rpc_id(1,axes,look,sprint)

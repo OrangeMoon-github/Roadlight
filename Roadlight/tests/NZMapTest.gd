@@ -280,6 +280,29 @@ func _ready():
 	if tav:
 		for c in tav.find_children("*","MeshInstance3D",true,false): tav_shell_count+=1
 	check(tav_shell_count>=7,"Lakeside Tavern shell has architecture meshes (walls/roof/windows/doors/deck/stairs/signs)")
+	var tav_main_sign_kept=false
+	if tav:
+		var sn=tav.find_child("Signs",true,false) as MeshInstance3D
+		if sn!=null and sn.mesh!=null:
+			for si in sn.mesh.get_surface_count():
+				var smat=sn.mesh.surface_get_material(si)
+				if smat!=null and smat.resource_name=="sign_tavern":tav_main_sign_kept=true
+	check(tav_main_sign_kept,"Lakeside Tavern main LAKESIDE TAVERN sign board is kept")
+	var tap_blade_gone=true
+	var q_tap=m.get_node_or_null("SouthernQuay")
+	if q_tap!=null:
+		var tap_sh=q_tap.get_node_or_null("taproom/shell") as MeshInstance3D
+		if tap_sh!=null and tap_sh.mesh!=null:
+			for si in tap_sh.mesh.get_surface_count():
+				var arr=tap_sh.mesh.surface_get_arrays(si)
+				var vs: PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+				var ii=arr[Mesh.ARRAY_INDEX]
+				if vs==null or ii==null:continue
+				for t in range(0,ii.size(),3):
+					if t+2>=ii.size():break
+					var cc:Vector3=(vs[ii[t]]+vs[ii[t+1]]+vs[ii[t+2]])/3.0
+					if cc.x>6.1 and cc.x<9.3 and cc.y>2.2 and cc.y<7.9 and cc.z>5.5 and cc.z<7.5:tap_blade_gone=false
+	check(tap_blade_gone,"taproom TAP blade sign beside the tavern is removed")
 	var tav_props=0
 	var tp=m.find_child("LakesideTavernProps",true,false)
 	if tp:

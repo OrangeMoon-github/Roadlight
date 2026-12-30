@@ -101,6 +101,13 @@ var grounded=true
 var turn=0
 var door_grace=0.
 const JUMP_SPEED:=5.65
+const DODGE_DURATION:=0.27
+const DODGE_SPEED:=15.0
+const DODGE_COOLDOWN:=0.68
+var dodge_t:=0.0
+var dodge_cd:=0.0
+var dodge_dir:=Vector3.ZERO
+var dodge_serial:=0
 const GRAVITY_RISE:=17.5
 const GRAVITY_FALL:=22.0
 const COYOTE_TIME:=0.14
@@ -140,6 +147,33 @@ func _do_jump():
 	air_time=0.0
 	velocity.y=JUMP_SPEED
 
+func can_dodge()->bool:
+	if inside or sleeping or climb!=0.0 or dodge_t>0.0 or dodge_cd>0.0:return false
+	if car!=null and driving():return false
+	if life.hp<=0.0:return false
+	return grounded or air_time<0.14
+
+func start_dodge_local(local_dir:Vector3)->bool:
+	var v=Vector3(local_dir.x,0.0,local_dir.z)
+	if v.length()<0.05:return false
+	if !can_dodge():return false
+	dodge_dir=v.normalized().rotated(Vector3.UP,yaw)
+	dodge_t=DODGE_DURATION
+	dodge_cd=DODGE_COOLDOWN
+	dodge_serial+=1
+	jump_buffer=0.0
+	return true
+
+func start_dodge(code:int)->bool:
+	var d:Vector3
+	match code:
+		0:d=Vector3(-1.0,0.0,0.0)
+		1:d=Vector3(1.0,0.0,0.0)
+		2:d=Vector3(0.0,0.0,-1.0)
+		3:d=Vector3(0.0,0.0,1.0)
+		_:return false
+	return start_dodge_local(d)
+
 func seat():
 	if held>=0 or !inside or sleeping or roof or hammer:return false
 	if driving():
@@ -156,6 +190,7 @@ func seat():
 	jump_speed=0.
 	grounded=true
 	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
+	dodge_t=0.0;dodge_cd=0.0
 	update_pose()
 	return true
 
@@ -168,6 +203,7 @@ func exit_walk(q):
 	velocity.y=0.0
 	yaw+=car.rotation.y
 	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
+	dodge_t=0.0;dodge_cd=0.0
 	update_pose()
 
 func _find_safe_exit(wp:Vector3,local_q:Vector3)->Vector3:
@@ -244,6 +280,7 @@ func step(dt):
 	shake_clock+=dt
 	land_shake=maxf(0.0,land_shake-dt*4.6)
 	stuck_cooldown=maxf(0.0,stuck_cooldown-dt)
+	dodge_cd=maxf(0.0,dodge_cd-dt)
 	if plan>=0 and plan<car.cabin.pieces.size() and car.cabin.pieces[plan].placed:plan=-1
 	if climb!=0.:
 		progress=minf(1.,progress+dt*.77)
@@ -255,11 +292,13 @@ func step(dt):
 		update_pose()
 		return
 	if sleeping or driving():
+		dodge_t=0.0
 		update_pose()
 		return
 	door_grace-=dt
 	var direction=Vector3(axes.x,0,axes.y).rotated(Vector3.UP,yaw)
 	if inside:
+		dodge_t=0.0
 		jump_speed-=18.*dt
 		lift=clampf(lift+jump_speed*dt,0.,.32)
 		grounded=lift<=0.
@@ -322,6 +361,7 @@ func step(dt):
 			jump_speed=0.
 			grounded=true
 			jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
+			dodge_t=0.0
 		else:
 			# coyote time + jump buffering: jump() only queues a request, executed here when grounded / just left a ledge
 			jump_buffer=maxf(0.0,jump_buffer-dt)
@@ -331,8 +371,16 @@ func step(dt):
 				_do_jump()
 			var goal=direction*(6.5 if running and held<0 and life.food>0 else 4.15)
 			var rate=dt*(42. if grounded else 15.)
-			velocity.x=move_toward(velocity.x,goal.x,rate)
-			velocity.z=move_toward(velocity.z,goal.z,rate)
+			var was_dodging=dodge_t>0.0
+			if was_dodging:
+				var dk=clampf(dodge_t/DODGE_DURATION,0.0,1.0)
+				var ds=DODGE_SPEED*(0.15+0.85*dk)
+				velocity.x=dodge_dir.x*ds
+				velocity.z=dodge_dir.z*ds
+				dodge_t=maxf(0.0,dodge_t-dt)
+			else:
+				velocity.x=move_toward(velocity.x,goal.x,rate)
+				velocity.z=move_toward(velocity.z,goal.z,rate)
 			# physical jump arc: lighter gravity while rising & holding, heavier when falling or cut short
 			var grav:=GRAVITY_RISE if (velocity.y>0.0 and jump_held) else (GRAVITY_RISE*2.7 if velocity.y>0.0 else GRAVITY_FALL)
 			velocity.y=maxf(velocity.y-grav*dt,-24.0)
@@ -364,6 +412,8 @@ func step(dt):
 			# anti-snag: step over small lips; if still wedged, gently nudge sideways (never pops upward)
 			var dh=Vector2(position.x-prev_pos.x,position.z-prev_pos.z)
 			var want_len=want_move.length()
+			if was_dodging and want_len>0.02 and dh.length()<want_len*0.18:
+				dodge_t=0.0
 			if grounded and want_len>0.004:
 				var along=dh.dot(want_move.normalized())
 				if along<want_len*0.30:
@@ -388,7 +438,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate()]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial]
 
 func sync(row,local):
 	inside=row[1]
@@ -419,4 +469,11 @@ func sync(row,local):
 	pin_a=row[25]
 	cook=row[26]
 	work=row[27] if row.size()>27 else []
+	if row.size()>32:
+		dodge_t=float(row[28])
+		dodge_dir=Vector3(float(row[29]),0.0,float(row[30]))
+		dodge_cd=float(row[31])
+		dodge_serial=int(row[32])
+	else:
+		dodge_t=0.0;dodge_cd=0.0
 	update_pose()

@@ -49,6 +49,10 @@ var recoil_yaw:=0.0
 var wall_push:=0.0
 var drive_lean:=0.0
 var drive_pitch:=0.0
+var dodge_env:=0.0
+var dodge_side_s:=0.0
+var dodge_fwd_s:=0.0
+var _dodge_serial:=0
 var prev_car_speed:=0.0
 var _in_car:=false
 var _car_eye_local:=Vector3.ZERO
@@ -109,6 +113,7 @@ func reset_state(cam:Camera3D=null)->void:
 	land_y=0.0;land_vy=0.0;land_pitch=0.0;land_pvel=0.0
 	prev_land_shake=0.0;sway=Vector2.ZERO;wall_push=0.0
 	drive_lean=0.0;drive_pitch=0.0;prev_car_speed=0.0
+	dodge_env=0.0;dodge_side_s=0.0;dodge_fwd_s=0.0;_dodge_serial=0
 	recoil_pitch=0.0;recoil_yaw=0.0
 	_in_car=false;_car_eye_local=Vector3.ZERO
 	_gun_stow=gun_base_pos
@@ -124,6 +129,7 @@ func mark_editor()->void:
 	_snap=true
 	fov_cur=base_fov
 	prev_look=Vector2.ZERO
+	dodge_env=0.0;dodge_side_s=0.0;dodge_fwd_s=0.0
 
 func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	if camera==null or p==null:return
@@ -161,7 +167,8 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 		_car_eye_local.y=lerpf(_car_eye_local.y,lt.y,cvk)
 		eye_pos=car.to_global(_car_eye_local)
 	else:
-		var hk:=1.0-exp(-dt*30.0)
+		var fk:=58.0 if p.dodge_t>0.0 else 30.0
+		var hk:=1.0-exp(-dt*fk)
 		eye_pos.x=lerpf(eye_pos.x,target_eye.x,hk)
 		eye_pos.z=lerpf(eye_pos.z,target_eye.z,hk)
 		var dy:=absf(target_eye.y-eye_pos.y)
@@ -199,6 +206,27 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 		drive_pitch=lerpf(drive_pitch,0.0,1.0-exp(-dt*8.0))
 		if car:prev_car_speed=car.speed
 
+	# ---- dodge camera feel (subtle lean / dip / FOV pulse, no aim change) ----
+	var dodging_now:bool=!p.inside and !driving and p.dodge_t>0.0
+	if p.dodge_serial!=_dodge_serial:
+		_dodge_serial=p.dodge_serial
+		if dodging_now:
+			var ld0:Vector3=p.dodge_dir.rotated(Vector3.UP,-float(p.yaw))
+			dodge_side_s=clampf(ld0.x,-1.0,1.0)*0.35
+			dodge_fwd_s=clampf(-ld0.z,-1.0,1.0)*0.35
+	var env_target:=1.0 if dodging_now else 0.0
+	dodge_env=lerpf(dodge_env,env_target,1.0-exp(-dt*(18.0 if env_target>dodge_env else 7.2)))
+	if dodging_now:
+		var ld:Vector3=p.dodge_dir.rotated(Vector3.UP,-float(p.yaw))
+		var sk:=1.0-exp(-dt*16.0)
+		dodge_side_s=lerpf(dodge_side_s,clampf(ld.x,-1.0,1.0),sk)
+		dodge_fwd_s=lerpf(dodge_fwd_s,clampf(-ld.z,-1.0,1.0),sk)
+	else:
+		var rk:=1.0-exp(-dt*7.5)
+		dodge_side_s=lerpf(dodge_side_s,0.0,rk)
+		dodge_fwd_s=lerpf(dodge_fwd_s,0.0,rk)
+	var dodge_bob_damp:=1.0-0.78*dodge_env
+
 	# ---- head bob / idle breathing ----
 	var hv:=Vector2(p.velocity.x,p.velocity.z)
 	var move_speed:=hv.length()
@@ -214,10 +242,10 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	else:
 		bob_amp=lerpf(bob_amp,0.0,1.0-exp(-dt*9.0))
 	var bs:=bob_scale
-	var bob_y:=sin(bob_phase*2.0)*0.015*bob_amp*bs
-	var bob_side:=cos(bob_phase)*0.009*bob_amp*bs
-	var bob_roll:=cos(bob_phase)*0.0032*bob_amp*bs
-	var bob_pitch:=sin(bob_phase*2.0)*0.0014*bob_amp*bs
+	var bob_y:=sin(bob_phase*2.0)*0.015*bob_amp*bs*dodge_bob_damp
+	var bob_side:=cos(bob_phase)*0.009*bob_amp*bs*dodge_bob_damp
+	var bob_roll:=cos(bob_phase)*0.0032*bob_amp*bs*dodge_bob_damp
+	var bob_pitch:=sin(bob_phase*2.0)*0.0014*bob_amp*bs*dodge_bob_damp
 	var breath:=0.0
 	var breath_roll:=0.0
 	if !driving and !moving and !p.sleeping and p.grounded:
@@ -232,11 +260,12 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	# ---- dynamic FOV ----
 	var target_fov:=base_fov
 	if !driving and p.running and move_speed>4.6 and !p.inside:target_fov+=2.3
+	if !driving and !p.inside:target_fov+=dodge_env*2.4
 	if driving:target_fov+=speedf*2.0
 	# Scale the projected image by the displayed magnification at any base FOV.
 	var ratio=lerpf(1.,ads_zoom,clampf(ads_blend,0.,1.))
 	target_fov=rad_to_deg(2.*atan(tan(deg_to_rad(target_fov)*.5)*ratio))
-	var rate=16. if ads_blend>0. or fov_cur<base_fov-1. else 4.2
+	var rate=16. if ads_blend>0. or fov_cur<base_fov-1. or dodge_env>0.02 else 4.2
 	fov_cur=lerpf(fov_cur,target_fov,1.0-exp(-dt*rate))
 	camera.fov=fov_cur
 
@@ -266,8 +295,10 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	# ---- base camera transform ----
 	var yaw:float=float(raw_look.x)+(float(car.rotation.y) if (p.inside and car) else 0.0)
 	var land_roll:=sin(time_acc*13.0)*0.0022*clampf(p.land_shake,0.0,1.0)*shake_scale
-	var pitch_off:=land_pitch+drive_pitch+bob_pitch
-	var roll_off:=bob_roll+breath_roll+drive_lean+drive_roll+land_roll
+	var dodge_roll:float=-dodge_side_s*0.040*dodge_env
+	var dodge_pitch:float=0.010*dodge_fwd_s*dodge_env
+	var pitch_off:=land_pitch+drive_pitch+bob_pitch+dodge_pitch
+	var roll_off:=bob_roll+breath_roll+drive_lean+drive_roll+land_roll+dodge_roll
 	if inside_car and car:
 		var tilt_inh:=0.82 if driving else 0.45
 		pitch_off+=float(car.rotation.x)*tilt_inh
@@ -276,13 +307,16 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	recoil_pitch=lerpf(recoil_pitch,0.0,1.0-exp(-dt*10.0))
 	recoil_yaw=lerpf(recoil_yaw,0.0,1.0-exp(-dt*10.0))
 	camera.rotation=Vector3(raw_look.y+pitch_off+recoil_pitch,yaw+recoil_yaw,roll_off)
-	camera.position=eye_pos+camera.basis.x*bob_side+Vector3(0.0,bob_y+land_y+breath+drive_bob,0.0)
+	var dodge_pos:=camera.basis.x*(dodge_side_s*0.085*dodge_env)+Vector3(0.0,-0.032*dodge_env,0.0)-camera.basis.z*(dodge_fwd_s*0.055*dodge_env)
+	camera.position=eye_pos+camera.basis.x*bob_side+Vector3(0.0,bob_y+land_y+breath+drive_bob,0.0)+dodge_pos
 
 	# ---- viewmodel transforms ----
 	var t:=time_acc
 	var sw_s:=sway_scale
 	var s_pos:=Vector3(sway.x*0.020,sway.y*0.016,0.0)*sw_s
+	s_pos+=Vector3(-dodge_side_s*0.022*dodge_env,-0.010*dodge_env,0.012*dodge_fwd_s*dodge_env)*sw_s
 	var s_rot:=Vector3(sway.y*0.030,-sway.x*0.038,-sway.x*0.022)*sw_s
+	s_rot+=Vector3(0.012*dodge_fwd_s*dodge_env,0.0,-dodge_side_s*0.028*dodge_env)*sw_s
 	var m_dx:=sin(bob_phase*2.0+1.1)*0.0065*bob_amp*sw_s
 	var m_dy:=cos(bob_phase*2.0)*0.0045*bob_amp*sw_s
 	var land_dy:=land_y*0.45

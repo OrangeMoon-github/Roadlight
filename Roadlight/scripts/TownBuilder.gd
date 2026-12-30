@@ -213,8 +213,48 @@ static func build(map:Node3D):
 			_build_southfield(map,t)
 
 # ---------------- LAKESIDE ----------------
+static func _strip_taproom_tap_sign(quay:Node3D)->void:
+	# The taproom shell mesh baked from tools/quay/district.py carries a freestanding vertical
+	# "TAP" blade sign at local x≈7.65, y≈5, z≈6.7 that reads as a floating sign next to the
+	# tavern. Remove only those shell triangles; keep the front marquee beam/bulbs, neon signs,
+	# room and the tavern GLB's own main sign.
+	if quay==null:return
+	var site=quay.get_node_or_null("taproom")
+	if site==null:return
+	for ch in site.get_children():
+		if !(ch is MeshInstance3D):continue
+		var mi:MeshInstance3D=ch
+		var nm=str(mi.name)
+		if nm!="shell" and nm!="shell_far":continue
+		if mi.mesh==null:continue
+		var src=mi.mesh
+		var out=ArrayMesh.new()
+		for si in src.get_surface_count():
+			var arr=src.surface_get_arrays(si)
+			var verts: PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+			var idx=arr[Mesh.ARRAY_INDEX]
+			if verts==null or idx==null or idx.size()<3:
+				var oi0=out.get_surface_count();out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr);out.surface_set_material(oi0,src.surface_get_material(si))
+				continue
+			var kept:=PackedInt32Array()
+			var removed:=0
+			for t in range(0,idx.size(),3):
+				var c:Vector3=(verts[idx[t]]+verts[idx[t+1]]+verts[idx[t+2]])/3.0
+				if c.x>6.1 and c.x<9.3 and c.y>2.2 and c.y<7.9 and c.z>5.5 and c.z<7.5:
+					removed+=1
+					continue
+				kept.append(idx[t]);kept.append(idx[t+1]);kept.append(idx[t+2])
+			if removed>0:
+				if kept.is_empty():continue
+				arr[Mesh.ARRAY_INDEX]=kept
+			var oi=out.get_surface_count()
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+			out.surface_set_material(oi,src.surface_get_material(si))
+		mi.mesh=out
+
 static func _build_lakeside(map:Node3D,t:Dictionary):
 	var quay=Quay.build(map)
+	_strip_taproom_tap_sign(quay)
 	var inn=quay.get_node("LakesideInnModel")
 	_add_walk_ramp(inn,Vector3(9.10,.01,1.78),Vector3(3.40,3.36,1.78),1.42,Vector3.BACK)
 	_build_lakeside_tavern(map,t)
