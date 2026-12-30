@@ -37,20 +37,23 @@ func _ready():
 	# 2. Tavern: external stairs -> roof terrace
 	add_probe("tavern external stairs -> roof terrace",Vector3(13.4,0.15,10.535),[Vector3(16.5,1.6,10.535),Vector3(20.45,3.9,10.55),Vector3(20.45,3.9,7.0)],
 		func(p): return p.y>3.6 and p.z<8.0)
-	# 3. Inn: ground front door -> lobby
-	add_probe("inn ground floor enterable",Vector3(13.5,0.2,-78.7),[Vector3(15.4,0.2,-78.7),Vector3(18.8,0.2,-78.7),Vector3(19.2,0.2,-77.0)],
-		func(p): return p.x>17.6 and p.y<0.35)
-	# 4. Inn: external stairs -> veranda -> 2F open door -> 2F lounge
-	add_probe("inn external stairs -> 2F lounge",Vector3(15.22,0.2,-68.2),[Vector3(15.22,0.05,-69.0),Vector3(15.22,1.7,-72.8),Vector3(15.22,3.3,-75.9),Vector3(15.22,3.3,-78.7),Vector3(17.8,3.3,-78.7),Vector3(18.8,3.3,-76.5)],
-		func(p): return p.x>17.6 and p.y>3.0 and p.y<3.6)
 	var district=w.desert.get_node("SouthernQuay")
+	var inn=district.get_node("LakesideInnModel")
+	var foyer=inn.to_global(Vector3(1.7,.07,-2.2))
+	add_probe("inn ground floor enterable",inn.to_global(Vector3(0,.2,3.5)),
+		[inn.to_global(Vector3(0,.07,-1.8)),foyer],func(p):return p.distance_to(foyer)<.45)
+	var suite=inn.to_global(Vector3(2.2,3.36,-1.8))
+	add_probe("inn external stairs -> 2F lounge",inn.to_global(Vector3(10.5,.2,1.78)),
+		[inn.to_global(Vector3(9.7,.1,1.78)),inn.to_global(Vector3(2.8,3.36,1.78)),
+		 inn.to_global(Vector3(0,3.36,1.78)),inn.to_global(Vector3(0,3.36,-1.8)),suite],
+		func(p):return p.distance_to(suite)<.45)
 	for key in ["coffee","clinic","cinema","record","market","book","post","boat","supply","motor"]:
 		var shop=district.get_node(key)
 		var x=4.5 if key=="motor" else 0.
 		var start=shop.to_global(Vector3(x,.14,2.5))
 		var goal=shop.to_global(Vector3(x,0,-5.0))
 		add_probe(key+" street -> interior",start,[goal],
-			func(p):return p.distance_to(goal)<.4 and p.y>.03)
+			func(p):return p.distance_to(goal)<.4 and p.y>goal.y-.038)
 		if key in ["cinema","motor"]:continue
 		var back=shop.to_global(Vector3(0,0,-15.))
 		add_probe(key+" street -> back alley",start,[back],
@@ -60,7 +63,7 @@ func _ready():
 		for local in [Vector3(0,0,-1.36),Vector3(stair_x,0,-1.36),Vector3(stair_x,4.15,-9.62),Vector3(stair_x-1.55,4.15,-9.62)]:
 			route.append(shop.to_global(local))
 		add_probe(key+" street -> upstairs",start,route,
-			func(p):return p.distance_to(route.back())<.4 and p.y>4.)
+			func(p):return p.distance_to(route.back())<.4 and p.y>route.back().y-.165)
 	var garage=district.get_node("motor")
 	# Sweep the exact same clearance box and mask as VehicleController.
 	await get_tree().physics_frame
@@ -98,6 +101,18 @@ func _ready():
 		func(p):return p.distance_to(end)<.4)
 	add_probe("Pontoon -> land via hinged ramp",end+Vector3.UP*.31,[float_ramp,turn,south],
 		func(p):return p.distance_to(south)<.4)
+	for sign_ in [-1,1]:
+		var stair_begin=Vector3(-249.,0.,-70.)
+		var stair_end=Vector3(-267.,0.,-70.)
+		if sign_>0:
+			var tmp=stair_begin
+			stair_begin=stair_end
+			stair_end=tmp
+		stair_begin.y=w.desert.height_at(stair_begin.x,stair_begin.z)+.51
+		stair_end.y=w.desert.height_at(stair_end.x,stair_end.z)+.235
+		add_probe("garden stairs "+str(sign_),stair_begin,[stair_end],func(p):return p.distance_to(stair_end)<.4)
+	add_probe("boatyard square to pier",Vector3(-389.,-6.07,-36.),[Vector3(-400.,-6.34,-36.)],
+		func(p):return p.distance_to(Vector3(-400.,-6.34,-36.))<.41)
 	for i in 1250:
 		await get_tree().physics_frame
 		var all_done=true

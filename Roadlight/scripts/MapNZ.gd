@@ -103,7 +103,7 @@ var day_cycle_enabled:bool=true
 var day_length:float=720.0   # real seconds for a full 24h day/night cycle (12 min)
 var night_lights:Array=[]
 var volumetric_scale:float=1.0
-var lido_mask=PackedByteArray()
+var borgo_mask=PackedByteArray()
 var room_material:ShaderMaterial
 var quay_finish:ShaderMaterial
 var orrery:Node3D
@@ -224,8 +224,9 @@ func _load_data():
 	var f=FileAccess.open(DATA+meta.height_file,FileAccess.READ)
 	var bytes=f.get_buffer(f.get_length())
 	height_data=bytes.to_float32_array()
-	lido_mask=FileAccess.get_file_as_bytes("res://assets/lido/paved.bin")
+	borgo_mask=FileAccess.get_file_as_bytes("res://assets/borgo/paved.bin")
 	var changes=JSON.parse_string(FileAccess.get_file_as_string("res://assets/lido/grade.json"))
+	changes.append_array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/borgo/grade.json")))
 	for edit in changes:height_data[int(edit[0])]=float(edit[1])
 	bytes=height_data.to_byte_array()
 	# float heightfield texture for water depth / shore blending in shaders
@@ -344,14 +345,15 @@ func near_town(x:float,z:float,pad:float=170.0)->bool:
 	return false
 
 func is_lido_paved(x:float,z:float)->bool:
+	if x>=-512. and x<0. and z>=-272. and z<160. and !borgo_mask.is_empty():
+		if borgo_mask[(floori(z)+272)*512+floori(x)+512]!=0:return true
 	if x< -150. and x> -446. and z> -85. and z< -21.:
 		# Riva approach, pier and mooring finger. Reserve clearance for shore vegetation.
 		if absf(x+400.)<4.1 and z>=-62. and z< -32.:return true
 		if x>=-445. and x< -396. and absf(z+36.)<4.:return true
 		if absf(x+436.68)<2.5 and z>=-34. and z< -22.:return true
 		if absf(x+162.132)<6.6 and absf(z+77.873)<6.1:return true
-	if x< -440. or x>=40. or z< -160. or z>=32. or lido_mask.is_empty():return false
-	return lido_mask[(floori(z)+160)*480+floori(x)+440]!=0
+	return false
 
 func is_paved_ground(x:float,z:float)->bool:
 	if is_lido_paved(x,z):return true
@@ -1221,13 +1223,16 @@ func _build_terrain():
 		if raw_h.size()>=T3D_COLS*T3D_ROWS*4 and raw_c.size()>=T3D_COLS*T3D_ROWS*4:
 			var himg=Image.create_from_data(T3D_COLS,T3D_ROWS,false,Image.FORMAT_RF,raw_h)
 			# Preserve sub-grid terrain detail outside the street's graded corridor.
-			for iz in range(980,1027):
-				for ix in range(1943,2035):
+			for iz in range(958,1064):
+				for ix in range(1921,2037):
 					var x=T3D_ORIGIN.x+ix*T3D_SPACING
 					var z=T3D_ORIGIN.z+iz*T3D_SPACING
 					var t=-x
 					var centre=-66.-28.*smoothstep(88.,156.,t)+21.*smoothstep(181.,281.,t)-7.*smoothstep(284.,355.,t)
 					var weight=(1.-smoothstep(31.,60.,absf(z-centre)))*(1.-smoothstep(384.,406.,t))*smoothstep(56.,72.,t)
+					var district=smoothstep(55.,72.,t)*(1.-smoothstep(384.,406.,t))*smoothstep(-197.,-170.,z)*(1.-smoothstep(35.,61.,z))
+					weight=maxf(weight,district)
+					if is_lido_paved(x,z) or (x< -230. and x> -421. and z> -184. and z<56.):weight=1.
 					if weight>0.:
 						var h=lerpf(himg.get_pixel(ix,iz).r,height_at(x,z),weight)
 						himg.set_pixel(ix,iz,Color(h,0,0))
@@ -2096,7 +2101,7 @@ func _build_vegetation():
 			if _bn_rank(gx,gz,0,0)<clampf(p_main*main_scale,0.0,0.94):
 				var x:=xc+(_cell_hash01(gx,gz,11)-0.5)*cell*0.56
 				var z:=zc+(_cell_hash01(gx,gz,29)-0.5)*cell*0.56
-				if td>=170.0 and !near_road(x,z,6.5) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
+				if td>=170.0 and !is_lido_paved(x,z) and !near_road(x,z,6.5) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
 					var y:=height_at(x,z)
 					if y<=640.0 and y>=float(water_levels["sea"])+2.0:
 						var roll:=rng.randf();var key:String;var h:float
@@ -2121,7 +2126,7 @@ func _build_vegetation():
 			if _bn_rank(gx,gz,97,151)<clampf(p_young*young_scale,0.0,0.90):
 				var x:=xc+(_cell_hash01(gx,gz,41)-0.5)*cell*0.56
 				var z:=zc+(_cell_hash01(gx,gz,53)-0.5)*cell*0.56
-				if td>=150.0 and !near_road(x,z,5.0) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
+				if td>=150.0 and !is_lido_paved(x,z) and !near_road(x,z,5.0) and !is_water_any(x,z) and !waka_shore.replaces(Vector3(x,0.0,z)):
 					var y:=height_at(x,z)
 					if y<=520.0 and y>=float(water_levels["sea"])+2.0:
 						var key="fir_small_"+["a","b","c"][rng.randi()%3] if rng.randf()<0.55 else "pine_small_"+["a","b","c"][rng.randi()%3]
@@ -2173,7 +2178,7 @@ func _build_vegetation():
 			if placed>=want or gt>=want*6:break
 			gt+=1
 			var x:float=c[1];var z:float=c[2]
-			if near_town(x,z,170.0) or near_road(x,z,5.5) or is_water_any(x,z) or waka_shore.replaces(Vector3(x,0.0,z)):continue
+			if is_lido_paved(x,z) or near_town(x,z,170.0) or near_road(x,z,5.5) or is_water_any(x,z) or waka_shore.replaces(Vector3(x,0.0,z)):continue
 			var y:=height_at(x,z)
 			if y>600.0 or y<float(water_levels["sea"])+2.0:continue
 			var roll:=rng.randf();var key:String;var h:float
@@ -2224,7 +2229,7 @@ func _build_vegetation():
 		var bxf=[]
 		for i in 200:
 			var x=rng.randf_range(min_x+180,max_x-180);var z=rng.randf_range(min_z+180,max_z-180)
-			if near_town(x,z,145.0) or near_road(x,z,4.0) or is_water_any(x,z):continue
+			if is_lido_paved(x,z) or near_town(x,z,145.0) or near_road(x,z,4.0) or is_water_any(x,z):continue
 			var y=height_at(x,z)
 			if y>560.0 or y<float(water_levels["sea"])+2.0:continue
 			if bi==0 and x> -900.0 and rng.randf()<0.45:continue
@@ -2238,7 +2243,7 @@ func _build_vegetation():
 	# ponga / cabbage / flax scatter
 	for i in 1600:
 		var x=rng.randf_range(min_x+200,max_x-200);var z=rng.randf_range(min_z+200,max_z-200)
-		if near_town(x,z,170.0) or near_road(x,z,5.0) or is_water_any(x,z):continue
+		if is_lido_paved(x,z) or near_town(x,z,170.0) or near_road(x,z,5.0) or is_water_any(x,z):continue
 		var y=height_at(x,z)
 		if y>520.0 or y<float(water_levels["sea"])+2.0:continue
 		var west=x<-2000.0

@@ -94,6 +94,14 @@ void fragment(){
         float fade=1.-smoothstep(.16,1.,blur);
         float joint=1.-smoothstep(width*.43,width*.98+blur*.29,r);
         float rand=hash(floor(uv));
+        // Localised lime bloom in mortar, runoff under ledges and aged courses at the foot.
+        if(brick){
+            float patina=smoothstep(.42,.77,wash(p*vec2(.63,.16)+4.2));
+            float soot=patina*(1.-smoothstep(.14,2.35,local.y));
+            paint=mix(paint,paint*vec3(.77,.78,.79),soot);
+            grain+=.067*patina*(wash(p*vec2(7.,.46))-.48);
+            grain+=.024*joint*patina;
+        }
         grain+=((rand-.5)*(brick?.168:.084))*fade;
         // Broad chamfer and recessed matte mortar. Fade sub-pixel relief before it shimmers.
         float chamfer=brick?.094:.024;
@@ -106,11 +114,27 @@ void fragment(){
         b+=vec2(tooth,broad)*.044*fade;
         vec3 offset=n.y>.7?vec3(b.x,0.,b.y):(n.x>.7?vec3(0.,b.y,b.x):vec3(b,0.));
         NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*offset);
-    }else if(finish_id==5.){
-        grain+=.14*(wash(vec2(p.x*1.66,p.y*41.+broad*1.81))-.5);
-        float fibre=wash(vec2(p.x*2.31,p.y*102.+broad*4.1));
-        rough=.354+.146*fibre;
-        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*(n.y>.7?vec3(0,0,1):vec3(0,1,0))*(fibre-.5)*.081);
+    }else if(finish_id==5.||finish_id==17.){
+        bool longitudinal=finish_id==17. && n.y>.7;
+        vec2 uv=longitudinal?p.yx:p;
+        float line=uv.y*36.+1.16*wash(uv*vec2(.85,6.7));
+        float fade=1.-smoothstep(.24,1.16,fwidth(line));
+        float fibre=(wash(vec2(uv.x*2.31,line*2.31))-.5)*fade;
+        grain+=.195*(wash(vec2(uv.x*1.37,line))-.5)*(.52+.48*fade)+fibre*.11;
+        rough=.482+.146*fibre;
+        vec3 tangent=longitudinal?vec3(1,0,0):(n.y>.7?vec3(0,0,1):vec3(0,1,0));
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*tangent*fibre*.096);
+    }else if(finish_id==18.){
+        // Staggered dressed setts. Break up edges, keeping hue variation small.
+        vec2 u=p*vec2(3.81,6.1);
+        float lod=1.-smoothstep(.24,.91,length(fwidth(u)));
+        u.x+=.5*mod(floor(u.y),2.);
+        vec2 edge=fract(u)-.5;
+        vec2 bevel=smoothstep(vec2(.35),vec2(.49),abs(edge)+.026*tooth);
+        float mortar=max(bevel.x,bevel.y);
+        grain+=lod*(.158*(hash(floor(u))-.5)-.278*mortar);
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*vec3(edge.x*bevel.x,0.,edge.y*bevel.y)*.47*lod);
+        rough=.64+.14*mortar;
     }else if(finish_id==8.){
         grain+=.12*(wash(p*77.)-.5);
         rough=.87;

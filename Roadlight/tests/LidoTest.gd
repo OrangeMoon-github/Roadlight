@@ -17,22 +17,28 @@ func _ready():
 	q.collision_mask=32
 	var gaps=[]
 	var blocked=[]
-	var prev=0.
-	for i in range(38,394):
-		var t=float(i)
-		var z=-66.-28.*smoothstep(88.,156.,t)+21.*smoothstep(181.,281.,t)-7.*smoothstep(284.,355.,t)
-		var p=Vector3(-t,0,z)
-		var ground=space.intersect_ray(PhysicsRayQueryParameters3D.create(p+Vector3.UP*7.,p-Vector3.UP*12.,1))
-		if ground.is_empty():
-			gaps.append(i)
-			continue
-		p.y=ground.position.y
-		if absf(p.y-prev)>.22:gaps.append(i)
-		prev=p.y
-		q.transform=Transform3D(Basis(Vector3.UP,PI/2),p+Vector3.UP*2.26)
-		if not space.intersect_shape(q,1).is_empty():blocked.append(i)
-	check(gaps.is_empty(),"continuous road 356 samples, gaps="+str(gaps))
-	check(blocked.is_empty(),"RV body clearance, obstructions="+str(blocked))
+	var samples_road=0
+	var lanes=district.get_meta("lanes")
+	for lane in lanes:
+		var prev=INF
+		for i in range(1,lane.size()):
+			var start_pt=Vector3(lane[i-1][0],0,lane[i-1][1])
+			var end_pt=Vector3(lane[i][0],0,lane[i][1])
+			var count=ceili(start_pt.distance_to(end_pt))
+			for j in count:
+				var p=start_pt.lerp(end_pt,float(j)/count)
+				var ground=space.intersect_ray(PhysicsRayQueryParameters3D.create(p+Vector3.UP*7.,p-Vector3.UP*12.,1))
+				if ground.is_empty():
+					gaps.append(p)
+					continue
+				p.y=ground.position.y
+				if prev!=INF and absf(p.y-prev)>.22:gaps.append(p)
+				prev=p.y
+				samples_road+=1
+				q.transform=Transform3D(Basis.looking_at(end_pt-start_pt),p+Vector3.UP*2.26)
+				if !space.intersect_shape(q,1).is_empty():blocked.append(p)
+	check(lanes.size()==12 and samples_road>1400 and gaps.is_empty(),"continuous roads %d samples, gaps="%samples_road+str(gaps.slice(0,6)))
+	check(blocked.is_empty(),"RV body clearance, obstructions="+str(blocked.slice(0,6)))
 	blocked.clear()
 	for i in 36:
 		var angle=i*PI/18.

@@ -433,7 +433,7 @@ def boardwalk(x,z,w,d,y):
     n=round(w/.263)
     for i in range(n):
         a=x-w/2+(i+.5)*w/n
-        box(a,y-.037,z,w/n-.009,.074,d,['b67449','b97d51','b5784f','b4764e','b97b53'][i%5],5)
+        box(a,y-.037,z,w/n-.009,.074,d,['b67449','b97d51','b5784f','b4764e','b97b53'][i%5],17 if abs(mesh.M[0,0])>.5 else 5)
     for s in S:
         box(x,y-.284,z+d*.49*s,w,.233,.16,walnut,5)
         box(x,y-.103,z+(d*.5+.019)*s,w,.123,.065,teal,1)
@@ -461,7 +461,7 @@ def ring(x,y,z,scale=1):
     for i in range(4):
         with at(x,y,z,0,0,pi/8+i*pi/2):box(0,.371*scale,0,.046*scale,.169*scale,.12*scale,cream)
 
-def marina():
+def marina(boats=True):
     begin('WakaMarina',(-400,-6.34,-36))
     batch('shell')
     boardwalk(0,-13.504,5.358,22.05,0)
@@ -469,11 +469,11 @@ def marina():
     # A floating finger below the fixed public pier.
     boardwalk(-36.68,7.48,2.199,10,-.449)
     with at(-36.68,-.225,3.929,0,.154):
-        panel(0,-.092,0,2.083,.156,3.038,wood,5)
+        panel(0,-.092,0,2.083,.156,3.038,wood,17)
         hit(0,-.079,0,2.085,.159,3.038,True)
         for s in S:box(s*.976,0,0,.096,.098,3.037,brass,1)
     lines(-2.45,-24.34,21.71,0,-pi/2,True)
-    lines(2.449,-24.34,26.581,0,-pi/2,True)
+    lines(2.449,-24.34,26.581 if boats else 22.53,0,-pi/2,True)
     lines(-43.41,-2.309,40.67,0,0,True)
     lines(-43.41,2.297,4.999,0)
     lines(-34.983,2.297,37.35,0,0,True)
@@ -498,6 +498,7 @@ def marina():
     save(smooth=True)
     def pontoon(s):
         return [(-436.68+s*.867,-6.61,-36+6.078+i*1.985) for i in (0,3)]
+    if not boats:return
     hull('Alba',-439.46,-27.589,'228680',True,pi/2,1,pontoon(-1))
     hull('Brio',-434.019,-27.708,scarlet,False,-pi/2,1,pontoon(1))
     hull('Nora',-429.531,-40.732,'c04c3a',True,.034,1,[(a,-6.17,-38.367) for a in [-432.79,-426.3]])

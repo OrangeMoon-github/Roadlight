@@ -214,8 +214,9 @@ static func build(map:Node3D):
 
 # ---------------- LAKESIDE ----------------
 static func _build_lakeside(map:Node3D,t:Dictionary):
-	Quay.build(map)
-	_add_walk_ramp(map,Vector3(15.22,.01,-69.60),Vector3(15.22,3.36,-75.30),1.42,Vector3.RIGHT)
+	var quay=Quay.build(map)
+	var inn=quay.get_node("LakesideInnModel")
+	_add_walk_ramp(inn,Vector3(9.10,.01,1.78),Vector3(3.40,3.36,1.78),1.42,Vector3.BACK)
 	_build_lakeside_tavern(map,t)
 	_fuel_pump(map,t,159,206.5)
 	_yard_stuff(map,t,207,200,11)
@@ -432,7 +433,10 @@ static func _build_waka_jetty(map:Node3D):
 	var ground=maxf(map.height_at(entry.x,entry.y),map.mesh_height_at(entry.x,entry.y))
 	g.position.y=maxf(level,ground+.04-.70)
 	g.rotation.y=atan2(-side.x,-side.y)
-	var timber=PB.planks("bfa48a",.38)
+	var timber=ShaderMaterial.new()
+	timber.shader=preload("res://shaders/jetty_plank.gdshader")
+	var crossboards=timber.duplicate()
+	crossboards.set_shader_parameter("along_z",true)
 	var frame=PB.planks("87593c",.44)
 	var enamel=PB.metal("235653",.45,.58)
 	var brass=PB.metal("d69d58",.47,.69)
@@ -445,7 +449,7 @@ static func _build_waka_jetty(map:Node3D):
 	gangway.name="PontileGangway"
 	var span=foot.distance_to(lip)
 	for i in 9:
-		TownArch._mats(gangway,Vector3(span*((i+.5)/9.-.5),.012,0),Vector3(span/9.-.006,.096,2.58),timber)
+		TownArch._mats(gangway,Vector3(span*((i+.5)/9.-.5),.012,0),Vector3(span/9.-.006,.096,2.58),crossboards)
 	for edge in [-1.,1.]:
 		TownArch._mats(gangway,Vector3(0,.039,edge*1.27),Vector3(span,.074,.058),brass)
 	var deck=G.wall(g,Vector3(0,.59,10),Vector3(4.2,.22,62.))

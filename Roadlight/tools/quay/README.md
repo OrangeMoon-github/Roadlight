@@ -87,3 +87,38 @@ godot --headless --fixed-fps 60 res://tests/NZMapTest.tscn -- solo
   Their collision proxies are stable while the visible hulls heave and roll.
   Tie records store the fixed and moving endpoints in vessel-local metres.
   Each line mesh must have the same index as its tie record.
+
+## Borgo — lighthouse and two bays
+
+The built scene still uses the Quay, Lido and Riva mesh libraries. The
+Borgo plan removes the obsolete boulevard and its stops, moves the original
+nodes in place and registers the new street meshes. Shop keys, interior
+fixtures and materials are shared. Position any future interaction using
+the local transform of the shop. The inn stairs follow the inn itself.
+
+From the project root, with the older manifests in place and Shapely 2.1,
+NumPy, matplotlib and the URW Base35 fonts available, run
+
+```sh
+export QUAY_OUT="$(mktemp -d)"
+python3 tools/quay/borgo.py
+godot --headless --script res://tools/quay/bake.gd -- borgo
+godot --headless --fixed-fps 60 res://tests/LidoTest.tscn -- solo
+godot --headless --fixed-fps 60 res://tests/TownPhysicsTest.tscn -- solo
+godot --headless --fixed-fps 60 res://tests/NZMapTest.tscn -- solo
+```
+
+* The beacon is at (-399.84, -70) in XZ. North Quay has the inn and produce
+  market. The boat shop and café flank the marina. The cinema, record shop
+  and bookshop face the crescent to the south. The highway entrance keeps
+  the garage, clinic, tavern, post office and supplies.
+* In the Python plan, `line` accepts westing and Z. Serialized coordinates
+  are always world XZ. Road shoulders and intersections use unions before
+  meshing. The walk mesh is also the collision surface. The five stair
+  flights use the continuous grade beneath the treads for capsule movement.
+* The 512 by 432 byte exclusion raster starts at (-512, -272), one metre
+  per cell. Apply the sparse Borgo height edits after Lido. The original
+  height file remains unchanged. Export both manifests, the raster, the
+  grade file and the referenced mesh batches.
+* Timber finish 5 follows local X and finish 17 follows local Z on deck
+  tops. The separate instanced jetty samples the untransformed unit board.

@@ -4,6 +4,7 @@ extends RefCounted
 const ROOT="res://assets/quay/"
 const LIDO="res://assets/lido/"
 const RIVA="res://assets/riva/"
+const BORGO="res://assets/borgo/"
 const ROOMS=preload("res://shaders/lido_window.gdshader")
 const VEG=preload("res://scripts/VegetationArt.gd")
 const PAINT=preload("res://shaders/quay.gdshader")
@@ -41,11 +42,19 @@ static func build(parent:Node3D):
 	catalog.merge(lido)
 	var riva=JSON.parse_string(FileAccess.get_file_as_string(RIVA+"district.json"))
 	catalog.merge(riva,true)
+	var borgo=JSON.parse_string(FileAccess.get_file_as_string(BORGO+"district.json"))
+	catalog.merge(borgo,true)
+	# The port and old town now have separate access roads around the market gardens.
+	var plan=JSON.parse_string(FileAccess.get_file_as_string(BORGO+"plan.json"))
+	for id in plan.remove:catalog.erase(id)
+	for id in plan.moves:catalog[id].merge(plan.moves[id],true)
+	district.set_meta("lanes",plan.roads)
 	for id in catalog:
 		var site=catalog[id]
 		var source=site.get("prototype",id)
 		var spec=catalog[source]
 		var path=(RIVA if riva.has(source) else (LIDO if lido.has(source) else ROOT))+source
+		if borgo.has(source):path=BORGO+source
 		var local=Node3D.new()
 		if site.get("float",false):
 			local.set_script(preload("res://scripts/Mooring.gd"))
@@ -109,6 +118,10 @@ static func build(parent:Node3D):
 			var pot_pos=vec(pot,0)
 			VEG.shrub(local,pot_pos,.93,"ef9375")
 			VEG.flower_clump(local,pot_pos+Vector3(0,.226,0),"ffc44f",1.051)
+		for tree in site.get("grove",[]):
+			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),false)
+		for shrub in site.get("hedge",[]):
+			VEG.shrub(local,vec(shrub,0),shrub[3])
 		for tree in site.get("trees",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
 		for g in site.get("gardens",[]):

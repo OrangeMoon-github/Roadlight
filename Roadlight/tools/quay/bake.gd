@@ -17,6 +17,7 @@ func _initialize():
 	var output="res://assets/lido/" if "lido" in OS.get_cmdline_user_args() else "res://assets/quay/"
 	if "riva" in OS.get_cmdline_user_args():output="res://assets/riva/"
 	DirAccess.make_dir_recursive_absolute(output)
+	if "borgo" in OS.get_cmdline_user_args():output="res://assets/borgo/"
 	var total=0
 	for key in data:
 		if data[key].has("prototype"):continue

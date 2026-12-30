@@ -598,7 +598,7 @@ def rows():
             hip(a,b,height+.17,2.54,roof,.51 if i%2 else .749)
         save()
 
-def harbour():
+def harbour(district=False):
     # Turning court with a sheltered lakeside colonnade and radial signal lantern.
     begin('Pontile',(-381,-6.413,-80))
     batch('shell')
@@ -622,6 +622,10 @@ def harbour():
     panel(-18.9,-.285,0,6.416,.721,38.97,oak,5)
     hit(-18.9,-.285,0,6.416,.721,38.97,True)
     for i in range(-49,50):box(-18.9,.078,i*.39,6.363,.009,.016,walnut)
+    if district:
+        for j in range(-49,50):
+            for x in [-21.74,-16.12]:
+                cyl(x,.086,j*.39+.149,.022,.009,iron,1,8)
     for z in [-18,-14,-10,-6,-2,2,6,10,14,18]:
         lathe(-22,-1,z,[(0,.166),(1.37,.152),(1.45,.186),(1.52,.164)],walnut,5,10)
         cyl(-22,.41,z,.18,.127,brass,1)
