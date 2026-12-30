@@ -124,18 +124,6 @@ void fragment(){
         rough=.482+.146*fibre;
         vec3 tangent=longitudinal?vec3(1,0,0):(n.y>.7?vec3(0,0,1):vec3(0,1,0));
         NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*tangent*fibre*.096);
-    }else if(finish_id==22.){
-        // Water at the fountain. Jets use their own local vertical coordinate.
-        float radius=length(local.xz);
-        float waves=sin(radius*32.-TIME*4.4+.7*wash(local.xz*6.));
-        float spill=sin(local.y*39.+TIME*10.+7.*wash(local.xz*11.));
-        float upright=1.-smoothstep(.38,.88,n.y);
-        float ripple=mix(waves,spill,upright);
-        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*
-            vec3(local.x,.18,local.z)*ripple*.05);
-        paint=mix(paint,vec3(.77,.94,.89),.11+.13*max(ripple,0.));
-        rough=.17;
-        glow=.082+.072*ripple;
     }else if(finish_id==21.){
         // Beacon masonry, continuous around the tower and its sloping plinth.
         vec2 radial=local.xz-vec2(-18.84,10.);

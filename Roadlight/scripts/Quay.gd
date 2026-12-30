@@ -31,6 +31,8 @@ static func build(parent:Node3D):
 	panes.shader=GLASS
 	var district=Node3D.new()
 	district.name="SouthernQuay"
+	var fountain_water:Array[ShaderMaterial]=[]
+	district.set_meta("fountain_water",fountain_water)
 	parent.add_child(district)
 	_build_lamp_fixtures(district)
 	var rooms=ShaderMaterial.new()
@@ -77,6 +79,17 @@ static func build(parent:Node3D):
 			if part=="parallax":mesh.material_override=rooms
 			if part=="lampglass":mesh.material_override=district.get_meta("lamp_glass_mat")
 			if part=="wick":mesh.material_override=district.get_meta("lamp_wick_mat")
+			if part in ["pool","jets"]:
+				var water=ShaderMaterial.new()
+				water.shader=preload("res://shaders/map_water.gdshader")
+				water.set_shader_parameter("mode",4 if part=="pool" else 5)
+				water.set_shader_parameter("depth_scale",1.95)
+				water.set_shader_parameter("fresnel_f0",.075)
+				fountain_water.append(water)
+				mesh.material_override=water
+				mesh.layers=8
+				mesh.extra_cull_margin=.04
+				mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if part=="walk":
 				var pavement=StaticBody3D.new()
 				pavement.collision_layer=1

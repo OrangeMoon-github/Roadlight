@@ -12,7 +12,7 @@ uniform sampler2D shore_tex : filter_linear_mipmap, repeat_disable;
 uniform vec4 map_rect = vec4(-7950.0, -2912.5, 0.0000625, 0.0001);
 const vec2 HGRID = vec2(1600.0, 1000.0);
 const float CELL = 20.833333;
-uniform int mode = 0;          // 0 lake, 1 sea, 2 tarn, 3 river
+uniform int mode = 0;          // 0 lake, 1 sea, 2 tarn, 3 river, 4 fountain pools, 5 jets
 uniform int sdf_channel = 0;   // 0 none, 1 waka, 2 glacier, 3 mist, 4 river
 uniform vec3 shallow_color : source_color = vec3(0.30, 0.60, 0.52);
 uniform vec3 deep_color : source_color = vec3(0.05, 0.22, 0.27);
@@ -371,15 +371,45 @@ float lake_ws() {
 	return wave_scale * (mode == 1 ? 1.35 : (mode == 2 ? 0.72 : 1.0));
 }
 
+// Solaria. UV.x is the receiving tier, XZ are metres from the pedestal.
+// The same field displaces the mesh and perturbs transmission and reflections.
+void fountain_field(vec2 q, float tier, float t, float px, out vec2 g, out float h, out float spray) {
+	waka_waves(q*5.2,t,.82,px*5.2,g,h);
+	h *= .102;
+	g *= .5304;
+	spray = 0.;
+	if (tier > 1.5) return;
+	float radius = tier < .5 ? 2.120 : 1.316;
+	float reach = tier < .5 ? .78 : .44;
+	float k = tier < .5 ? 25. : 36.;
+	float aa = 1.-smoothstep(.032,.116,px);
+	for(int i=0;i<8;i++){
+		float a = float(i)*.7853981634;
+		vec2 delta = q - vec2(sin(a),cos(a))*radius;
+		float d = length(delta);
+		if(d>reach) continue;
+		float phase = k*d - t*9.4 + sin(a*3.+t*1.8)*.56;
+		float fade = 1.-d/reach;
+		float amp = .012*aa*fade*fade;
+		h += amp*sin(phase);
+		g += (delta/max(.025,d))*amp*(k*cos(phase)-2.*sin(phase)/max(.001,reach-d));
+		spray = max(spray, (1.-smoothstep(.026,.195,d))*(.78+.22*cos(phase)));
+	}
+}
+
 void vertex() {
 	vec2 p_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	float t = TIME;
 	float tide = tide_offset;
 	float base_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
-	float bed0 = h_sample(p_world);
+	float bed0 = mode>=4 ? base_y-.32 : h_sample(p_world);
 	float depth0 = base_y + tide - bed0;
 	float disp = 0.0;
-	if (mode != 3) {
+	if (mode == 4) {
+		vec2 slope;
+		float spray;
+		fountain_field(VERTEX.xz,UV.x,t,0.,slope,disp,spray);
+	} else if (mode < 3) {
 		float sdf = 1.0;
 		if (sdf_channel > 0) sdf = smoothstep(0.408, 0.520, shore_channel(s_sample(p_world)));
 		// waves are attenuated in very shallow water and far from camera (tessellation gets coarse)
@@ -415,9 +445,13 @@ void fragment() {
 	vec2 p = wpos.xz;
 	float t = TIME;
 	float tide = tide_offset;
-	bool waka = mode == 0 && sdf_channel == 1;
+	bool pool = mode == 4;
+	bool jet = mode == 5;
+	bool fountain = pool || jet;
+	bool waka = fountain || (mode == 0 && sdf_channel == 1);
+	vec3 local = wpos - NODE_POSITION_WORLD;
 	float pixel = max(length(dFdx(p)),length(dFdy(p)));
-	float bed = h_sample(p);
+	float bed = fountain ? wpos.y - (jet ? .082 : (ruv.x < .5 ? .399 : .18)) : h_sample(p);
 	// actual displaced surface height carries waves + tide; waterline is the real geometric intersection
 	float depth = wpos.y - bed;
 	float shore_ch = 1.0;
@@ -455,7 +489,17 @@ void fragment() {
 	vec2 g_refr = vec2(0.0);
 	float h = 0.0;
 	float hn = 0.0;
-	if (mode == 3) {
+	float spray = 0.;
+	if (pool) {
+		fountain_field(local.xz,ruv.x,t,pixel,g,h,spray);
+		g_refr = g;
+		hn = h/.02;
+	} else if (jet) {
+		// Accelerating strands: equal phases travel with equal flight time.
+		float fall = (ruv.x < 1.5 ? 1.680 : 2.756)-local.y;
+		float flight = sqrt(max(.001,fall)/4.905);
+		hn = sin((flight-t)*43.+vnoise(p*4.)*6.);
+	} else if (mode == 3) {
 		// river: analytic flow-aligned ripples
 		vec2 fd = normalize(flow_dir + vec2(0.0001));
 		vec2 cd = vec2(-fd.y, fd.x);
@@ -511,6 +555,12 @@ void fragment() {
 	g += wake_g;
 	g_refr += wake_g * 1.18;
 	Nw = normalize(vec3(-g.x, 1., -g.y));
+	if (jet) {
+		vec3 skin = mat3(INV_VIEW_MATRIX)*NORMAL;
+		Nw = normalize(skin + vec3(.06,.17,.05)*hn);
+		if(dot(Nw,V)<0.) Nw = -Nw;
+		g_refr = Nw.xz*.15;
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(Nw, 0.0)).xyz);
 
 	// ---------------- optical depth: clear shallow over pebble bed -> deep green-teal ----------
@@ -518,7 +568,7 @@ void fragment() {
 	float k = 1.0 - exp(-dsc * 0.95);
 	vec3 wet_sand = sand_color * mix(0.34, 0.72, smoothstep(0.0, 0.30, eff_depth));
 	vec3 bottom = wet_sand * exp(-dsc * vec3(0.84, 0.33, 0.23));
-	float ca = caustic_wave(p + Nw.xz * 0.7, t);
+	float ca = caustic_wave(fountain ? local.xz*7.+Nw.xz*.6 : p + Nw.xz*.7, t);
 	float ca_mask = smoothstep(0.06, 0.62, exp(-dsc * 0.48)) * smoothstep(0.04, 0.36, eff_depth);
 	bottom *= 0.94 + 0.16 * ca * ca_mask;
 	vec3 body = mix(shallow_color, deep_color, clamp(pow(k, 0.78) * 0.94 + 0.03, 0.0, 1.0));
@@ -540,6 +590,11 @@ void fragment() {
 				vec2 slope_view = (mat3(VIEW_MATRIX)*vec3(g_refr.x,0.,g_refr.y)).xy;
 				rdir = slope_view * vec2(.100,-.165) * refr_fac * smoothstep(.0,.13,depth);
 			}
+			if (fountain) {
+				// Keep refraction inside the narrow lip, even in wide shots.
+				rdir *= .46*clamp(3.5/max(dist,.1),.10,1.);
+				if (jet) rdir = (mat3(VIEW_MATRIX)*Nw).xy*vec2(.006,-.009)*min(1.,3./max(.1,dist));
+			}
 			vec2 suv = SCREEN_UV;
 			vec3 refr;
 			refr.r = texture(screen_tex, clamp(suv + rdir * 0.48, vec2(0.002), vec2(0.998))).r;
@@ -559,6 +614,10 @@ void fragment() {
 			water_col += (fr_r - fr_b) * vec3(0.28, 0.02, -0.20) * disp_w;
 		}
 	}
+	if (fountain) {
+		water_col = mix(water_col,body,jet ? .36 : .25);
+		water_col += vec3(.35,.68,.62)*ca*sun_power*(jet ? .055 : .23);
+	}
 	// wave-generated light/dark: crests catch warm light, troughs & sun-shadowed faces darken
 	float wake_hn=clamp(wake_h/.034,-1.5,1.5);
 	float wake_crest=smoothstep(.08,.80,wake_hn);
@@ -570,7 +629,7 @@ void fragment() {
 	water_col *= 1.0 - wake_foam*.045;
 	// wet, darker teal rim right at the waterline gives the white lapping foam clear contrast
 	float foam_slope_f = 1.0;
-	if (mode != 3) {
+	if (mode < 3) {
 		float hx0 = h_sample(p + vec2(1.4, 0.0)) - h_sample(p - vec2(1.4, 0.0));
 		float hz0 = h_sample(p + vec2(0.0, 1.4)) - h_sample(p - vec2(0.0, 1.4));
 		foam_slope_f = clamp(length(vec2(hx0, hz0)) / 2.8 / 0.055, 0.36, 1.35);
@@ -586,7 +645,11 @@ void fragment() {
 	// ---------------- foam: soft lapping shore bands + thin waterline lace ----------------
 	float foam = 0.0;
 	float foam_lace = 0.0;
-	if (mode == 3) {
+	if (fountain) {
+		foam_lace = vnoise(local.xz*38.+vec2(t*2.,-t*1.7));
+		foam = spray*(.35+.63*foam_lace);
+		if(jet) foam = .08+.1*hn*hn;
+	} else if (mode == 3) {
 		float edge = 1.0 - smoothstep(0.0, 0.34, eff_depth);
 		float along = dot(p, normalize(flow_dir + vec2(0.0001)));
 		float across = dot(p, vec2(-flow_dir.y, flow_dir.x));
@@ -713,6 +776,10 @@ void fragment() {
 	ALBEDO = mix(water_col * (1.0 - F_eff * 0.40), foam_rgb, foam);
 	EMISSION = refl_col * F_eff * (1.0 - foam) * 0.80 + foam_rgb * foam * 0.30;
 	ROUGHNESS = clamp(mix(0.42, 0.86, foam) - wake_crest * wake_depth * 0.07, 0.28, 0.90);
+	if (fountain) {
+		ROUGHNESS = mix(.145,.58,foam);
+		EMISSION += sun_color*sun_power*pow(clamp(rsd,0.,1.),96.)*.29;
+	}
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
 }

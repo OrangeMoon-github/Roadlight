@@ -78,7 +78,11 @@ var lakeside_paved_w:int=0
 var lakeside_paved_h:int=0
 var road_half_cache=[]
 var ripples
+const WAKA_WATER={"channel":1,"shallow":Color("4c9b8b"),"deep":Color("134a57"),"sand":Color("9e9988"),"depth":1.16,"tide":0.20,"tide_speed":0.36,"tide_phase":0.4,"shore_softness":0.045,"wave":1.04,"refl":0.95}
 var water_mats:Array[ShaderMaterial]=[]
+# Fountain water shares sky and wind, but has no terrain shore, tide,
+# world contact plane or lake-height planar reflection camera.
+var water_lighting:Array[ShaderMaterial]=[]
 var water_surface_nodes:Array=[]
 var water_disc_mesh:ArrayMesh
 var water_refl_vp:SubViewport
@@ -463,6 +467,11 @@ func _collect_lamp_materials()->void:
 		room_material=q.get_meta("rooms",null)
 		quay_finish=q.get_meta("quay_finish",null)
 		orrery=q.get_meta("orrery",null)
+		for mat in q.get_meta("fountain_water",[]):
+			mat.set_shader_parameter("shallow_color",WAKA_WATER.shallow)
+			mat.set_shader_parameter("deep_color",WAKA_WATER.deep)
+			mat.set_shader_parameter("sand_color",WAKA_WATER.sand)
+			if not water_lighting.has(mat):water_lighting.append(mat)
 		lamp_glass_mat=q.get_meta("lamp_glass_mat",null)
 		lamp_wick_mat=q.get_meta("lamp_wick_mat",null)
 
@@ -1009,7 +1018,8 @@ func _light(hour:float,dt:float):
 		m.set_shader_parameter("cloud_wind",cloud_state.wind)
 		m.set_shader_parameter("cloud_time",weather_time)
 	sky.set_shader_parameter("cloud_shadow",shadow)
-	for wm in water_mats:
+	for wm in water_lighting:
+		wm.set_shader_parameter("cloud_wind",cloud_state.wind)
 		wm.set_shader_parameter("sky_zenith",zenith_col)
 		wm.set_shader_parameter("sky_horizon",horizon_col)
 		wm.set_shader_parameter("sky_cloud",cloud_col)
@@ -1279,6 +1289,7 @@ func _make_water(opts:Dictionary)->ShaderMaterial:
 	if opts.mode!=3:m.set_meta("surface_settings",opts)
 	cloud_receiver(m)
 	water_mats.append(m)
+	water_lighting.append(m)
 	return m
 
 func _make_water_disc_mesh()->ArrayMesh:
@@ -1476,7 +1487,7 @@ func _build_water():
 	_add_water_plane("Water_Sea",50.0,2087.5,42000.0,32000.0,float(water_levels["sea"]),sea_mat)
 	# lakes: flat planes at lake level, shaped by signed shore mask + terrain depth
 	var lake_cfg={
-		"waka":{"channel":1,"shallow":Color("4c9b8b"),"deep":Color("134a57"),"sand":Color("9e9988"),"depth":1.16,"tide":0.20,"tide_speed":0.36,"tide_phase":0.4,"shore_softness":0.045,"wave":1.04,"refl":0.95},
+		"waka":WAKA_WATER,
 		"glacier":{"channel":2,"shallow":Color("59a99b"),"deep":Color("175964"),"sand":Color("989688"),"depth":1.08,"tide":0.14,"tide_speed":0.42,"tide_phase":1.8,"shore_softness":0.040,"wave":1.0,"refl":0.92},
 		"mist":{"channel":3,"shallow":Color("56a093"),"deep":Color("15505b"),"sand":Color("949284"),"depth":1.08,"tide":0.12,"tide_speed":0.45,"tide_phase":3.4,"shore_softness":0.038,"wave":0.96,"refl":0.92},
 	}

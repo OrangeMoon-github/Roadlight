@@ -118,6 +118,23 @@ def portal(w,main):
             letters(0,0,.151,2.231,.264,'S O L A R I A',cream,9,font)
     light(0,2.84,0,5.1,.87)
 
+def pool(y,radius,tier,n,rings):
+    # A single skin, without a second refracting underside. UV.x stores
+    # the tier index. Keep wind and impact relief on a dense radial grid.
+    batch('pool')
+    v=[(0,y,0)]
+    faces=[]
+    for j in range(rings):
+        r=radius*(j+1)/rings
+        for i in range(n):
+            a=i*2*pi/n
+            v.append((r*cos(a),y,r*sin(a)))
+            k=1+j*n+i
+            l=1+j*n+(i+1)%n
+            faces.append([0,l,k] if not j else [k-n,l-n,l,k])
+    emit(v,faces,'ffffff',tier)
+    batch('shell')
+
 def basin():
     # Fluted enamel basin and a pair of graded spill bowls.
     lathe(0,0,0,[(-.44,3.398),(.053,3.398),(.141,3.212),(.193,3.046),
@@ -128,22 +145,30 @@ def basin():
             panel(0,.37,2.951,.29,.379,.159,teal,1,.038)
             with at(0,.394,3.037,0,0,pi/4):panel(0,0,0,.128,.128,.041,brass,1)
             hit(0,.356,2.944,.782,.726,.406)
-    cyl(0,.571,0,2.816,.055,'399c9c',22,64)
+    pool(.599,2.793,0,144,51)
+    # Inlaid rings read through the rippled surface.
+    for r in [1.034,1.118,2.427,2.526]:
+        with at(0,.205,0,0,pi/2):arc(0,0,0,r,.043,.014,teal,1,0,2*pi,80)
     for y,r in [(.084,3.37),(.539,3.041),(.692,3.088)]:
         with at(0,y,0,0,pi/2):arc(0,0,0,r,.039,.042,brass,1,0,pi*2,64)
     lathe(0,.49,0,[(0,.913),(.33,.91),(.38,.84),(.483,.582),(1.191,.311),
         (1.683,.27),(2.39,.175),(2.722,.123),(2.821,.052)],teal,1,32)
     hit(0,1.21,0,1.07,2.422,1.07)
-    for y,r in [(1.604,1.59),(2.68,.786)]:
+    for tier,(y,r) in enumerate([(1.604,1.59),(2.68,.786)],1):
         lathe(0,y,0,[(-.448,.207),(-.371,.47*r),(-.217,.74*r),
-                     (-.076,.97*r),(0,r),(.099,r*.988),(.106,.23)],teal,1,48)
+                     (-.076,.97*r),(0,r),(.099,r*.988),(.102,.922*r),(-.044,.842*r),(-.149,.566*r)],teal,1,48)
         with at(0,y+.068,0,0,pi/2):arc(0,0,0,r*.979,.051,.048,brass,1,0,2*pi,48)
-        cyl(0,y+.112,0,r*.932,.026,'67d0c7',22,48)
+        pool(y+.066,r*.928,tier,96 if tier==1 else 64,27 if tier==1 else 14)
         for j in range(8):
             with at(0,y,0,j*.25*pi):
                 pole((0,.073,.858*r),(0,.076,r+.125),.067,brass)
                 # The jet exits horizontally and accelerates towards the lower bowl.
-                pipe([(0,.076-1.105*t*t,r+.127+.413*t) for t in np.linspace(0,1,13)],.033,'95ede3',22,7)
+                batch('jets')
+                times=np.linspace(0,1.024,24)
+                fall=y+.076-(.599 if tier==1 else 1.67)
+                pipe([(0,.076-fall*t*t,r+.117+.413*t) for t in times],
+                     [.053/(1.+(2.*fall*t/.413)**2)**.21 for t in times],'ffffff',tier,10)
+                batch('shell')
     for s in S:
         with at(0,3.394,0,s*pi/4):
             arc(0,0,0,.498,.046,.056,brass,1,0,pi*2,32)

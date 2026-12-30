@@ -50,6 +50,12 @@ func _ready():
 	var before=cargo_count()
 	w.cargo.populate(1)
 	check(cargo_count()>before,"station 1 cargo populates near Tussock Creek")
+	var fountain=m.get_node("SouthernQuay/SolariaFountain")
+	for part in ["pool","jets"]:
+		var water=fountain.get_node(part)
+		var mat=water.material_override
+		check(mat.shader==preload("res://shaders/map_water.gdshader") and mat.get_shader_parameter("mode")== (4 if part=="pool" else 5),"Solaria "+part+" uses Waka water shader")
+		check(mat in m.water_lighting and mat not in m.water_mats and water.layers==8 and mat.get_shader_parameter("shallow_color")==m.WAKA_WATER.shallow,"Solaria "+part+" follows sky without lake tide or reflection feedback")
 	var waka=m.meta.water.lakes[0]
 	var lake_center=Vector3(float(waka.pts[0][0]),float(m.water_levels["waka"])-2.0,float(waka.pts[0][1]))
 	check(m.is_deep_water(lake_center),"deep lake water is flagged for vehicle blocking")
