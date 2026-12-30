@@ -195,6 +195,11 @@ void fragment() {
 			float fog_a = clamp(1.0 - trans, 0.0, 0.79);
 			if (fog_a > 0.001) {
 				ALBEDO = acc / max(1.-trans, 0.001);
+				if (OUTPUT_IS_SRGB) {
+					// Scattering uses linear light. Compatibility blends in display space.
+					vec3 c = max(ALBEDO,vec3(0.));
+					ALBEDO = mix(12.92*c, 1.055*pow(c,vec3(1./2.4))-.055, step(vec3(.0031308),c));
+				}
 				ALPHA = fog_a;
 			}
 		}
