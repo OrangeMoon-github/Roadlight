@@ -89,11 +89,11 @@ def soften(g,r):
     return g.buffer(r,quad_segs=5).buffer(-r,quad_segs=5)
 limit=rect(-477,-248,-37,127)
 corridor=union([p.buffer(w) for p,w in drives])
-limit-=union([rect(-397,-100,-365,-60),rect(-404,-99.46,-397,-60.54),
+limit-=union([rect(-397,-100.02,-365,-59.98),rect(-404,-99.46,-397,-60.54),
               rect(-404,-60.54,-397.32,-33.51)])
 # The back of each court has a different setback. Filter slivers before triangulation.
 veh=soften(union([p.buffer(w,cap_style='flat') for p,w in drives]+[Point(-377,-126).buffer(8.45),Point(-366,-31).buffer(7.85)]),4.4)
-plazas=[rect(-171,-89,-150,-76),rect(-348,-69,-319,-56),rect(-67,-32,-43,-14),
+plazas=[rect(-172,-92,-151,-75),rect(-348,-69,-319,-56),rect(-67,-32,-43,-14),
         rect(-352,-133,-322,-114),rect(-392,-47,-371,-24),rect(-418,-149,-394,-125),
         rect(-386,-138,-367,-121),rect(-355,3,-298,23),Point(-413,-189).buffer(8.4),
         Point(-307,57).buffer(9.2),Point(-231,-81).buffer(7.92)]
@@ -106,57 +106,170 @@ def surface(x,z):
     h=level(-x,z)
     return h+(-6.407-h)*ease(390,397,-x)*(1-ease(3,9,abs(z+36)))
 
-def paint(g,h,c,m):
-    if g.is_empty:return
-    # Slice at height-sample columns so even the widest squares follow the terrain.
-    for polygon in shapely.get_parts(g):
-        if polygon.area<.001:continue
-        lo,_,hi,_=polygon.bounds
-        cuts=[lo]+[x for x in columns if lo+.001<x<hi-.001]+[hi]
-        for a,b in zip(cuts,cuts[1:]):
-            chunk=polygon.intersection(rect(a,-248,b,127))
-            for tri in constrained_delaunay_triangles(chunk).geoms:
-                v=np.array(tri.exterior.coords)[:3]
-                if not shapely.is_ccw(tri.exterior):v=v[::-1]
-                if tri.area<1.e-6:continue
-                emit([(x,surface(x,z)+h,z) for x,z in v],[[0,2,1]],c,m)
+# The carriageway is one surveyed area. Continue beyond both cutting planes so a
+# flat line cap cannot grow a pavement across an open junction or the turning court.
+def tie_ins():
+    global veh,roadbed
+    entries=[]
+    for z,half,outer in [(-96,3.72,4.),(-66,4.11,4.5),(22,3.56,4.5)]:
+        entries.append(Polygon([(x,z+s*w) for s in S for x,w in
+            ([(-47,half),(-41,half+.045),(-37,outer),(-32,outer)] if s<0 else
+             [(-32,outer),(-37,outer),(-41,half+.045),(-47,half)])]))
+    # Short shared approach to the covered yard and the mooring lane.
+    entries.extend([rect(-47,-26.5,-32,-17.5),rect(-370,-84.47,-362,-75.53)])
+    veh=soften(union([veh,*entries]),.91).simplify(.007)
+    roadbed=veh & limit
+
+# Paint both paving and trims against the same grade lattice. The previous
+# column cut alone stretched a single triangle along the entire north edge.
 columns=[i*16000/1599-7950 for i in range(746,795)]
+rows=[j*10000/999-2912.5 for j in range(265,307)]
+def paint(g,h,c,m,scale=None):
+    if g.is_empty:return
+    for polygon in shapely.get_parts(g):
+        if polygon.area<.00001:continue
+        lo,_,hi,_=polygon.bounds
+        cuts=[lo]+[x for x in columns if lo+.0001<x<hi-.0001]+[hi]
+        for a,b in zip(cuts,cuts[1:]):
+            strip=polygon.intersection(rect(a,-248,b,127))
+            if strip.area<.00001:continue
+            _,bottom,_,top=strip.bounds
+            breaks=[bottom]+[z for z in rows if bottom+.0001<z<top-.0001]+[top]
+            for u,v in zip(breaks,breaks[1:]):
+                chunk=strip if len(breaks)==2 else strip.intersection(rect(a,u,b,v))
+                if chunk.area<.00001:continue
+                for tri in constrained_delaunay_triangles(chunk).geoms:
+                    if tri.area<1.e-7:continue
+                    pts=list(tri.exterior.coords)[:3]
+                    if not shapely.is_ccw(tri.exterior):pts.reverse()
+                    emit([(x,surface(x,z)+(h*scale(x,z) if scale else h),z) for x,z in pts],[[0,2,1]],c,m)
+
+def reveal(edges,lo,hi,c,m,scale=None):
+    for edge in shapely.get_parts(edges):
+        if edge.length<.001:continue
+        v=list(segmentize(edge,1.6).coords)
+        for (x,z),(i,k) in zip(v,v[1:]):
+            y=surface(x,z);h=surface(i,k)
+            a=scale(x,z) if scale else 1.
+            b=scale(i,k) if scale else 1.
+            face=[(x,y+hi*a,z),(i,h+hi*b,k),(i,h+lo*b,k),(x,y+lo*a,z)]
+            quad(*face,c,m)
+            quad(*face[::-1],c,m)
+
+# Locate zebra stripes on straight approaches, outside the swept junction area.
+# Their same four cut planes control ramp height, tactile paving and lane paint.
+zebras=[]
+crossings=Polygon()
+def place_crossings():
+    global crossings
+    frames=[]
+    for route,width,x,z in [(north,3.72,-404,-136),(north,3.72,-365,-122),
+            (south,3.56,-346,-31),(garden,3.08,-332,29),(quay,3.44,-313,9),
+            (quay,3.44,-362,-67),(coast,4.05,-286,-66),(harbour_drive,4.47,-350,-80),
+            (east_drive,4.11,-50,-66),(cross_city,3.59,-161,-67),(ridge,3.68,-220,-69),
+            (mill,3.62,-360,-161),(quay,3.44,-362,-38)]:
+        station=route.project(Point(x,z))
+        for shift in [0,2,-2,4,-4,6,-6,8,-8,10,-10]:
+            d=station+shift
+            if d<4 or d>route.length-4:continue
+            p=np.array(route.interpolate(d).coords[0])
+            f=unit(np.array(route.interpolate(d+2).coords[0])-route.interpolate(d-2).coords[0])
+            n=np.array([-f[1],f[0]])
+            def frame(l,w):return Polygon([p+f*a+n*b for a,b in [(-l,-w),(l,-w),(l,w),(-l,w)]])
+            apron=frame(2.36,width+1.91)
+            if not pavement.covers(apron) or not roadbed.covers(frame(2.24,width-.046)):continue
+            if (apron&roadbed).difference(frame(2.4,width+.057)).area>.008:continue
+            if any(apron.distance(other)<.22 for other in [*facades,*frames,legacy[0]]):continue
+            if apron.intersects(rect(-277,-72,-226,-68)):continue
+            frames.append(apron)
+            zebras.append((p,f,n,width))
+            break
+    crossings=union(frames)
+    print('Crosswalks',len(zebras))
+
+def drop_kerb(g):
+    # Keep all matching vertices at the same height on the two sides of each seam.
+    def factor(x,z):return 1.
+    pieces=[(g,factor)]
+    for p,f,n,w in zebras:
+        if g.distance(Point(p))>w+2.6:continue
+        def ramp(x,z,p=p,f=f,n=n,w=w):
+            dx=x-p[0];dz=z-p[1]
+            t=abs(dx*f[0]+dz*f[1])
+            r=abs(dx*n[0]+dz*n[1])-w
+            return max(.19,min(1.,.19+max((t-1.43)/.92,(r-.58)/1.21)*.81))
+        clip=Polygon([p+f*a+n*b for a,b in [(-2.35,-w-1.79),(2.35,-w-1.79),(2.35,w+1.79),(-2.35,w+1.79)]])
+        remaining=pieces.pop(0)[0]
+        pieces.insert(0,(remaining-clip,factor))
+        inside=remaining&clip
+        if inside.area==0 and inside.length==0:continue
+        for a,b in [(-2.35,-1.43),(-1.43,1.43),(1.43,2.35)]:
+            band=Polygon([p+f*t+n*r for t,r in [(a,-w-2),(b,-w-2),(b,w+2),(a,w+2)]])
+            pieces.append((inside&band,ramp))
+    return pieces
+
+def crosswalks():
+    begin('PedestrianPriority')
+    batch('detail')
+    for p,f,n,w in zebras:
+        def patch(a,b,u,v,c,h,m):
+            pts=[p+f*t+n*r for t,r in [(a,u),(a,v),(b,v),(b,u)]]
+            quad(*[(x,surface(x,z)+h,z) for x,z in pts],c,m)
+        # Short paint sections follow the changing crossfall without floating at bends.
+        for j in range(-5,6):
+            v=(w-.72)*j/5.
+            for a in [-1.23,0]:patch(a,a+1.23,v-.173,v+.173,'e8deca',.009,0)
+        for s in S:
+            r=s*(w+.842)
+            for j in range(6):
+                a=-1.113+j*.372
+                # tactile ceramic tiles and studs
+                patch(a,a+.364,r-.162,r+.162,'e6b568',.042,10)
+                for i in range(4):
+                    for k in range(3):
+                        x,z=p+f*(a+.054+i*.085)+n*(r-.103+.103*k)
+                        cyl(x,surface(x,z)+.047,z,.017,.012,'eec885',10,6)
+    save()
+
+
 def roads():
-    # Continuous rather than overlapping ribbons, including the gutters at each junction.
+    place_crossings()
+    crosswalks()
+    # Buffer once, then intersect with tiles. A tile seam is never a free edge.
+    gutter=veh.buffer(.254,quad_segs=4)
+    kerb=veh.buffer(.532,quad_segs=4)
+    band=veh.buffer(.674,quad_segs=4)
+    flags=veh.buffer(2.284,quad_segs=4)
+    inner=pavement-flags
+    perimeter=(pavement.boundary-limit.boundary)-veh.buffer(.71)
+    skirt=inner & perimeter.buffer(.172,quad_segs=3)
+    # Recessed courses around building aprons, including the back doors.
+    margin=(inner-skirt)&union([g.buffer(.32,quad_segs=3) for g in facades])
+    stonework=(inner-skirt)-margin
+    patio=stonework & forecourts
+    surfaces=[(roadbed,0,'605c61',8),((gutter-veh)&pavement,.012,'827874',18),
+              ((kerb-gutter)&pavement,.061,'e4ccab',7),((band-kerb)&pavement,.067,'a38b76',18),
+              ((flags-band)&pavement,.067,'cfc0ad',7),(skirt,.067,'bba388',7),
+              (margin,.067,'867060',18),(patio,.067,'ccb39a',19),
+              (stonework-patio,.067,'af9883',18)]
+    edges=[(rim.boundary&limit,lo,hi,'9c8771',0) for rim,lo,hi in
+           [(veh,0,.012),(gutter,.012,.061),(kerb,.061,.067)]]
+    edges.append((perimeter,-.414,.067,'907661',3))
     for j,(a,b) in enumerate([(-477,-382),(-382,-300),(-300,-208),(-208,-130),(-130,-37)]):
         for s in S:
             bounds=rect(a,-248 if s<0 else -71,b,-71 if s<0 else 127)
             begin('Lanes%d%s'%(j,'N' if s<0 else 'S'))
             batch('walk')
-            g=veh.intersection(limit).intersection(bounds)
-            paint(g,0,'605c61',8)
-            pavement_piece=pavement.intersection(bounds)
-            gutter=veh.buffer(.276)
-            kerb=veh.buffer(.541)
-            paint((gutter-veh)&pavement_piece,.012,'857c76',18)
-            paint((kerb-gutter)&pavement_piece,.061,'e6ceae',7)
-            paint((veh.buffer(.686)-kerb)&pavement_piece,.067,'ad8f71',18)
-            paint((veh.buffer(2.29)-veh.buffer(.686))&pavement_piece,.067,'cec0ad',7)
-            paint(pavement_piece-veh.buffer(2.29),.067,'af9682',18)
+            for j2,(g,h,c,m) in enumerate(surfaces):
+                piece=g&bounds
+                if j2 not in (1,2,3,4):paint(piece,h,c,m)
+                else:
+                    for poly,scale in drop_kerb(piece):paint(poly,h,c,m,scale)
             batch('shell')
-            # Close stepped curb reveals with vertical returns. Subdivide in actual metres
-            # to preserve the changing grade through the curves.
-            for rim,lo,hi in [(veh,0,.012),(gutter,.012,.061),(kerb,.061,.067)]:
-                for edge in shapely.get_parts(rim.boundary.intersection(bounds).intersection(limit)):
-                    if edge.length<.01:continue
-                    v=list(segmentize(edge,2.).coords)
-                    for (x,z),(i,k) in zip(v,v[1:]):
-                        y=surface(x,z);h=surface(i,k)
-                        face=[(x,y+hi,z),(i,h+hi,k),(i,h+lo,k),(x,y+lo,z)]
-                        quad(*face,'a09078')
-                        quad(*face[::-1],'a09078')
-            for poly in shapely.get_parts(pavement_piece):
-                if poly.area<.005:continue
-                for ring in [poly.exterior,*poly.interiors]:
-                    v=list(segmentize(ring,2.).coords)
-                    for (x,z),(i,k) in zip(v,v[1:]):
-                        y=surface(x,z)+.066;h=surface(i,k)+.066
-                        quad((x,y,z),(i,h,k),(i,h-.49,k),(x,y-.49,z),'927862',3)
+            for edge,lo,hi,c,m in edges:
+                if lo<0:reveal(edge&bounds,lo,hi,c,m)
+                else:
+                    for poly,scale in drop_kerb(edge&bounds):reveal(poly,lo,hi,c,m,scale)
             save()
 
 # A kit of timber fishermen's houses, shuttered villas and tall glazed machine halls.
@@ -354,6 +467,7 @@ def prototype(name):
 
 # Manual anchors along named streets. Offset is measured on the normal to the road,
 # so that front doors address the bend rather than a fixed world axis.
+port_houses=union([rect(-394,-111,-368,-99),rect(-394,-61,-369,-48)])
 sites=[]
 yards=[]
 def site_at(name,t,z,yaw,margin=.48):
@@ -362,6 +476,8 @@ def site_at(name,t,z,yaw,margin=.48):
     m=rot(yaw)[::2,::2]
     def frame(a,b,c,e):return Polygon(center+np.array([[a,c],[b,c],[b,e],[a,e]])@m.T)
     g=frame(-w*.5,w*.5,-d,.46)
+    # Four original waterfront properties already stand on the ends of the plaza.
+    if g.distance(port_houses)<1.15:return
     if any(g.distance(o)<margin for o in buildings+legacy) or g.distance(corridor)<.6 or g.intersects(veh.buffer(.52)) or (g&pavement).area>4.:
         return
     if min(grade(-x,k) for x,k in g.exterior.coords)<-7.42:return
@@ -399,9 +515,9 @@ def lots():
                 start+=rng.uniform(12.88,16.06)
             frontage(path,sign,picks)
     infill()
-    print('SITES',len(sites))
+    tie_ins()
 
-legacy=[rect(-169,-84,-155,-72),rect(-397,-100,-365,-60)]
+legacy=[rect(-169,-84,-155,-72),rect(-397,-100.02,-365,-59.98)]
 
 moves={}
 quay_catalog=json.loads(Path('assets/quay/district.json').read_text())
@@ -409,7 +525,7 @@ riva_catalog=json.loads(Path('assets/riva/district.json').read_text())
 def replan():
     # Keep the identity, interaction nodes, trim and interior of each relocated shop.
     for name,attic,x,z,yaw,w,d in [
-        ('boat',7,-378,-20,pi,16,13),('market',4,-405,-150,0,16,13),
+        ('boat',7,-378,-20,pi,16,13),('market',4,-405,-155,0,16,13),
         ('book',5,-347,14,pi,14.6,12),('cinema',2,-318,19,pi,17,14),('record',3,-301,19,pi,14,12),('coffee',0,-337,-53,pi,15,12)]:
         y=surface(x,z)+.073
         for key in [name,'attic'+str(attic)]+({'market':['fruit'],'cinema':['rivoli']}.get(name,[])):
@@ -449,9 +565,156 @@ def replan():
                 moves[key]=dict(at=list(loc+rot(a)@p),yaw=a)
         legacy.append(g)
     assert not uses and len(moves)==134
+    # Move the entire instrument and its rotating armature together, clear of the bend.
+    for key in ['Solarium','Ephemeris']:
+        p=riva_catalog[key]
+        x,y,z=p['at']
+        moves[key]=dict(at=[x,y,z-5.84],yaw=p['yaw'])
+    legacy[0]=rect(-168.35,-89.45,-155.91,-77.98)
+    # The former boulevard was higher here. Seat the portal on both new verges.
+    portal=old['ViaWaka']
+    x,_,z=portal['at']
+    moves['ViaWaka']=dict(at=[x,surface(x,z)+.065,z],yaw=portal['yaw'])
+
+# Each lot has a level sill but its street is graded. Resolve the complete stair
+# footprint (including the rail ends) before building the connecting paths.
+from dataclasses import dataclass
+
+@dataclass
+class Entry:
+    x:float
+    z:float
+    yaw:float
+    width:float
+    depth:float
+    offset:float
+    landing:float
+    key:str
+    def point(self,x,z):
+        return (self.x+x*self.cs+z*self.sn,self.z-x*self.sn+z*self.cs)
+    def frame(self,a,b,c,d):
+        return Polygon([self.point(x,z) for x,z in [(a,c),(a,d),(b,d),(b,c)]])
+    def street(self,x,z):
+        return surface(*self.point(x,z))+.067
+    def __post_init__(self):
+        self.cs,self.sn=cos(self.yaw),sin(self.yaw)
+        w=self.width/2
+        self.body=self.frame(-w,w,-self.depth,.19)
+        self.base=self.frame(-w-.171,w+.171,-self.depth-.174,self.landing)
+        self.half=1.09 if self.width<7 else (1.835 if self.width>11 else 1.355)
+        # Follow the entrance, not the highest rear corner. Only the masonry
+        # foundation may be buried on the uphill side, never the shop window.
+        self.y=max(self.street(-w,.24)+.055,self.street(w,.24)+.055,
+                   self.street(self.offset,self.landing)+.065,
+                   self.street(-w,-self.depth)-.50,self.street(w,-self.depth)-.50)
+        self.count=0
+        for _ in range(9):
+            end=self.landing+.306*self.count
+            rise=max(.035,self.y-self.street(self.offset,end))
+            if rise/(self.count+1)<.166:break
+            self.count+=1
+        while self.count and self.stair_box().distance(veh)<.76:self.count-=1
+        self.end=self.landing+self.count*.306
+        self.drop=self.y-self.street(self.offset,self.end)
+        self.toe=self.point(self.offset,self.end+.46)
+        self.footprint=self.base.union(self.stair_box())
+        assert self.footprint.distance(veh)>.23,(self.key,self.x,self.z)
+    def stair_box(self):
+        a=self.half+.113
+        return self.frame(self.offset-a,self.offset+a,self.landing-.05,self.landing+.306*self.count+.09)
+
+entries=[]
+facades=[]
+doors=[]
+def configure_lots():
+    # Rehouse the villa that used to overlap the south pier. Complete the
+    # winding frontages along the uphill lane, leaving the ridge park open.
+    for t,z,a,kind in [(413.03,-106.57,2.439,'Mora'),(261.04,-37.39,-2.745,'Fico'),
+        (250.10,-41.98,-2.745,'Mora'),(247.16,-80.63,3.515,'Mora'),
+        (236.45,19.21,-2.846,'Fico'),(218.21,-7.4,-1.973,'Mora'),
+        (207.53,-142.54,-.062,'Fico'),(199.9,-86.14,-.075,'Mora'),
+        (48.1,-58.45,pi,'Garda'),(60.1,-58.45,pi,'Fico'),(48.1,-73.7,0,'Mora'),
+        (63.06,-79.88,-2.129,'Fico'),(46,14.45,0,'Fico'),(61.97,13.01,-.476,'Mora'),
+        (74.16,-33.39,-.618,'Albaia'),(83.05,-39.71,-.618,'Fico'),(73.25,-24.4,2.524,'Fico'),
+        (97.81,-61.34,.625,'Mora'),(114.36,-58.83,-.173,'Fico'),(93.28,-88.64,1.635,'Fico'),
+        (138.84,-110.28,3.255,'Fico'),(150.5,-108.94,3.255,'Albaia'),
+        (166.38,-61.15,2.625,'Fico'),(189.85,-64.29,5.034,'Mora')]:
+        site_at(kind,t,z,a)
+    print('SITES',len(sites))
+    for name,pos,yaw in sites:
+        w,d=types[name][:2]
+        e=Entry(pos[0],pos[2],yaw,w,d,-1.572 if w<7 else 0,.908,name)
+        entries.append(e)
+        pos[1]=e.y
+    for k,v in moves.items():
+        if not k.startswith('terrace'):continue
+        x,y,z=v['at']
+        e=Entry(x,z,v['yaw'],10.5,9,0,1.386,k)
+        entries.append(e)
+        # Move the shell, its oriels, vines and terrace in lockstep.
+        for other,loc in moves.items():
+            if not other.startswith(('villa','residence','Oriel','Ivy','terrace')):continue
+            a,b,c=loc['at']
+            if abs(loc['yaw']-e.yaw)<.001 and hypot(a-x,c-z)<3.59:
+                loc['at'][1]=b+(e.y-y)
+    facades.extend(e.base for e in entries)
+    print('FRONTS',len(entries),'stairs',sum(e.count>0 for e in entries),'max rise',
+          max(e.drop/(1+e.count) for e in entries))
+
+def stoop(e):
+    # Splayed stair cheeks, honed nosing, grooved top course and recessed plinth.
+    w,d=e.width,e.depth
+    x=e.offset
+    a=e.half
+    with at(0,0,(e.landing-d-.174)/2):
+        base=d+e.landing+.174
+        box(0,-.836,0,w+.162,1.468,base-.115,'937967',3)
+        panel(0,-.147,0,w+.251,.084,base-.046,'90705a',18,.012)
+        panel(0,-.063,0,w+.342,.126,base,'d6bda0',7,.016)
+        hit(0,-.099,0,w+.339,.198,base,True)
+    n=e.count
+    dy=e.drop/(n+1)
+    lip=e.landing
+    if n:
+        for i in range(n):
+            z=lip+.306*(i+.5)
+            top=-(i+1)*dy
+            panel(x,top-.114,z,2*a,.228,.319,'b39479',18,.009)
+            panel(x,top-.037,z+.013,2*a+.029,.074,.328,'dec6a4',7,.012)
+            box(x,top-.051,z+.18,2*a-.038,.013,.01,'966947',1)
+            for s in S:
+                panel(x+s*(a+.049),top-.12,z,.126,.424,.313,'af896e',3,.009)
+                panel(x+s*(a+.049),top+.081,z,.159,.086,.324,stone,7,.012)
+        length=n*.306+.132
+        with at(x,-e.drop*.5,lip+length*.5,0,atan2(e.drop,length)):
+            hit(0,-.061,0,a*2,.122,hypot(length,e.drop),True)
+        if n>=3:
+            for s in S:
+                u=x+s*(a+.05)
+                for j in [0,n-1]:
+                    z=lip+.137+.306*j
+                    y=-(1+j)*dy
+                    cyl(u,y+.527,z,.037,.874,teal,1,10)
+                    cyl(u,y+.166,z,.063,.152,brass,1,10)
+                    cyl(u,y+.923,z,.057,.07,brass,1,10)
+                pipe([(u,-dy+.841,lip+.033),(u,-dy+.976,lip+.083),
+                      (u,-dy+.976,lip+.137),(u,-n*dy+.976,e.end-.169),
+                      (u,-n*dy+.952,e.end-.089),(u,-n*dy+.822,e.end-.066)],.043,brass)
+                with at(u,-e.drop*.5+.51,lip+length*.5,0,atan2(e.drop,length)):
+                    hit(0,0,0,.121,.986,hypot(length,e.drop))
+    # Set an iron shoe scraper with inset slats in the stone sill.
+    if w<11:
+        panel(x,.012,lip-.221,1.342,.024,.351,iron,1,.009)
+        for i in range(-7,8):box(x+i*.086,.026,lip-.221,.042,.007,.304,'957759',1)
+    if e.key.startswith('terrace'):
+        for s in S:
+            panel(s*3.94,.112,.974,2.325,.238,.576,teal,1)
+            panel(s*3.94,.261,.974,2.379,.092,.64,stone,7)
+            box(s*3.94,.317,.974,2.189,.028,.51,walnut,3)
+            mesh.info.setdefault('gardens',[]).append([s*3.94,.332,.974])
 
 def homes():
-    for (name,pos,yaw),g in zip(sites,buildings):
+    for name,pos,yaw in sites:
         if name not in manifest:
             begin(name,pos,yaw)
             prototype(name)
@@ -460,53 +723,81 @@ def homes():
             manifest[key]=dict(prototype=name,at=pos,yaw=yaw)
     for start in range(0,len(sites),12):
         begin('Doorsteps'+str(start));batch('shell')
-        for name,(x,y,z),yaw in sites[start:start+12]:
-            w,d=types[name][:2]
-            with at(x,y,z,yaw):
-                panel(0,-.08,-d*.5+.33,w+.36,.16,d+1.088,'bfb29b',7)
-                hit(0,-.08,-d*.5+.33,w+.36,.16,d+1.088,True)
-                dy=y-surface(x+sin(yaw)*2,z+cos(yaw)*2)
-                n=max(1,round(dy/.153))
-                for j in range(n):
-                    panel(0,-.104-j*dy/n,1.012+.31*j,2.926-.077*j,.199,.346,stone,7)
-                length=n*.31+.32
-                with at(0,-.066-dy*.46,.836+length*.5,0,atan2(dy,length)):
-                    hit(0,0,0,2.44,.112,hypot(length,dy),True)
+        for e in entries[start:min(start+12,len(sites))]:
+            with at(e.x,e.y,e.z,e.yaw):stoop(e)
+        save()
+    for e in entries[len(sites):]:
+        begin(e.key,(e.x,e.y,e.z),e.yaw)
+        batch('shell')
+        stoop(e)
         save()
 
 def entrance_paths():
-    global pavement
-    # Pick the nearest path visible from the front stoop. Keep driveways off other lots.
-    paths=[]
-    block=union(legacy+buildings)
-    curb=pavement.boundary
-    points=shapely.get_coordinates(segmentize(curb,1.6))
-    for x,z,yaw in [(p[0],p[2],yaw) for _,p,yaw in sites]+[(v['at'][0],v['at'][2],v['yaw']) for k,v in moves.items() if k.startswith(('terrace','coffee','book','boat','market'))]:
-        head=np.array([sin(yaw),cos(yaw)])
-        pt=np.array([x,z])+head*1.842
-        if pavement.contains(Point(*pt)):continue
-        cost=np.linalg.norm(points-pt,axis=1)+np.maximum((pt-points)@head,0)*1.7
-        for i in np.argsort(cost)[:72]:
-            a=points[i];b=(a+pt)/2+head*.854
-            if np.linalg.norm(pt-a)>7:b+=(rng.uniform(-1,1),rng.uniform(-1,1))
-            way=LineString([pt,b,a])
-            if way.intersects(block):continue
-            paths.append(way.buffer(.764,quad_segs=4))
-            break
-    aprons=[]
-    for key,width in [('coffee',15),('market',16),('cinema',17),('book',14.6),('boat',16),('record',14),('LakesideInn',19)]:
+    global pavement,forecourts
+    configure_lots()
+    # Paved through alleys, a loop behind the hillside cottages and a short mews
+    # leading around the back of the last villa. No blind isolated pieces.
+    shortcuts=[line((279,70),(275,83),(286,93),(290,106),(300,106),(309,91),(303,94)),
+        line((261,56),(249,62),(238,65),(227,55),(232,20)),
+        line((419,-212),(417,-225),(419,-235)),line((400,-100),(416,-117)),
+        line((310,-104),(298,-99),(298,-83)),line((350,-151),(348,-144),(368,-143)),
+        line((356,44),(355,33),(349,30),(346,21)),line((286,-43),(286,-31),(260,-36)),
+        line((342,-101),(342,-111),(363,-108)),line((366,-31),(353,-45),(340,-46)),
+        line((352,-133),(331,-131),(307,-139)),line((215,-27),(219,-12),(229,14))]
+    shops=[]
+    gardens=[]
+    for key,width,depth in [('coffee',15,12),('market',16,13),('cinema',17,14),
+            ('book',14.6,12),('boat',16,13),('record',14,12),('LakesideInn',17,9)]:
         v=moves[key]
         x,y,z=v['at']
-        u=width*.5+.74
+        u=width*.5
         sign=1 if not v['yaw'] else -1
-        aprons.append(rect(x-u,z-sign*16.4,x+u,z+sign*5.7))
-    pavement=(pavement|union(paths+aprons)) & limit
+        g=rect(x-u,z-sign*depth,x+u,z)
+        facades.append(g)
+        # Do not run pavement under floors. A small bearing under the walls
+        # closes gaps around the open front door and the rear service entrance.
+        shops.append(g.buffer(-.14,join_style='mitre'))
+        gardens.append(rect(x-u-1.22,z-sign*(depth+2.62),x+u+1.22,z+sign*5.92))
+        doors.extend([rect(x-1.53,z-sign*(depth+3),x+1.53,z+sign*6.72)])
+    doors.append(rect(-372.5,-137.45,-362.72,-134.67))
+    obstacles=union([*facades,port_houses,legacy[0],rect(-58.42,-27.5,-51.5,-18.5)])
+    forecourts=union([*gardens,*[e.frame(-e.width/2-.52,e.width/2+.52,-.3,e.end+.927) for e in entries]])
+    pads=union([*gardens,*[e.base.buffer(.664,join_style='mitre') for e in entries],
+                rect(-395,-114,-367,-99),rect(-396,-62,-367,-46),rect(-67,-29,-43,-16)])
+    through=union([p.buffer(.984,quad_segs=4) for p in shortcuts])
+    streets=union([apron,veh.buffer(2.28),through,*gardens])&limit
+    # Start on the stair centre, continue into the nearest public strip, not
+    # merely to its rim. The connection has a real width even at acute corners.
+    targets=shapely.get_coordinates(segmentize(streets.buffer(-.62).boundary,.99))
+    block=obstacles.buffer(.36)
+    shapely.prepare(block)
+    ways=[]
+    for e in entries:
+        front=e.point(e.offset,e.end+.51)
+        head=np.array([e.sn,e.cs])
+        start=e.point(e.offset,e.landing-.2)
+        door=LineString([start,front]).buffer(.974,quad_segs=4)
+        doors.append(door)
+        if streets.contains(Point(front)):continue
+        dist=np.linalg.norm(targets-front,axis=1)+np.maximum(0,(front-targets)@head)*1.55
+        for j in np.argsort(dist)[:180]:
+            end=targets[j]
+            if block.intersects(LineString([front,end])):continue
+            ways.append(LineString([start,front,end]).buffer(.881,quad_segs=4))
+            break
+    all_paths=soften(union([streets,pads,*doors,*ways]),.68)
+    # Close very narrow grass splinters only, retaining sizeable planting pockets.
+    all_paths=union([Polygon(p.exterior,[r for r in p.interiors if Polygon(r).area>3.3])
+                     for p in shapely.get_parts(all_paths) if p.area>1])
+    pavement=((all_paths.simplify(.012)|veh.buffer(.722))&limit)-union(shops)
+    assert roadbed.difference(pavement).area<.01
+    print('PAVING',len(shapely.get_parts(pavement)),len(ways),'links')
 
 def stairs():
     begin('Scalinata')
     batch('shell')
     # A stair flight crosses the contour, then the landing gives a view over the harbour.
-    for a,b in [(223,230),(233,242),(246,255),(259,266),(269,274)]:
+    for a,b in [(227,231),(233,242),(246,255),(259,266),(269,274)]:
         def h(t):return surface(-t,-70)+.067
         n=round((h(a)-h(b))/.125)
         for j in range(n):
@@ -576,6 +867,7 @@ def loggia(key,x,z,yaw,title,c):
                 bistro(wine)
     save(smooth=True)
 
+fittings=[]
 def street_life():
     loggia('Galleria',16.3,-42,-pi/2,'G A L L E R I A',teal)
     loggia('Veranda',-16.4,-48,pi/2,'V E R A N D A',wine)
@@ -585,7 +877,7 @@ def street_life():
             ('Gate5','Albaia',-52,-23,pi/2)]:
         if kind in manifest:manifest[key]=dict(prototype=kind,at=[x,.083,z],yaw=yaw)
     # A portico and two public gardens separate the moving traffic from front doors.
-    for key,x,z,a in [('MarineCourt',-386,-33,pi/2),('FoundryCourt',-331,-129,0),('Sundial',-328,17,pi),('Mercato',-398,-146,0),('Springs',-319,53,pi)]:
+    for key,x,z,a in [('MarineCourt',-386,-33,pi/2),('FoundryCourt',-331,-129,0),('Sundial',-328,17,pi),('Mercato',-398,-151,0),('Springs',-319,53,pi)]:
         if not pavement.contains(Point(x,z)) or veh.distance(Point(x,z))<2.2:continue
         begin(key,(x,surface(x,z)+.073,z),a)
         batch('detail')
@@ -599,9 +891,14 @@ def street_life():
         for s in S:planted(s*2.252,.215,teal)
         save(smooth=True)
 
+    # Keep plotted kiosks and their planters clear of the new courtyards.
+    for key in ['MarineCourt','FoundryCourt','Mercato','Sundial','Springs']:
+        if key in manifest:
+            x,y,z=manifest[key]['at']
+            fittings.append(Point(x,z).buffer(2.75))
     # Every lamp has a lens and a separate emissive core. Only selected corners cast light.
-    occupied=union(legacy+buildings+[rect(-405,-102,-364,-58),rect(-44,-74,-36,-58)])
-    reserved=[]
+    occupied=union(legacy+buildings+doors+[rect(-405,-102,-364,-58),rect(-44,-74,-36,-58)])
+    reserved=fittings
     for j,(p,w) in enumerate(drives):
         begin('LanternRow'+str(j))
         batch('detail')
@@ -614,7 +911,7 @@ def street_life():
             x,z=pt+normal*(w+1.195)*s
             q=Point(x,z)
             if any(q.distance(other)<4.5 for other,_ in drives if other!=p):continue
-            if veh.distance(q)<1.1 or occupied.distance(q)<2 or not pavement.contains(q) or any(g.distance(q)<7 for g in reserved):continue
+            if veh.distance(q)<1.1 or occupied.distance(q)<2 or not pavement.contains(q) or crossings.distance(q)<.74 or any(g.distance(q)<7 for g in reserved):continue
             if any(abs(x-v['at'][0])<1.66 and abs(z-v['at'][2])<6 for k,v in moves.items() if k in quay_catalog):continue
             reserved.append(q)
             with at(x,surface(x,z)+.065,z,theta+s*pi/2):
@@ -622,6 +919,8 @@ def street_life():
                 if i%3==0:light(.69,3.881,0,6.38,.761)
             # The grate follows the tangent. Each cast-iron frame spans one gutter.
             x,z=pt+normal*(w+.132)*s
+            grate=LineString([(x+k*f[0],z+k*f[1]) for k in (-.39,.39)])
+            if veh.distance(grate)<.119:continue
             with at(x,surface(x,z)+.026,z,theta,0,atan2(surface(x+f[0],z+f[1])-surface(x-f[0],z-f[1]),2.)):
                 box(0,0,0,.773,.042,.233,ink,1)
                 for k in range(-6,7):box(k*.056,.024,0,.019,.026,.226,slate,1)
@@ -633,7 +932,9 @@ def street_life():
             (-279,-78,pi/2,'PORTO',0),(-291.2,-51,0,'CINEMA',0),(-332,-86.16,pi/2,'FARO',0),
             (-357,-70,pi,'RIVOLI',0),(-396,-135,.38,'HOTEL',1),(-374,-41,0,'MARINA',0)]:
         pt=Point(x,z)
-        if veh.distance(pt)<.77 or occupied.distance(pt)<1.3 or any(g.distance(pt)<1.6 for g in reserved):continue
+        blade=LineString([(x+s*1.163*cos(yaw),z-s*1.163*sin(yaw)) for s in S])
+        if veh.distance(blade)<.19 or veh.distance(pt)<.77 or occupied.distance(pt)<1.3 or any(g.distance(pt)<1.6 for g in reserved):continue
+        reserved.append(pt)
         with at(x,surface(x,z)+(.061 if pavement.contains(pt) else -.132),z,yaw):
             lathe(0,0,0,[(-.1,.163),(.06,.188),(.27,.138),(.39,.075),(3.31,.068),(3.38,.14),(3.491,.057)],ink,1,16)
             hit(0,1.481,0,.231,2.963,.231)
@@ -653,7 +954,7 @@ def street_life():
         batch('shell')
         other=union([g.buffer(k+1.8) for g,k in drives if g!=p])
         for d in np.arange(4,p.length-3,5.6):
-            if p.length<65 or other.distance(p.interpolate(d))<2:continue
+            if p.length<65 or other.distance(p.interpolate(d))<2 or crossings.distance(p.interpolate(d))<1.53:continue
             for a,b in [(d-1.,d),(d,d+1.)]:
                 v=np.array(p.interpolate(a).coords[0])
                 r=np.array(p.interpolate(b).coords[0])
@@ -666,7 +967,7 @@ def street_life():
 def ecotone():
     # Curving garden boundaries and weathered post-and-rail fences dissolve to
     # clumps of saplings, then to the game's original blue-noise forest.
-    avoid=union([*legacy,*yards,*buildings,pavement,rect(-394,-115,-358,-43),rect(-406,-70,-395,-32)])
+    avoid=union([*legacy,*yards,*buildings,port_houses,pavement,rect(-394,-115,-358,-43),rect(-406,-70,-395,-32)])
     trees=[]
     for j,(x,z,rx,rz) in enumerate([(-435,-207,39,34),(-395,-156,42,43),(-341,-138,46,47),(-260,-132,58,44),
         (-325,-77,45,41),(-252,-68,44,43),(-359,-10,37,44),(-307,19,49,51),(-263,53,43,53),
@@ -721,7 +1022,7 @@ def ecotone():
 def islands():
     # Tree pits fit inside the residual parcels between kerbs. Preserve shop exits
     # and both long sightlines from the pier. All positions are world coordinates.
-    lots=union([*legacy,*buildings,*yards,rect(-394,-112,-363,-46),rect(-411,-99,-393,-32)])
+    lots=union([*legacy,*buildings,*yards,port_houses,rect(-394,-112,-363,-46),rect(-411,-99,-393,-32)])
     voids=rect(-450,-204,-217,82)-union([lots.buffer(1.86),pavement.buffer(.811)])
     deck=union([Point(*v['at'][::2]).buffer(3.91) for k,v in moves.items() if k.startswith('terrace')])
     occupied=[Point(x,z) for v in manifest.values() for x,y,z,*other in v.get('grove',[])]
@@ -762,17 +1063,224 @@ def islands():
                         box(1.259,0,.119,.134,.106,.578,teal,1)
                         hit(1.259,0,.237,.45,.95,.526)
     # Painted tree tubs on the broad plazas. Avoid either side of the door axes.
-    for x,z in [(-411,-146),(-398,-146),(-386,-130),(-395,-119),(-305,14),(-326,14),
+    for x,z in [(-411,-151),(-394,-149),(-386,-130),(-395,-119),(-305,14),(-326,14),
                 (-335,-64),(-343,-64),(-393,-32),(-390,-41),(-375,-40),(-114,-66),
                 (-324,-130),(-342,-129),(-405,-132),(-339,0),(-316,3),(-234,-85)]:
         pt=Point(x,z)
         if not pavement.contains(pt) or veh.distance(pt)<1.66 or lots.distance(pt)<.845:continue
-        if any(pt.distance(g)<3.65 for g in occupied):continue
+        if any(pt.distance(g)<3.65 for g in occupied) or union(doors+fittings).distance(pt)<1.41:continue
         y=surface(x,z)+.067
         mesh.info.setdefault('trees',[]).append([x,y,z,rng.uniform(4.31,6.09),rng.randrange(4)])
         hit(x,y+.671,z,.759,1.37,.759)
     print('Inner gardens',len(trees),len(mesh.info.get('trees',[])))
     save(smooth=True)
+
+def furnish():
+    # Model the whole horizontal envelope, including the parasols, so moving a
+    # lamp or a step at bake time cannot put street furniture in a traffic lane.
+    import courts
+    opts={'Terrace':(3.1,3.1),'Ice':(3.1,3.1),'Board':(.94,.89),'Racks':(2.48,1.44),
+          'Canopy':(5.98,2.91),'Bikeport':(5.98,2.91),'Windowbox':(2.61,.818),
+          'Salon':(3.62,1.61),'Pastry':(2.64,1.51),'Stock':(2.61,.682)}
+    safe=pavement.buffer(-.079)-union([*doors,*facades,crossings,port_houses,
+         veh.buffer(.72),rect(-169,-90,-155,-77),rect(-277,-72.25,-226,-67.75),
+         rect(-401,-38.24,-388,-34),rect(-56,-28.11,-51.31,-17.4),
+         rect(-385,-136.15,-371,-133.72),rect(-399,-114,-395,-98)])
+    safe-=union(fittings).buffer(.659)
+    trees=[Point(x,z) for v in manifest.values() for x,y,z,*a in v.get('trees',[])]
+    safe-=union(trees).buffer(1.36)
+    shapely.prepare(safe)
+    claimed=[]
+    def fit(kind,x,z,angle=0,radius=1.5):
+        w,d=opts[kind]
+        delta=np.array([[-w,-d],[w,-d],[w,d],[-w,d]])@rot(angle)[::2,::2].T*.5
+        for dx,dz in sorted([(i,j) for i in np.arange(-radius,radius+.01,.5)
+                    for j in np.arange(-radius,radius+.01,.5)],key=lambda a:a[0]**2+a[1]**2):
+            g=Polygon(delta+[x+dx,z+dz])
+            if not safe.contains(g) or any(g.distance(a)<.56 for a in claimed):continue
+            heights=[surface(i,j)+.067 for i,j in g.exterior.coords]
+            if max(heights)-min(heights)>(.17 if kind=='Windowbox' else .079):continue
+            pos=[x+dx,surface(x+dx,z+dz)+.067,z+dz]
+            name='Court'+kind
+            if name not in manifest:
+                begin(name,pos,angle)
+                batch('detail')
+                courts.kiosk(kind)
+                save(smooth=True)
+            else:
+                extra=dict(prototype=name,at=pos,yaw=angle)
+                if 'bloom' in manifest[name]:extra['bloom']=manifest[name]['bloom']
+                manifest[name+str(len(claimed))]=extra
+            claimed.append(g)
+            return True
+        return False
+    # Fresh bread by the landing, a sheltered bicycle bay for the mill hands,
+    # outdoor cafe on both sides of its door, a pair of theatre benches.
+    for kind,x,z,a,r in [
+            ('Bikeport',-341,-131,0,5),('Canopy',-411,-123,pi,5),
+            ('Canopy',-384,-43,pi,4),('Canopy',-58,-31,0,3),
+            ('Canopy',-154,-88,pi/2,4),('Bikeport',-318,-64,pi,4),
+            ('Terrace',-342,-56,0,1),('Ice',-332.5,-56,.12,1.5),
+            ('Terrace',-332,-60,.12,1),('Ice',-342,-60,0,1),
+            ('Board',-339.33,-54.16,-2.74,1.5),('Windowbox',-343,-62.68,0,2),
+            ('Windowbox',-332,-62.68,0,2),('Pastry',-325,-62,pi,2),
+            ('Pastry',-380,-39,pi,3),('Terrace',-374,-31,0,3),
+            ('Salon',-379,-23,pi,2),('Racks',-368,-34,pi/2,3),
+            ('Racks',-311,16,pi,2),('Salon',-324,16,pi,2),('Salon',-296,16,pi,2),
+            ('Windowbox',-308,18,pi,2),('Windowbox',-328,18,pi,2),
+            ('Racks',-342,12,pi,2),('Pastry',-352,11,pi,2),
+            ('Stock',-348,-129,0,2),('Stock',-324,-132,.11,2),('Stock',-334,-127,0,2),
+            ('Windowbox',-381,-135,0,2),('Windowbox',-383,-133,0,2),
+            ('Salon',-410,-148,0,2),('Pastry',-399,-145,0,3),('Stock',-414,-155,pi/2,2),
+            ('Salon',-426,-183,1.21,3),('Salon',-314,59,pi,3),('Salon',-310,53,0,3),
+            ('Salon',-162,-91,0,3),('Windowbox',-158,-76,0,2),
+            ('Racks',-55,-16,0,3),('Stock',-52,-30,0,2),
+            ('Salon',-391,-117,.41,2),('Racks',-356,-106,1.57,2)]:
+        fit(kind,x,z,a,r)
+    # Only use one side of a residential gap. Keep a clear through route.
+    for j,e in enumerate(entries):
+        if j%3==0:continue
+        side=(-1)**j
+        x,z=e.point(side*(e.width/2+1.02),-e.depth*.41)
+        fit('Windowbox' if j%4 else 'Salon',x,z,e.yaw+side*pi/2,.5)
+    print('Fitted courts',len(claimed))
+    fittings.extend(claimed)
+
+def planting():
+    # Cultivate landlocked patches. Follow their *actual* outline instead of
+    # dropping rectangular planters across the corners of a tapered street.
+    pockets=[]
+    old_trees=[Point(x,z) for v in manifest.values() for x,y,z,*a in v.get('grove',[])]
+    keep=union([*doors,*fittings,*old_trees,*facades,port_houses,legacy[0],crossings])
+    pads=union(facades)
+    for section in shapely.get_parts(pavement):
+        for ring in section.interiors:
+            patch=Polygon(ring)
+            if patch.area<2 or patch.area>684 or patch.intersects(pads):continue
+            if not limit.contains(patch) or patch.distance(roadbed)<.75:continue
+            pockets.append(patch)
+    # A stone lip and a mulched strip fold the sidewalk edge down into the
+    # planting. Cap height is just below paving so no collision rail is needed.
+    pockets.sort(key=lambda g:g.centroid.x)
+    seq=random.Random(349)
+    for start in range(0,len(pockets),18):
+        begin('Parterre'+str(start))
+        batch('shell')
+        for p in pockets[start:start+18]:
+            inset=p.buffer(-.148,quad_segs=3)
+            soil=inset.buffer(-.583,quad_segs=3)
+            paint(p-inset,.052,'bdab91',7)
+            if inset.is_empty:continue
+            paint(inset-soil,.031,'80674e',20)
+            reveal(inset.boundary,.012,.052,'856942',0)
+            if not soil.is_empty:reveal(soil.boundary,-.27,.031,'67533c',20)
+            # Scatter just inside this strip rather than on the adjacent paving.
+            for arc in shapely.get_parts(p.buffer(-.566,quad_segs=3).boundary):
+                if arc.length<1.37:continue
+                for i,d in enumerate(np.arange(.56,arc.length-.39,1.29)):
+                    pt=arc.interpolate(d)
+                    if seq.random()<.42 or keep.distance(pt)<.89:continue
+                    x,z=pt.coords[0]
+                    size=seq.uniform(.434,.666)
+                    mesh.info.setdefault('bloom',[]).append([x,surface(x,z)+.012,z,size])
+        if mesh.groups:save()
+    print('Edged gardens',len(pockets))
+
+def courtyard_rails():
+    # Masonry piers, capstones and ironwork framing the garden side of the
+    # main alleys. Set back from the walk, never across a doorway or a path.
+    begin('MewsWall')
+    batch('detail')
+    clear=union([pavement,port_houses,*facades,*fittings,*doors,rect(-405,-113,-367,-33)])
+    trunks=union([Point(x,z) for v in manifest.values() for x,y,z,*a in v.get('grove',[])])
+    built=[]
+    for i,e in enumerate(entries):
+        if (i*7)%12>=5 or e.width>11:continue
+        for s in [(-1)**i,-(-1)**i]:
+            x=e.width/2+1.398
+            def side(t):return e.point(s*x,t)
+            axis=LineString([side(.259),side(-e.depth+.442)])
+            if clear.distance(axis)<.28 or trunks.distance(axis)<.87:continue
+            if any(g.distance(axis)<1.78 for g in built):continue
+            built.append(axis)
+            for j in range(4):
+                u=.259-j*(e.depth-.183)/3
+                y=e.street(x*s,u)
+                with at(*world(side(u),y),e.yaw):
+                    panel(0,-.018,0,.348,.712,.348,'a66c52',3)
+                    panel(0,.358,0,.41,.092,.41,'d6b893',7)
+                    lathe(0,.386,0,[(0,.119),(.123,.118),(.174,.066),(.687,.048),(.735,.083),(.778,.043)],teal,1,8)
+                    cyl(0,1.139,0,.094,.048,brass,1,10)
+                if j:
+                    dist=(e.depth-.183)/3
+                    h=(prev+y)*.5
+                    with at(*world(side(u+dist/2),h),e.yaw+pi/2,0,atan2(y-prev,dist)):
+                        box(0,-.11,0,dist,.737,.174,'a4775e',3)
+                        panel(0,.263,0,dist,.071,.226,'d5b59a',7)
+                        for high in [.369,.864,1.016]:
+                            box(0,high,0,dist,.043,.069,teal if high<1 else brass,1)
+                        count=round(dist/.233)
+                        for k in range(1,count):
+                            box(dist*(k/count-.5),.682,0,.027,.654,.027,teal,1)
+                        hit(0,.393,0,dist,1.226,.207)
+                prev=y
+            break
+    print('Garden walls',len(built))
+    if mesh.groups:save()
+
+def world(p,y):return (p[0],y,p[1])
+
+
+def check_clearance(removed):
+    # Test the very same resolved catalogue (including legacy prototypes) as
+    # Quay.build. A thin handrail can miss a sweep down the centre of the road.
+    from itertools import product
+    cat=quay_catalog|old|riva_catalog|manifest
+    signs=np.array(list(product(S,repeat=3)))
+    asphalt=roadbed.buffer(-.002)
+    shapely.prepare(asphalt)
+    violations=[]
+    checked=0
+    for key,site in cat.items():
+        if key in removed or key=='lodge':continue
+        t=moves.get(key,site)
+        pos=np.array(t['at'])
+        basis=rot(t['yaw'])
+        for a in cat[site.get('prototype',key)].get('boxes',[]):
+            center=pos+basis@a[:3]
+            half=np.array(a[12:15])*.5
+            if center[0]-np.linalg.norm(half)>-37:continue
+            axes=basis@np.array(a[3:12]).reshape(3,3).T
+            corners=center+(signs*half)@axes.T
+            shape=shapely.MultiPoint(corners[:,::2]).convex_hull
+            checked+=1
+            if asphalt.intersects(shape):
+                violations.append((key,center.round(2).tolist()))
+    assert not violations,violations[:10]
+    assert len(shapely.get_parts(pavement))==1,'detached pavement'
+    for e in entries:
+        assert pavement.covers(Point(e.toe).buffer(.365)),(e.key,e.toe)
+        assert 0<e.drop/(e.count+1)<.18,(e.key,e.drop)
+    # Test the baked triangles too. Vertical faces have no collision boxes,
+    # so a spurious seam or curb cap would otherwise be invisible to physics.
+    tested=0
+    for key,v in manifest.items():
+        if not key.startswith(('Lanes','Scalinata','MewsWall','Doorsteps','Parterre')):continue
+        for group in v['batches']:
+            with open(dest/(key+'_'+group+'.meshbin'),'rb') as f:
+                def read(dtype):
+                    return np.frombuffer(f.read(int.from_bytes(f.read(4),'little')),dtype)
+                vertices=read('<f4').reshape(-1,3)
+                read('<f4');read('<f4')
+                finish=read('<f4').reshape(-1,2)[:,0]
+                faces=read('<i4').reshape(-1,3)
+            pts=vertices[faces[finish[faces[:,0]]!=8]]
+            probes=np.concatenate([pts.reshape(-1,3),pts.mean(axis=1)])
+            tested+=len(probes)
+            bad=shapely.contains_xy(asphalt,probes[:,0],probes[:,2])
+            assert not bad.any(),(key,group,probes[bad][:4])
+    print('Clearance OK:',checked,'boxes,',tested,'mesh samples,',len(entries),'connected stoops')
+
 
 def assemble():
     lots()
@@ -783,12 +1291,16 @@ def assemble():
     street_life()
     ecotone()
     islands()
+    furnish()
+    planting()
+    courtyard_rails()
     lido.harbour(True)
     riva.marina(False)
     output()
 def output():
     removed=[k for k in old if k.startswith(('boulevard','stop'))]
-    (root/'plan.json').write_text(json.dumps(dict(moves=moves,remove=removed,roads=[list(p.coords) for p,w in drives]),separators=(',',':')))
+    check_clearance(removed)
+    (root/'plan.json').write_text(json.dumps(dict(moves=moves,remove=removed,half_widths=[w for p,w in drives],roads=[list(p.coords) for p,w in drives]),separators=(',',':')))
     protected=union([pavement,*legacy,*yards,rect(-404,-100,-365,-60),rect(-398,-111,-366,-50),rect(-68,-36,-39,-12)])
     x,z=np.meshgrid(np.arange(-512,0)+.5,np.arange(-272,160)+.5)
     shapely.contains_xy(protected.buffer(1.162),x,z).astype('u1').tofile(root/'paved.bin')

@@ -352,7 +352,6 @@ func is_lido_paved(x:float,z:float)->bool:
 		if absf(x+400.)<4.1 and z>=-62. and z< -32.:return true
 		if x>=-445. and x< -396. and absf(z+36.)<4.:return true
 		if absf(x+436.68)<2.5 and z>=-34. and z< -22.:return true
-		if absf(x+162.132)<6.6 and absf(z+77.873)<6.1:return true
 	return false
 
 func is_paved_ground(x:float,z:float)->bool:
@@ -1522,6 +1521,19 @@ func _road_material(kind:String)->ShaderMaterial:
 func _is_town_gateway(id:String)->bool:
 	return id in ["lakeside_s","lakeside_n","tussock_s","tussock_ne","southfield_n","southfield_s"]
 
+# The lakeside walking track crosses several narrow angled alleys. Clipping by
+# just the first centre vertex leaves the leading edge of a strip over the kerb.
+func _trail_hits_paving(a:Dictionary,b:Dictionary)->bool:
+	if minf(a.c.x,b.c.x)>2. or maxf(a.c.x,b.c.x)< -514.:return false
+	if minf(a.c.z,b.c.z)>162. or maxf(a.c.z,b.c.z)< -274.:return false
+	var count=maxi(1,ceili(a.c.distance_to(b.c)))
+	for i in count+1:
+		var t=float(i)/count
+		for part in ["l","c","r"]:
+			var p:Vector3=a[part].lerp(b[part],t)
+			if is_lido_paved(p.x,p.z):return true
+	return false
+
 func _build_roads():
 	for r in roads:
 		var kind=str(r.kind)
@@ -1578,7 +1590,7 @@ func _build_roads():
 		var faces=PackedVector3Array()
 		for i in n-1:
 			var a=rows[i];var b=rows[i+1]
-			if kind=="trail" and is_lido_paved(a.c.x,a.c.z):continue
+			if trail and _trail_hits_paving(a,b):continue
 			var u0=float(a["dist"]);var u1=float(b["dist"])
 			for strip in [[a["l"],b["l"],a["c"],b["c"],0.0,0.5],[a["c"],b["c"],a["r"],b["r"],0.5,1.0]]:
 				var al:Vector3=strip[0];var bl:Vector3=strip[1];var ac:Vector3=strip[2];var bc:Vector3=strip[3]

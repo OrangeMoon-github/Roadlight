@@ -122,6 +122,7 @@ static func build(parent:Node3D):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),false)
 		for shrub in site.get("hedge",[]):
 			VEG.shrub(local,vec(shrub,0),shrub[3])
+		if site.has("bloom"):_plant_border(local,site.bloom)
 		for tree in site.get("trees",[]):
 			VEG.deciduous(local,vec(tree,0),tree[3],int(tree[4]),true)
 		for g in site.get("gardens",[]):
@@ -163,6 +164,34 @@ static func build(parent:Node3D):
 	_build_cloth_flags(district)
 	_build_contact_shadows(catalog,district)
 	return district
+
+# Keep batches local. A garden seen across the bay should not submit all the
+# flowers in the upper town. Large shrubs and low bedding use different LODs.
+static func _plant_border(parent:Node3D,beds:Array)->void:
+	var groups={}
+	for i in beds.size():
+		var bed=beds[i]
+		var p=vec(bed,0)
+		var low=i%3!=0 and beds.size()>8
+		var key=Vector3i(floori(p.x/42.),int(low),floori(p.z/42.))
+		if !groups.has(key):groups[key]=[]
+		var yaw=fposmod(p.x*1.12-p.z*.772+i,TAU)
+		var size=bed[3]*(1.84 if low else 1.)
+		groups[key].append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*size),p))
+	for key in groups:
+		var mm=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		var tint=6 if posmod(key.x-key.z,3) else 4
+		mm.mesh=VEG.wildflowers(tint,true) if key.y else VEG._get_shrub_mesh(posmod(key.x+key.z,3),tint)
+		mm.instance_count=groups[key].size()
+		for i in mm.instance_count:mm.set_instance_transform(i,groups[key][i])
+		var plants=MultiMeshInstance3D.new()
+		plants.multimesh=mm
+		plants.visibility_range_end=52. if key.y else 84.
+		plants.visibility_range_end_margin=5.
+		plants.layers=16
+		if key.y:plants.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(plants)
 
 static func _build_contact_shadows(catalog:Dictionary,district:Node3D)->void:
 	var mat=ShaderMaterial.new()

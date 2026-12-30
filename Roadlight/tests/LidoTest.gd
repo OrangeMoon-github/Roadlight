@@ -17,9 +17,18 @@ func _ready():
 	q.collision_mask=32
 	var gaps=[]
 	var blocked=[]
+	var edge_probe=PhysicsShapeQueryParameters3D.new()
+	var edge_box=BoxShape3D.new()
+	edge_box.size=Vector3(.34,3.62,.38)
+	edge_probe.shape=edge_box
+	edge_probe.collision_mask=32
+	var verge_hits=[]
+	var edge_samples=0
+	var widths=JSON.parse_string(FileAccess.get_file_as_string("res://assets/borgo/plan.json")).half_widths
 	var samples_road=0
 	var lanes=district.get_meta("lanes")
-	for lane in lanes:
+	for route in lanes.size():
+		var lane=lanes[route]
 		var prev=INF
 		for i in range(1,lane.size()):
 			var start_pt=Vector3(lane[i-1][0],0,lane[i-1][1])
@@ -35,10 +44,17 @@ func _ready():
 				if prev!=INF and absf(p.y-prev)>.22:gaps.append(p)
 				prev=p.y
 				samples_road+=1
+				var axis=Basis.looking_at(end_pt-start_pt)
+				for side in [-1.,1.]:
+					var shoulder=p+axis.x*side*(widths[route]-.29)
+					edge_probe.transform=Transform3D(axis,shoulder+Vector3.UP*1.89)
+					if not space.intersect_shape(edge_probe,1).is_empty():verge_hits.append(shoulder)
+					edge_samples+=1
 				q.transform=Transform3D(Basis.looking_at(end_pt-start_pt),p+Vector3.UP*2.26)
 				if !space.intersect_shape(q,1).is_empty():blocked.append(p)
 	check(lanes.size()==12 and samples_road>1400 and gaps.is_empty(),"continuous roads %d samples, gaps="%samples_road+str(gaps.slice(0,6)))
 	check(blocked.is_empty(),"RV body clearance, obstructions="+str(blocked.slice(0,6)))
+	check(edge_samples==2*samples_road and verge_hits.is_empty(),"both road edges %d samples, obstructions="%edge_samples+str(verge_hits.slice(0,5)))
 	blocked.clear()
 	for i in 36:
 		var angle=i*PI/18.

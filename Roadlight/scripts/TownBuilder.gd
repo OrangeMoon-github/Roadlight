@@ -232,7 +232,9 @@ static func _build_lakeside(map:Node3D,t:Dictionary):
 			TownLife.bench(map,Vector3(side*6.25,.06,z),side*PI*.5)
 		for z in range(-87,47,9):
 			if (side<0 and z<-44) or abs(z+22)<6 or abs(z-22)<6 or abs(z+66)<6:continue
-			TownLife.tree(map,Vector3(side*(40.0+sin(z)*1.5),0,z),1.56+.46*cos(z),absi(z)%2)
+			var verge_x=side*(40.0+sin(z)*1.5)
+			if map.is_lido_paved(verge_x,z):continue
+			TownLife.tree(map,Vector3(verge_x,0,z),1.56+.46*cos(z),absi(z)%2)
 	for tp in [[42,220],[34,196],[120,232],[278,232],[300,176],[306,138],[270,236],[44,52],[84,40],[116,44],[128,232],[270,44],[300,108]]:
 		var p=lp(t,tp[0],tp[1])
 		if map.is_paved_ground(p.x,p.z):continue

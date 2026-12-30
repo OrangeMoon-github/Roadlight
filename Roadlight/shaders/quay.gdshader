@@ -124,6 +124,34 @@ void fragment(){
         rough=.482+.146*fibre;
         vec3 tangent=longitudinal?vec3(1,0,0):(n.y>.7?vec3(0,0,1):vec3(0,1,0));
         NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*tangent*fibre*.096);
+    }else if(finish_id==19.){
+        // Two alternating half-bonds of sandblasted stone in a herringbone pattern.
+        // Rotate into the laying direction before evaluating the bevel and joints.
+        mat2 bond=mat2(vec2(.707107,.707107),vec2(-.707107,.707107));
+        vec2 q=bond*p/.236;
+        float blur=length(fwidth(q));
+        float fade=1.-smoothstep(.17,1.24,blur);
+        vec2 id=floor(q);
+        float lane=mod(id.x-id.y,4.);
+        bool vertical=lane>1.5;
+        vec2 edge=fract(q)-.5;
+        if(vertical){
+            edge.y+=lane<2.5?.5:-.5;
+            if(lane<2.5)id.y-=1.;
+        }else{
+            edge.x+=lane<.5?-.5:.5;
+            if(lane>.5)id.x-=1.;
+        }
+        vec2 bevel=smoothstep(vec2(.401),vec2(.49),
+            abs(edge)-(vertical?vec2(0.,.5):vec2(.5,0.))+.017*tooth);
+        vec2 slope=transpose(bond)*(sign(edge)*bevel);
+        grain+=fade*(.123*(hash(id)-.5)-max(bevel.x,bevel.y)*.231);
+        NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*MODEL_NORMAL_MATRIX*vec3(slope.x,0.,slope.y)*.143*fade);
+        rough=.713+.083*tooth;
+    }else if(finish_id==20.){
+        // Fine aggregate with a damp, darker rim inside the edging stones.
+        grain+=.19*(wash(p*41.)-.5)+.094*(wash(p*5.3)-.5);
+        rough=.915;
     }else if(finish_id==18.){
         // Staggered dressed setts. Break up edges, keeping hue variation small.
         vec2 u=p*vec2(3.81,6.1);

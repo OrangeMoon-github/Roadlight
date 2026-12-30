@@ -122,3 +122,22 @@ godot --headless --fixed-fps 60 res://tests/NZMapTest.tscn -- solo
   grade file and the referenced mesh batches.
 * Timber finish 5 follows local X and finish 17 follows local Z on deck
   tops. The separate instanced jetty samples the untransformed unit board.
+
+### Corte street and frontage pass
+
+Use the Borgo bake above. Keep its temporary mesh buffers until the clearance
+check has finished. The bake now fails if an oriented solid crosses the road
+polygon, if a curb face or paving sample is inside the asphalt, or if a stoop
+loses its paved connection. LidoTest also sweeps both shoulders using the
+half-widths in plan.json. The meshes, plan, district and paved mask ship together.
+
+* Extend each open road through its adjoining street or turning court before
+  buffering the curb. Generate outer walls from the public outline and then
+  cut into render tiles. A tile edge must never get an end cap.
+* Store the real door offset and stoop depth on each Entry. Adjust the whole
+  elevation with its trim. Keep the foot of the flight and the service door
+  clear when dressing a parcel. Shared templates live in courts.py.
+* The angular beds are derived from interior pavement rings. Low bedding
+  uses local MultiMesh batches. Finish 19 is herringbone stone, 20 is soil.
+* The west trail is tested across both edges of its strip. Older street
+  links are still authored in district.py in the service neighbourhood.
