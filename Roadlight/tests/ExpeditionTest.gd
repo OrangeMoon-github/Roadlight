@@ -170,6 +170,16 @@ func _ready():
 	var sites={}
 	for item in e.loot.values():sites[item.get("site","")]=true
 	check(!sites.has("") and sites.size()>=10 and sites.has("clinic") and sites.has("boat"),"authored supply sites "+str(sites.keys()))
+	var deliveries={}
+	for l in e.loot.values():
+		if l.has("block"):deliveries[l.block]=deliveries.get(l.block,0)+1
+	check(deliveries.size()>=10,"lakeside delivery blocks "+str(deliveries))
+	var first=e.loot.values()[0]
+	check(e._bearing(first.pos,16.)==Vector2.ZERO,"nearby stock suppresses directional echo")
+	var void_pt=first.pos+Vector3.RIGHT*44.
+	for item in e.loot.values():
+		if item.pos.x+44.>void_pt.x:void_pt=item.pos+Vector3.RIGHT*44.
+	check(e._bearing(void_pt,16.).x<-.8 and e._bearing(void_pt+Vector3.RIGHT*60.,16.)==Vector2.ZERO,"empty scans offer only a short-range bearing")
 	var patrol_ok=e.enemy_ids.size()>=33
 	var launch_ready=false
 	var flanker=false
@@ -190,6 +200,7 @@ func _ready():
 	e._clear_host_world()
 	await tick(2)
 	await check_battle()
+	await check_bash()
 	await check_stealth()
 	# ---------- small item: pick into backpack, drop from backpack, throw into RV ----------
 	var small=null
@@ -859,6 +870,49 @@ func check_battle():
 	e._clear_host_world()
 	e.rng.state=seed_before
 	await tick(2)
+
+func check_bash():
+	var c=w.combat
+	var at=e._ground(Vector2(0.,22.))
+	place_outside(at+Vector3.UP*.04)
+	w.look=Vector2(0.,-.02)
+	c.set_cannon(true)
+	var front=e._spawn_host_enemy("ram",at+Vector3.FORWARD*1.45,false,0,1,false)
+	var behind=e._spawn_host_enemy("ram",at+Vector3.BACK*1.22,false,0,1,false)
+	for bot in [front,behind]:
+		bot.freeze=true
+		bot.set_physics_process(false)
+	await tick(16)
+	var rounds=c.ammo_in_mag
+	var hp=front.hp
+	check(c.cannon_active and c.cannon.rotation.z>.09,"hip carry canted")
+	c.aim_test=true
+	await tick(22)
+	check(c.ads_blend>.99 and absf(c.cannon.rotation.z)<.01,"ADS levels sights")
+	await press(KEY_V)
+	check(c.bash_age<.1 and !c.fire(p) and !c.bash(p) and front.hp==hp,"V winds up with shot and repeat lock")
+	await tick(9)
+	check(front.hp==hp-32. and front.stagger>0. and behind.hp==behind.max_hp and c.ammo_in_mag==rounds,"stock hits only forward target without ammo cost")
+	c.aim_test=false
+	await tick(32)
+	check(front.hp==hp-32. and c.ready(),"recovery never repeats contact")
+	var wall=preload("res://scripts/Geo.gd").wall(w,at+Vector3(0.,1.,-.81),Vector3(2.,2.,.1))
+	await tick(2)
+	c.ammo_in_mag=0
+	c.start_reload()
+	await press(KEY_V)
+	check(!c.reloading and c.resume_reload,"melee interrupts reload")
+	await tick(25)
+	check(front.hp==hp-32. and c.reloading and c.ammo_in_mag==0,"no strike through wall, no instant ammo")
+	wall.queue_free()
+	await tick(16)
+	front.chill()
+	await press(KEY_V)
+	await tick(13)
+	check(front.frost==0. and front.hp==hp-88.,"frost shatter bonus on stock impact")
+	c._on_parts_changed()
+	e._clear_host_world()
+	await tick(3)
 
 func check_stealth():
 	var at=e._ground(Vector2(0.,22.))

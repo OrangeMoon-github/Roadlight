@@ -301,6 +301,15 @@ func _draw_scan_markers(local_peer:int,scale_factor:float):
 	if vp==null:return
 	var vp_size=vp.get_visible_rect().size
 	_reset_xf(scale_factor)
+	var left=run.echo_until-run.phase_age
+	if left>0. and run.echo_dir!=Vector2.ZERO:
+		var right=cam.global_basis.x
+		var east=Vector2(right.x,right.z).normalized()
+		var theta=run.echo_dir.angle()-east.angle()
+		var col=Color("7ee6c9")
+		col.a=smoothstep(0.,.56,left)*(1.-smoothstep(2.43,2.6,left))
+		for i in 2:
+			draw_arc(Vector2.ZERO,53.+i*6.+sin(left*6.)*2.,theta-.24+i*.08,theta+.24-i*.08,18,col,2.5,true)
 	for id in run.scan_marks.keys():
 		var t=float(run.scan_marks[id])
 		if t<=0.0:continue

@@ -79,10 +79,25 @@ func run_host():
 	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
 	check(e.phase==e.COMBAT and e.loot.size()==int(e.profile(0).loot),"host starts instance with %d loot piles"%e.loot.size())
 	check(p1.driving() and p1.inside and p2.inside,"instance entry keeps host driving and client as passenger inside RV")
+	var motion=w._motion_state()
+	var size=var_to_bytes(motion).compress(FileAccess.COMPRESSION_DEFLATE).size()
+	var full=var_to_bytes(e.pack_state()).compress(FileAccess.COMPRESSION_DEFLATE).size()
+	check(w.ground_stock.size()==88 and motion.loot.is_empty() and size<full,"ground stock split off motion stream (%d vs %d bytes)"%[size,full])
 	var entry_hold=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-entry_hold<650:
 		keep_calm(p2,null)
 		await tick(1)
+	# Client sends intent. The host finds the victim and resolves the strike.
+	var practice=e._ground(Vector2(0.,22.))
+	var dummy=e._spawn_host_enemy("ram",practice+Vector3.FORWARD*1.45,false,0,2,false)
+	dummy.freeze=true
+	dummy.set_physics_process(false)
+	var until=Time.get_ticks_msec()+6000
+	while Time.get_ticks_msec()<until and dummy.hp==dummy.max_hp:
+		keep_calm(p2,practice+Vector3.UP*.04)
+		await tick(1)
+	check(dummy.max_hp-dummy.hp==32. and dummy.get_meta("exp_attacker")==p2.peer,"host resolves remote stock strike once")
+	dummy.queue_free()
 	# ---- small item pickup via client action queue ----
 	var small=null
 	for id in e.loot_order:
@@ -223,7 +238,7 @@ func run_host():
 	w.car.global_position=e._exit_pos()
 	for pp in [p1,p2]:
 		pp.inside=true;pp.roof=false;pp.climb=0.0;pp.offset=Vector3(.22,.72,-.18);pp.velocity=Vector3.ZERO;pp.update_pose()
-	await wait_until(func():return e.phase==e.DOCK,10000)
+	await wait_until(func():return e.phase==e.DOCK,20000)
 	check(e.phase==e.DOCK and e._cargo_total()==expected_total,"server holds cargo until sale")
 	expected_bonus=e.stock_value()-e.quota
 	var hold=Time.get_ticks_msec()
@@ -290,6 +305,11 @@ func run_client():
 		if n.has_meta("ring") or n.has_meta("beam") or n.has_meta("core"):no_hl=false
 	check(no_hl,"client loot models have no highlight markers")
 	await wait_until(func():return !p.inside,6000)
+	w.look=Vector2(0.,-.03)
+	await wait_until(func():return w.combat.cannon_active,2500)
+	check(w.combat.bash(p),"client starts predicted stock animation")
+	await wait_until(func():return w.combat.bash_impact>0.,4000)
+	check(w.combat.bash_impact>0.,"client receives confirmed melee impact")
 	w.issue("crouch",0)
 	await wait_until(func():return p.crouched and p.duck>.9,5000)
 	check(p.crouched and p.eye().y-p.global_position.y<1.2,"client receives lowered camera and capsule")
@@ -410,7 +430,7 @@ func run_client():
 	await wait_until(func():return p1!=null and !p1.downed,12000)
 	check(p1!=null and !p1.downed,"client sees host revived by proximity")
 	# reward offer synced + mouse reroll / pick / continue
-	await wait_until(func():return e.phase==e.DOCK,14000)
+	await wait_until(func():return e.phase==e.DOCK,23000)
 	check(e.phase==e.DOCK and e._cargo_count()>0 and e.sales==0,"client sees dock before sale")
 	await wait_until(func():return e.phase==e.REWARD and e.offer.size()==3,14000)
 	check(e.phase==e.REWARD and e.reward_picked==-1 and e.coins==e.last_bonus and e.sales-e.quota==e.last_bonus,"client receives settlement result, wallet and three-card offer")

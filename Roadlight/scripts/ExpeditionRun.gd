@@ -310,6 +310,9 @@ var exit_node:Node3D
 var scan_marks={}
 var scan_cds={}
 var scan_pulses:Array=[]
+var echo_dir=Vector2.ZERO
+var echo_until=0.
+
 var scan_seq:=0
 var rv_scan_timer:=0.0
 var noise_tick:=0.0
@@ -712,7 +715,7 @@ func reset():
 	revive.clear();solo_down.clear();revive_age.clear();dodge_seen.clear()
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	events.clear();quota_hit=false
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	offer.clear();remote_offer.clear();reward_picked=-1;remote_reward_picked=-1
 	vehicles.clear();furniture.clear();remote_vehicles.clear();remote_furniture.clear()
 	remote_scan_pulses.clear();remote_scan_seq=-1
@@ -766,7 +769,7 @@ func begin_run(force_seed:int=-1):
 	defeat_reason=""
 	damage_mult=1.0
 	scan_seq=0
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	events.clear();quota_hit=false
 	for p in w.players.values():
 		if !is_instance_valid(p):continue
@@ -800,7 +803,7 @@ func _prepare_briefing():
 	time_left=time_limit
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	events.clear();quota_hit=false
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	rv_scan_timer=0.0;noise_tick=0.0
 	offer=[];reward_picked=-1
 	active=true
@@ -856,7 +859,7 @@ func _start_instance():
 	extract_t=0.0
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	events.clear();quota_hit=false
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	rv_scan_timer=0.0;noise_tick=0.0
 	offer=[];reward_picked=-1
 	phase=COMBAT
@@ -902,7 +905,7 @@ func _settle_chapter():
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	time_left=0.0
 	extract_t=0.0
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	for p in w.players.values():
 		if !is_instance_valid(p):continue
 		p.downed=false
@@ -974,7 +977,7 @@ func _defeat(reason:String):
 		p.update_pose()
 	revive.clear();solo_down.clear();revive_age.clear()
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	phase=DEFEAT
 	phase_age=0.0
 	view.queue_redraw()
@@ -1002,7 +1005,7 @@ func stop_run():
 	defeat_reason=""
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	events.clear();quota_hit=false
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	offer.clear();reward_picked=-1
 	vehicles.clear();furniture.clear()
 	remote_scan_pulses.clear();remote_scan_seq=-1
@@ -1747,6 +1750,25 @@ func scan_radius(p=null)->float:
 	if p!=null and "veh_scanner" in vehicles:r+=10.0
 	return r
 
+# An empty handheld sweep returns a coarse bearing, never a distant item ID.
+func _bearing(origin:Vector3,radius:float)->Vector2:
+	var nearest=85.
+	var direction=Vector2.ZERO
+	for item in loot.values():
+		if item.state!="world":continue
+		var delta=Vector2(item.pos.x-origin.x,item.pos.z-origin.z)
+		var d=delta.length()
+		if d<=radius:return Vector2.ZERO
+		if d>=nearest or !item.has("site") or item.pos.distance_to(item.approach)>2.:continue
+		direction=Vector2.from_angle(snappedf(delta.angle(),PI/8.))
+		nearest=d
+	return direction
+
+func _receive_echo(pulse):
+	if pulse.size()<5 or pulse[3]!=w.multiplayer.get_unique_id():return
+	echo_dir=pulse[4]
+	echo_until=phase_age+2.6 if echo_dir!=Vector2.ZERO else 0.
+
 func _trigger_scan(p,radius_override:=0.0,free:=false,origin_override=Vector3.ZERO,ignore_cd:=false):
 	if !is_server() or !active or phase!=COMBAT:return false
 	var peer=p.peer if p!=null else -1
@@ -1771,7 +1793,11 @@ func _trigger_scan(p,radius_override:=0.0,free:=false,origin_override=Vector3.ZE
 		if Vector2(lp.x-origin.x,lp.z-origin.z).length()<=radius:
 			scan_marks[id]=maxf(float(scan_marks.get(id,0.0)),dur)
 	scan_seq+=1
-	scan_pulses.append([scan_seq,origin,radius])
+	var pulse=[scan_seq,origin,radius]
+	if p!=null and !free:
+		pulse.append_array([peer,_bearing(origin,radius)])
+		_receive_echo(pulse)
+	scan_pulses.append(pulse)
 	while scan_pulses.size()>4:scan_pulses.pop_front()
 	FX.pulse(w,origin+Vector3.UP*.12,radius,"7ee6c9")
 	if w.audio and w.audio.has_method("cue"):w.audio.cue()
@@ -1949,7 +1975,7 @@ func on_noise(pos:Vector3,radius:float,kind:String=""):
 const BANDS=[
 	{"name":"普通","squads":7,"loot":48,"yield_pct":100,"wake":300.,"speed":1.01,"power":1.32,"interval":36.},
 	{"name":"危险","squads":9,"loot":56,"yield_pct":130,"wake":420.,"speed":1.09,"power":1.51,"interval":28.},
-	{"name":"极危","squads":12,"loot":64,"yield_pct":165,"wake":540.,"speed":1.17,"power":1.72,"interval":21.}
+	{"name":"极危","squads":12,"loot":88,"yield_pct":165,"wake":540.,"speed":1.17,"power":1.72,"interval":21.}
 ]
 
 func risk(i:int)->int:
@@ -2001,6 +2027,10 @@ func _spawn_squads():
 	streak_left=0.
 	var taken=[_entry_pos(),_exit_pos()]
 	var groups=SQUAD_TABLE[risk(stage)]
+	var outskirts={}
+	for supply in loot.values():
+		if supply.has("block"):outskirts[supply.block]=supply.pos
+	var watch_side=rng.randi_range(0,1) if stage==0 else 0
 	for si in patrol_count(stage):
 		var hub=_ground(LAKESIDE_HUBS[si%4] if stage==0 else CENTERS[stage])
 		var radius=108. if stage==0 else 182.
@@ -2008,7 +2038,14 @@ func _spawn_squads():
 		if si<2:
 			hub=_entry_pos().move_toward(_exit_pos(),50.+si*55.)
 			radius=15.
-		var anchor=_safe_spot(hub,4. if si<2 else 21.,radius,27.,taken)
+		# Keep the first two patrols and the port. Six squads now guard
+		# alternating sections of the delivery route rather than open fields.
+		var block=(si-2)*2+watch_side
+		var guard=outskirts.has(block)
+		if guard:
+			hub=outskirts[block]
+			radius=32.
+		var anchor=_safe_spot(hub,4. if si<2 else (9. if guard else 21.),radius,27.,taken)
 		_post_group(anchor,groups[si%groups.size()])
 
 func _post_group(anchor:Vector3,group:Array,investigate=false)->int:
@@ -2764,6 +2801,7 @@ func apply_state(st):
 		var seq=int(pu[0])
 		if seq>remote_scan_seq:
 			remote_scan_seq=seq
+			_receive_echo(pu)
 			if w!=null:FX.pulse(w,(pu[1] as Vector3)+Vector3.UP*.12,float(pu[2]),"7ee6c9")
 	revive={}
 	var rev=st.get("revive",{})
@@ -2774,7 +2812,7 @@ func apply_state(st):
 		if absf(tod-w.desert.day_hour)>.02:
 			w.desert.set_day_cycle_enabled(false)
 			w.desert.set_time_of_day(tod)
-	_sync_loot_rows(st.get("loot",[]))
+	if st.has("loot"):_sync_loot_rows(st.loot)
 	if next_phase==COMBAT:
 		_sync_ghosts(st.get("enemies",[]))
 		_sync_shells(st.get("shells",[]))
@@ -2815,7 +2853,7 @@ func _deactivate_client():
 	offer.clear();reward_picked=-1
 	vehicles.clear();furniture.clear()
 	remote_scan_pulses.clear();remote_scan_seq=-1
-	scan_marks.clear();scan_cds.clear();scan_pulses.clear()
+	scan_marks.clear();scan_cds.clear();scan_pulses.clear();echo_until=0.
 	revive.clear()
 	_restore_time()
 	_reset_players()

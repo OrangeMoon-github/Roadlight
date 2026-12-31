@@ -23,6 +23,60 @@ const YARDS=[
 	[[195,90,"work"],[203,116,"aid"],[192,116,"freight"],[99,94,"freight"]]
 ]
 
+# Each row is a walkable stretch, not a uniform distribution over the map.
+# Rotate the active storefronts within each stretch when a new trip starts.
+const BLOCKS=[
+	["work","Bianca","Albaia","CourtHouse8"],
+	["shop","Garda","Mora"],
+	["signal","Fico","CourtHouse7"],
+	["work","CourtHouse5","residence8","residence9"],
+	["shop","villa0","villa1","villa4","villa5","residence21"],
+	["aid","villa6","villa9","residence20","villa8"],
+	["work","Fonderia","villa2","villa3","villa7"],
+	["freight","villa12","villa13","villa14","villa15","residence14"],
+	["aid","LakesideInnModel","residence27","residence28","residence33"],
+	["freight","residence29","residence30","residence31","residence32","residence13"],
+	["signal","villa10","villa11","residence19"],
+	["shop","residence22","residence23","residence25","residence26","residence35","CourtHouse9"]
+]
+
+static func _fronts(run):
+	var quay=run.w.desert.get_node_or_null("SouthernQuay")
+	if !quay:return []
+	var plan=JSON.parse_string(FileAccess.get_file_as_string("res://assets/borgo/plan.json"))
+	var blocks=[]
+	for index in BLOCKS.size():
+		var row=BLOCKS[index]
+		var options=[]
+		for key in row.slice(1):
+			var wall=quay.get_node_or_null(key)
+			if !wall:continue
+			var slots=[]
+			for side in [-1.,1.]:
+				for x in [2.15,3.42,4.16]:
+					for z in [1.05,1.85]:
+						var slot=Vector3(side*x,0,z)
+						if !_in_lane(plan,wall.to_global(slot)):slots.append(slot)
+			_site(options,wall.global_transform,key,row[0],slots)
+		# Seeded shuffle, independent of the visual effects RNG.
+		for i in range(options.size()-1,0,-1):
+			var j=run.rng.randi_range(0,i)
+			var old=options[i]
+			options[i]=options[j]
+			options[j]=old
+		blocks.append(options)
+	return blocks
+
+static func _in_lane(plan,pos):
+	var point=Vector2(pos.x,pos.z)
+	for i in plan.roads.size():
+		var road=plan.roads[i]
+		for j in range(1,road.size()):
+			var a=Vector2(road[j-1][0],road[j-1][1])
+			var b=Vector2(road[j][0],road[j][1])
+			if Geometry2D.get_closest_point_to_segment(point,a,b).distance_to(point)<plan.half_widths[i]+.48:return true
+	return false
+
 static func _site(sites,frame,tag,pool,slots,indoor=false):
 	sites.append({"frame":frame,"tag":tag,"pool":pool,"slots":slots,"indoor":indoor})
 
@@ -110,34 +164,51 @@ static func _seat(run,site,slot,small,used):
 		if space.intersect_ray(ray).is_empty():return [floor_pt+Vector3.UP*.012,near]
 	return null
 
+static func _stock(run,site,used,block=-1):
+	var rng=run.rng
+	var pool=POOLS[site.pool]
+	while !site.slots.is_empty():
+		var slot=site.slots.pop_at(rng.randi_range(0,site.slots.size()-1))
+		var kind=pool[rng.randi_range(0,pool.size()-1)]
+		var data=run.LOOT_DEFS[kind]
+		var small=data.size=="small"
+		var spot:Variant=_seat(run,site,slot,small,used)
+		if spot==null:continue
+		var value=int(data.value) if small else roundi(rng.randi_range(data.vmin,data.vmax)*run.profile(run.stage).yield_pct*.01)
+		var item=run._make_loot(kind,spot[0],value)
+		item.site=site.tag
+		item.approach=spot[1]
+		item.rot=Vector3.UP*(site.frame.basis.get_euler().y+rng.randf_range(-.24,.24))
+		run.next_loot_id+=1
+		run.loot[item.id]=item
+		run.loot_order.append(item.id)
+		run.loot_nodes[item.id]=run._spawn_loot_node(kind,item.pos,item.rot)
+		used.append(item.pos)
+		if block>=0:item.block=block
+		return true
+	return false
+
 static func populate(run):
 	var sites=catalogue(run.w.desert,run.stage)
 	var remaining=run.profile(run.stage).loot
 	var used=[]
-	var rng=run.rng
-	# Round-robin keeps every district useful. Never fall back to open terrain.
+	# Ring-fence 64 original supplies. Every block gets a first delivery
+	# before any gets a second. Exhausted fronts pass to a nearby frontage.
+	if run.stage==0:
+		var blocks=_fronts(run)
+		for delivery in 3:
+			for i in blocks.size():
+				if remaining<=64:break
+				var options=blocks[i]
+				while !options.is_empty():
+					if _stock(run,options[0],used,i):
+						remaining-=1
+						options.append(options.pop_front())
+						break
+					options.pop_front()
 	while remaining>0:
 		var before=remaining
 		for site in sites:
 			if remaining==0:break
-			var pool=POOLS[site.pool]
-			while !site.slots.is_empty():
-				var slot=site.slots.pop_at(rng.randi_range(0,site.slots.size()-1))
-				var kind=pool[rng.randi_range(0,pool.size()-1)]
-				var data=run.LOOT_DEFS[kind]
-				var small=data.size=="small"
-				var spot:Variant=_seat(run,site,slot,small,used)
-				if spot==null:continue
-				var value=int(data.value) if small else roundi(rng.randi_range(data.vmin,data.vmax)*run.profile(run.stage).yield_pct*.01)
-				var item=run._make_loot(kind,spot[0],value)
-				item.site=site.tag
-				item.approach=spot[1]
-				item.rot=Vector3.UP*(site.frame.basis.get_euler().y+rng.randf_range(-.24,.24))
-				run.next_loot_id+=1
-				run.loot[item.id]=item
-				run.loot_order.append(item.id)
-				run.loot_nodes[item.id]=run._spawn_loot_node(kind,item.pos,item.rot)
-				used.append(item.pos)
-				remaining-=1
-				break
+			if _stock(run,site,used):remaining-=1
 		if before==remaining:break

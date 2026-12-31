@@ -29,6 +29,8 @@ var flux=preload("res://scripts/Flux.gd").new()
 var players={}
 var frame=PackedByteArray()
 var last_build=PackedByteArray()
+var ground_stock=[]
+var stock_revision=-1
 var autosave=0.
 var horn_seen=-1
 var last_station=0
@@ -405,6 +407,8 @@ func finish(reason):
 	supplies.sync_drops([])
 	frame=PackedByteArray()
 	snapshot_id=-1
+	ground_stock=[]
+	stock_revision=-1
 	queued.clear()
 	GameState.reset()
 	show_title()
@@ -444,7 +448,9 @@ func client_ready():
 	if id in players or players.size()>=NetworkManager.CAPACITY:
 		return
 	create_player(id)
+	var previous=stock_revision
 	make_frame()
+	if previous==stock_revision and stock_revision>=0:_send_stock(id)
 	welcome.rpc_id(id,frame,last_build)
 	toast("搭档已上车")
 
@@ -491,11 +497,49 @@ func exp_equip_rpc():
 	if combat!=null:combat.set_cannon(true)
 
 @rpc("authority","call_remote","reliable")
+func bash_confirm(damage:float,killed:bool,point:Vector3):
+	if combat==null or !active:return
+	combat.impact_fx(point,14.,false,Vector3.UP,Color("ffc572"))
+	if combat.cannon_active:
+		combat.bash_feedback()
+		ui.combat_hit(killed,false,damage,"body")
+
+@rpc("authority","call_remote","reliable")
 func exp_kill_confirm(headshot:bool,damage:float,zone:String="body"):
 	if combat!=null and combat.cannon_active:
 		if ui!=null and ui.has_method("combat_hit"):ui.combat_hit(true,headshot,damage,zone)
 		if fps_view!=null:fps_view.kick(.007*fps_view.shake_scale,0.)
 		if audio!=null and audio.has_method("cannon_hit"):audio.cannon_hit(true)
+
+# Ground supplies stay still for minutes. Send them reliably on change,
+# independently of the 20 Hz stream of moving cargo, players and enemies.
+func _send_stock(peer=0):
+	var bytes=var_to_bytes(ground_stock).compress(FileAccess.COMPRESSION_DEFLATE)
+	if peer==0:receive_stock.rpc(stock_revision,bytes)
+	else:receive_stock.rpc_id(peer,stock_revision,bytes)
+
+@rpc("authority","call_remote","reliable")
+func receive_stock(revision:int,bytes:PackedByteArray):
+	if revision<=stock_revision:return
+	ground_stock=bytes_to_var(bytes.decompress_dynamic(131072,FileAccess.COMPRESSION_DEFLATE))
+	stock_revision=revision
+
+func _motion_state():
+	if expedition==null:return {}
+	var state=expedition.pack_state()
+	if !state.has("loot"):return state
+	var fixed=[]
+	var moving=[]
+	for row in state.loot:
+		if row[2]=="world":fixed.append(row)
+		else:moving.append(row)
+	if fixed!=ground_stock or stock_revision<0:
+		ground_stock=fixed
+		stock_revision=order
+		if players.size()>1:_send_stock()
+	state.stock_revision=stock_revision
+	state.loot=moving
+	return state
 
 func make_frame():
 	order+=1
@@ -506,7 +550,7 @@ func make_frame():
 		car.driver,rows,cargo.pack(),grid.pack(),rig.thermal.degrees,car.opened,car.opening,
 		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,0.,
 		car.refinery.opened,utility.production-utility.demand,supplies.dropped,props.pack(),
-		[false,false],rig.thermal.degrees,expedition.pack_state() if expedition!=null else {}]
+		[false,false],rig.thermal.degrees,_motion_state()]
 	var assembly=rig.pack()
 	var build_state=utility.state()
 	for i in [2,4]:build_state[i]=roundf(build_state[i])
@@ -563,7 +607,15 @@ func apply_frame(bytes):
 	for id in players.keys():
 		if id not in live:
 			remove_player(id)
-	if data.size()>24 and expedition!=null:expedition.apply_state(data[24])
+	if data.size()>24 and expedition!=null:
+		var state=data[24]
+		if state.has("stock_revision"):
+			if state.stock_revision==stock_revision:state.loot.append_array(ground_stock)
+			else:
+				# Cross-channel reordering must never erase stock or duplicate a pickup.
+				# Keep the previous items until a matching motion frame arrives.
+				state.erase("loot")
+		expedition.apply_state(state)
 
 func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 	if !axes.is_finite() or !angles.is_finite():
@@ -743,6 +795,9 @@ func act(p,action,cell):
 		return
 	if expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT and action in ["use","drop"]:
 		if expedition.player_action(p,action,cell):return
+	if action=="bash":
+		combat.begin_strike(p)
+		return
 	if action=="crouch":
 		p.toggle_crouch()
 		return
@@ -962,6 +1017,10 @@ func _unhandled_input(e):
 		if pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_Z and !kit.radial and !kit.service_open and !pilot.cook:
 			issue("crouch",0)
 			return
+		if pilot and combat.cannon_active and !kit.radial and !kit.service_open:
+			if (e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_V) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_MIDDLE):
+				combat.bash(pilot)
+				return
 		if pilot and combat.relay.active():
 			if combat.relay.input(e,pilot):return
 		elif pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_K and !kit.held and !kit.radial and !kit.service_open and !(expedition!=null and expedition.active_run()):
@@ -1107,6 +1166,7 @@ func _physics_process(dt):
 			input_state(p,p.axes,q[3],p.running)
 			act(p,q[1],q[2])
 	queued.clear()
+	combat.tick_strikes(dt)
 	if expedition.active_run() and expedition.phase!=expedition.COMBAT:
 		expedition.tick(dt)
 		send_timer+=dt

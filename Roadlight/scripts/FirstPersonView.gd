@@ -304,8 +304,8 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 		pitch_off+=float(car.rotation.x)*tilt_inh
 		roll_off+=float(car.rotation.z)*tilt_inh
 	# combat recoil spring (zero unless a weapon kicked the view)
-	recoil_pitch=lerpf(recoil_pitch,0.0,1.0-exp(-dt*10.0))
-	recoil_yaw=lerpf(recoil_yaw,0.0,1.0-exp(-dt*10.0))
+	recoil_pitch=lerpf(recoil_pitch,0.0,1.0-exp(-dt*14.0))
+	recoil_yaw=lerpf(recoil_yaw,0.0,1.0-exp(-dt*15.0))
 	camera.rotation=Vector3(raw_look.y+pitch_off+recoil_pitch,yaw+recoil_yaw,roll_off)
 	var dodge_pos:=camera.basis.x*(dodge_side_s*0.085*dodge_env)+Vector3(0.0,-0.032*dodge_env,0.0)-camera.basis.z*(dodge_fwd_s*0.055*dodge_env)
 	camera.position=eye_pos+camera.basis.x*bob_side+Vector3(0.0,bob_y+land_y+breath+drive_bob,0.0)+dodge_pos
