@@ -1,0 +1,442 @@
+extends Node
+## Two-process co-op scavenging expedition test (new loop: entry driver, physical cargo, exit zone, mouse gacha).
+## host : godot --headless --fixed-fps 60 --path <proj> res://tests/ExpeditionNetTest.tscn -- host
+## client: godot --headless --fixed-fps 60 --path <proj> res://tests/ExpeditionNetTest.tscn -- client
+var w
+var e
+var host=false
+var failed=false
+const Inventory=preload("res://scripts/Inventory.gd")
+
+func check(ok,msg):
+	if !ok:failed=true
+	print("PASS " if ok else "FAIL ",msg," [",("host" if host else "client"),"]")
+
+func tick(n=1):
+	for i in n:await get_tree().physics_frame
+
+func wait_until(cond:Callable,ms:int=12000)->bool:
+	var t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<ms:
+		if cond.call():return true
+		await tick(1)
+	return bool(cond.call())
+
+func keep_calm(p2=null,pin_pos=null,keep_time:=true):
+	if is_instance_valid(p2) and pin_pos!=null:
+		p2.inside=false
+		p2.roof=false
+		p2.climb=0.0
+		p2.global_position=pin_pos
+		p2.velocity=Vector3.ZERO
+		p2.axes=Vector2.ZERO
+		p2.update_pose()
+	for pp in w.players.values():
+		if !is_instance_valid(pp) or pp.downed:continue
+		pp.life.hp=90.0
+	if keep_time and e!=null and e.active and e.phase==e.COMBAT and !e.hunter_active and e.time_left<120.0:
+		e.time_left=200.0
+	for en in w.combat.enemies:
+		if is_instance_valid(en) and !en.dead:en.attack_cd=maxf(en.attack_cd,.6)
+
+func add_host_cargo(kind:String,value:int,local:Vector3)->void:
+	var l=e._make_loot(kind,Vector3.ZERO,value,"cargo")
+	l.id=e.next_loot_id;e.next_loot_id+=1
+	l.local=local
+	l.pos=w.car.to_global(local)
+	l.rot=Vector3.ZERO
+	e.loot[l.id]=l
+	e.loot_order.append(l.id)
+	e.loot_nodes[l.id]=e._spawn_loot_node(kind,l.pos,l.rot)
+	e._apply_node_state(l,e.loot_nodes[l.id])
+
+func _ready():
+	host="host" in OS.get_cmdline_user_args()
+	SaveSystem.path="user://expnet3_%s_%d.json"%[("host" if host else "client"),OS.get_process_id()]
+	w=preload("res://scenes/Main.tscn").instantiate()
+	add_child(w)
+	w.auto_test=true
+	if host:await run_host()
+	else:await run_client()
+	print("EXPEDITION NET TEST DONE role=",("host" if host else "client")," failed=",failed)
+	get_tree().quit(1 if failed else 0)
+
+func run_host():
+	w.menu("expedition_host")
+	e=w.expedition
+	await wait_until(func():return w.players.size()>=2,15000)
+	check(w.players.size()>=2,"host opened co-op scavenging room and client joined")
+	if w.players.size()<2:return
+	await wait_until(func():return e.active and e.phase==e.ROUTE,6000)
+	var p1=w.players[1]
+	var p2=null
+	for id in w.players.keys():
+		if id!=1:p2=w.players[id]
+	check(p1!=null and p2!=null and p1.driving() and p1.inside and p2.inside and !p2.driving(),"briefing seats host as driver and client inside the RV at the entrance")
+	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5,"RV starts at the entrance road")
+	check(p1.life.items.size()==1 and p1.life.items[0][0]==p1.life.LAUNCHER and p2.life.items.size()==1 and p2.life.items[0][0]==p2.life.LAUNCHER,"both crew start with only the basic launcher")
+	w.issue("exp_choice",0)
+	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
+	check(e.phase==e.COMBAT and e.loot.size()==int(e.CHAPTER_LOOT[0]),"host starts instance with %d loot piles"%e.loot.size())
+	check(p1.driving() and p1.inside and p2.inside,"instance entry keeps host driving and client as passenger inside RV")
+	var entry_hold=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-entry_hold<650:
+		keep_calm(p2,null)
+		await tick(1)
+	# ---- small item pickup via client action queue ----
+	var small=null
+	for id in e.loot_order:
+		if e.loot[id]!=null and String(e.loot[id].size)=="small":small=e.loot[id];break
+	check(small!=null,"host has a small world item")
+	var small_kind=String(small.kind)
+	var small_inv=int(e.LOOT_DEFS[small_kind].inv)
+	var small_pos=small.pos+Vector3(1.0,float(w.desert.height_at(small.pos.x+1.0,small.pos.z)-small.pos.y)+.1,0.0)
+	var got_small=false
+	var t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		keep_calm(p2,small_pos)
+		if !e.loot.has(small.id) and p2.life.has_kind(small_inv):got_small=true;break
+		await tick(1)
+	check(got_small and e._cargo_count()==0 and e.coins==0,"client picks a small item into backpack; it is not counted as car cargo")
+	# ---- client discards small item inside RV -> becomes cargo, still unsettled ----
+	p2.inside=true;p2.roof=false;p2.climb=0.0;p2.offset=Vector3(.2,.72,.5);p2.velocity=Vector3.ZERO;p2.update_pose()
+	var dropped=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<14000:
+		keep_calm(p2,null)
+		if e._cargo_count()>=1 and !p2.life.has_kind(small_inv):dropped=true;break
+		await tick(1)
+	check(dropped and e.coins==0 and e.banked==0,"client discarding inside RV places small item on cargo floor without live settlement")
+	# ---- large item: client carry and throw into RV ----
+	var large=null
+	for id in e.loot_order:
+		if e.loot[id]!=null and String(e.loot[id].state)=="world" and String(e.loot[id].size)=="large":large=e.loot[id];break
+	check(large!=null,"host has a large world item")
+	var large_id=int(large.id)
+	var large_val=int(large.value)
+	var large_pos=large.pos+Vector3(1.0,float(w.desert.height_at(large.pos.x+1.0,large.pos.z)-large.pos.y)+.1,0.0)
+	var carried=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		keep_calm(p2,large_pos)
+		if e.loot.has(large_id) and String(e.loot[large_id].state)=="carried" and int(e.loot[large_id].grabbed)==p2.peer:
+			carried=true;break
+		await tick(1)
+	check(carried,"client E action lifts large item on host")
+	var rv_spot=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z))+0.15,0.0)
+	var tossed=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		keep_calm(p2,rv_spot)
+		if e.loot.has(large_id) and String(e.loot[large_id].state)=="cargo" and e.loot_nodes[large_id].get_parent()==w.car:
+			tossed=true;break
+		await tick(1)
+	check(tossed and e._cargo_count()>=2 and e._cargo_total()>=large_val+int(Inventory.SMALL_VALUE[small_inv]),"client tosses large item into RV; cargo accumulates without settling")
+	# ---- client manual scan ----
+	var scan_loot=null
+	for id in e.loot_order:
+		if e.loot[id]!=null and String(e.loot[id].state)=="world":scan_loot=e.loot[id];break
+	var scan_pos=scan_loot.pos+Vector3(1.0,float(w.desert.height_at(scan_loot.pos.x+1.0,scan_loot.pos.z)-scan_loot.pos.y)+.1,0.0) if scan_loot!=null else rv_spot
+	# guarantee at least one world item stays inside the scan radius even if queued early use actions pick something up
+	var mark_lid=e.next_loot_id;e.next_loot_id+=1
+	var mark_loot=e._make_loot("coil",scan_pos+Vector3(1.6,0.2,0.4),58,"world")
+	mark_loot.id=mark_lid;mark_loot.rot=Vector3.ZERO
+	e.loot[mark_lid]=mark_loot;e.loot_order.append(mark_lid)
+	e.loot_nodes[mark_lid]=e._spawn_loot_node("coil",mark_loot.pos,mark_loot.rot)
+	e.scan_cds.clear();e.scan_marks.clear()
+	var scanned=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<14000:
+		keep_calm(p2,scan_pos)
+		if e.scan_marks.size()>0 and float(e.scan_cds.get(p2.peer,0.0))>0.0:scanned=true;break
+		await tick(1)
+	check(scanned,"client manual scan marks nearby items and starts cooldown on host")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<500:
+		keep_calm(p2,scan_pos)
+		await tick(1)
+	# ---- tyrant spawn + ghost sync ----
+	e.time_left=e.hunter_spawn_time()+.2
+	await wait_until(func():return e.hunter_active,6000)
+	var hunter=e.enemy_ids.get(e.hunter_id)
+	check(e.hunter_active and hunter!=null and is_instance_valid(hunter) and hunter.invincible and hunter.tactics.kind=="tyrant","host spawns invincible tyrant in the final minute")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<900:
+		keep_calm(p2,scan_pos,false)
+		if is_instance_valid(hunter):hunter.attack_cd=.9
+		await tick(1)
+	# ---- host fills stagger threshold -> tyrant knocked down, synced to client ----
+	if is_instance_valid(hunter):
+		hunter.take_hit(hunter.global_position+Vector3(0,1,0),Vector3(0,0,-1),Vector3.ZERO,5.0,200.0,1.0,false)
+	check(is_instance_valid(hunter) and hunter.tyrant_down_t>1.5,"host focused damage fills stagger and knocks the tyrant down")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<750:
+		keep_calm(p2,scan_pos,false)
+		if is_instance_valid(hunter):hunter.attack_cd=.9
+		await tick(1)
+	# ---- host sticky bomb lands by client, syncs puddle + slow debuff ----
+	var sb=preload("res://scripts/StickyBomb.gd").new()
+	w.add_child(sb)
+	var sgy=float(w.desert.height_at(scan_pos.x+.6,scan_pos.z+.6))
+	sb.launch(w,p2.global_position+Vector3(0,2.0,0),Vector3(scan_pos.x+.6,sgy,scan_pos.z+.6))
+	var sticky_synced=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<2600:
+		keep_calm(p2,scan_pos,false)
+		if is_instance_valid(hunter):hunter.attack_cd=.9
+		if p2.stick_t>0.0 and !e.sticky_bombs.is_empty():
+			var bomb=e.sticky_bombs.values()[0]
+			if is_instance_valid(bomb) and bomb.stage==1:sticky_synced=true;break
+		await tick(1)
+	check(sticky_synced and p2.stick_t>=3.0,"host sticky bomb lands near the client and applies slowing debuff")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<650:
+		keep_calm(p2,scan_pos,false)
+		if is_instance_valid(hunter):hunter.attack_cd=.9
+		await tick(1)
+	e._clear_sticky_all()
+	e.time_left=120.0
+	# ---- downed host, client proximity revive ----
+	p1.life.hp=0.0
+	await wait_until(func():return p1.downed,5000)
+	check(p1.downed and e.lives==2,"host down consumes one shared life")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<12000:
+		keep_calm(p2,p1.global_position+Vector3(.45,0,0))
+		if !p1.downed:break
+		await tick(1)
+	check(!p1.downed and e.lives==2,"client proximity revives the host")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<500:
+		keep_calm(p2,null)
+		await tick(1)
+	# ---- exit settlement -> card draw offer ----
+	add_host_cargo("heavy",e.quota+200,Vector3(0,.95,3.0))
+	var expected_total=e._cargo_total()
+	var expected_bonus=expected_total-e.quota
+	w.car.global_position=e._exit_pos()
+	for pp in [p1,p2]:
+		pp.inside=true;pp.roof=false;pp.climb=0.0;pp.offset=Vector3(.22,.72,-.18);pp.velocity=Vector3.ZERO;pp.update_pose()
+	await wait_until(func():return e.phase==e.REWARD,8000)
+	check(e.phase==e.REWARD and e.last_settled==expected_total and e.coins==expected_bonus and e.offer.size()==3,"exit extraction settles cargo and draws three cards on host")
+	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"host overlay switches to mouse selection during card draw")
+	# wait client reroll
+	var coins0=e.coins
+	var offer0=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	await wait_until(func():return e.phase==e.REWARD and e.coins==coins0-e.REROLL_COST and e.reward_picked==-1 and e.offer.size()==3,12000)
+	var offer1=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	check(e.coins==coins0-e.REROLL_COST and e.reward_picked==-1,"client mouse reroll refreshes the card offer on host")
+	var card=e.offer[0].duplicate(true)
+	await wait_until(func():return e.phase==e.REWARD and e.reward_picked==0,12000)
+	check(e.reward_picked==0,"client mouse card click selects card 0 on host")
+	var applied=false
+	match String(card.get("cat","")):
+		"item":
+			applied=p2.life.has_kind(int(card.get("kind",31)))
+		"weapon":
+			applied=String(w.combat.parts.get(card.get("slot"),""))==String(card.get("part",""))
+		"vehicle":
+			applied=card.id in e.vehicles
+		"furniture":
+			applied=card.id in e.furniture
+	check(applied,"selected card reward applies on host (%s · %s)"%[card.get("cat_label"),card.get("name")])
+	await tick(24)
+	await wait_until(func():return e.phase==e.ROUTE and e.stage==1 and e.quota==750,12000)
+	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and p1.driving() and p2.inside,"client mouse continue advances host to chapter 2 briefing at the entrance")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<700:await tick(1)
+	w.issue("exp_leave",0)
+	await wait_until(func():return !e.active,4000)
+	check(!e.active and e.phase==e.OFF and e.loot.is_empty() and e.enemy_ids.is_empty(),"host ends run and clears loot/enemies")
+	check(w.car.exp_turbo==1.0 and e.exit_node==null and e.reward_vis.is_empty(),"host cleans exit beacon, reward visuals and turbo")
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<500:await tick(1)
+	check(w.desert.day_cycle_enabled,"host restored day cycle after leaving")
+
+func run_client():
+	w.menu("join")
+	await wait_until(func():return w.active and w.players.get(multiplayer.get_unique_id())!=null,15000)
+	var my_id=multiplayer.get_unique_id()
+	check(w.active and w.players.get(my_id)!=null,"client joined scavenging room")
+	if !w.active:return
+	e=w.expedition
+	await wait_until(func():return e.active and e.phase==e.ROUTE,12000)
+	var p=w.players.get(my_id)
+	check(e.active and e.phase==e.ROUTE and e.quota==450 and e.lives==3,"client receives briefing state and quota")
+	check(p.inside and !p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"client sits inside the RV at the entrance while host drives")
+	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"client backpack starts with only the basic launcher")
+	check(!w.ui.clock_panel.visible and !w.desert.day_cycle_enabled,"client switches to expedition night UI")
+	await wait_until(func():return e.phase==e.COMBAT and !e.loot.is_empty() and !e.ghosts.is_empty(),12000)
+	check(e.phase==e.COMBAT and e.loot.size()==int(e.CHAPTER_LOOT[0]),"client spawns synced loot visuals (%d)"%e.loot.size())
+	check(e.exit_node!=null and is_instance_valid(e.exit_node),"client builds the exit zone beacon")
+	check(p.inside and !p.driving() and !w.combat.cannon_active,"client stays inside the RV with weapon stowed at entry")
+	var no_hl=true
+	for id in e.loot_nodes.keys():
+		var n=e.loot_nodes[id]
+		if n.has_meta("ring") or n.has_meta("beam") or n.has_meta("core"):no_hl=false
+	check(no_hl,"client loot models have no highlight markers")
+	# small item pickup via E action queue (host may already have removed the target before we poll)
+	var small_inv=0
+	var next_use=0
+	var picked=false
+	var t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		if p.life.items.size()>1:
+			for row in p.life.items:
+				if int(row[0])>=31:small_inv=int(row[0])
+			if small_inv>0:
+				picked=true;break
+		if Time.get_ticks_msec()>=next_use:
+			w.issue("use",0)
+			next_use=Time.get_ticks_msec()+80
+		await tick(1)
+	check(picked and small_inv>0 and e._cargo_count()==0 and e.coins==0,"client picks small item into backpack through host action queue")
+	# client discards it inside RV via inventory command
+	next_use=0
+	var dropped=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		var idx=-1
+		for i in p.life.items.size():
+			if int(p.life.items[i][0])==small_inv:idx=i;break
+		if idx>=0 and Time.get_ticks_msec()>=next_use:
+			var code=Inventory.command(0,0,0,p.life.items[idx],0,0)
+			w.issue("discard",code)
+			next_use=Time.get_ticks_msec()+120
+		if e._cargo_count()>=1 and !p.life.has_kind(small_inv):
+			dropped=true;break
+		await tick(1)
+	check(dropped and e.coins==0 and e.banked==0,"client discards backpack item into RV cargo without immediate settlement")
+	# large item carried + tossed
+	var large_id=-1;var large_inv_kind=""
+	for id in e.loot_order:
+		var l=e.loot[id]
+		if l!=null and String(l.state)=="world" and String(l.size)=="large":
+			large_id=int(id);large_inv_kind=String(l.kind);break
+	check(large_id>=0,"client sees a large loot target")
+	next_use=0
+	var carried=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		if e.loot.has(large_id) and String(e.loot[large_id].state)=="carried" and int(e.loot[large_id].grabbed)==my_id:
+			carried=true;break
+		if Time.get_ticks_msec()>=next_use:
+			w.issue("use",0)
+			next_use=Time.get_ticks_msec()+80
+		await tick(1)
+	check(carried and e.carried_id(my_id)==large_id,"client sees itself carrying the large item")
+	next_use=0
+	var in_car=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<16000:
+		if e.loot.has(large_id) and String(e.loot[large_id].state)=="cargo" and e.loot_nodes.has(large_id) and e.loot_nodes[large_id].get_parent()==w.car:
+			in_car=true;break
+		if Time.get_ticks_msec()>=next_use:
+			w.issue("use",0)
+			next_use=Time.get_ticks_msec()+80
+		await tick(1)
+	check(in_car and e._cargo_count()>=2,"client toss into RV syncs as car cargo attached under the RV")
+	# manual scan
+	next_use=0
+	var scan_ok=false
+	t0=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-t0<14000:
+		if e.scan_marks.size()>0 and float(e.scan_cds.get(my_id,0.0))>0.0:
+			scan_ok=true;break
+		if Time.get_ticks_msec()>=next_use:
+			w.issue("scan",0)
+			next_use=Time.get_ticks_msec()+160
+		await tick(1)
+	check(scan_ok,"client scan action syncs scan marks, pulse and cooldown")
+	# tyrant ghost
+	await wait_until(func():return e.hunter_active,12000)
+	var hg=false
+	for id in e.ghosts.keys():
+		var g=e.ghosts[id]
+		if is_instance_valid(g) and g.invincible and g.tactics.kind=="tyrant":hg=true
+	check(e.hunter_active and hg,"client receives invincible tyrant ghost and warning state")
+	# synced tyrant knockdown state + collapsed pose
+	var down_sync=false
+	var down_deadline=Time.get_ticks_msec()+6500
+	while Time.get_ticks_msec()<down_deadline:
+		for id in e.ghosts.keys():
+			var g=e.ghosts[id]
+			if is_instance_valid(g) and g.invincible and g.tyrant_down_t>0.0 and g.visual!=null and g.visual.rotation.x<-.3:
+				down_sync=true
+				break
+		if down_sync:break
+		await tick(1)
+	check(down_sync,"client sees synced tyrant knockdown timer and collapsed pose")
+	# synced sticky puddle + slow debuff
+	var sticky_client=false
+	var sticky_deadline=Time.get_ticks_msec()+7000
+	while Time.get_ticks_msec()<sticky_deadline:
+		if p.stick_t>0.0:
+			for sid in e.remote_sticky.keys():
+				var rb=e.remote_sticky[sid]
+				if is_instance_valid(rb) and rb.stage==1 and rb.puddle.visible and !rb.orb.visible:
+					sticky_client=true
+					break
+		if sticky_client:break
+		await tick(1)
+	check(sticky_client and p.stick_t>0.0,"client sees synced sticky puddle visuals and its own sticky slow debuff")
+	# host down / revive sync
+	var p1=w.players.get(1)
+	await wait_until(func():return p1!=null and p1.downed and e.lives==2,12000)
+	check(p1!=null and p1.downed and e.lives==2,"client sees host downed and shared life decremented")
+	await wait_until(func():return p1!=null and !p1.downed,12000)
+	check(p1!=null and !p1.downed,"client sees host revived by proximity")
+	# reward offer synced + mouse reroll / pick / continue
+	await wait_until(func():return e.phase==e.REWARD and e.offer.size()==3,14000)
+	check(e.phase==e.REWARD and e.reward_picked==-1 and e.coins==e.last_bonus and e.last_settled-e.quota==e.last_bonus,"client receives settlement result, wallet and three-card offer")
+	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"client card draw enables mouse selection layer")
+	await tick(20)
+	var sc=minf(e.view.size.x/1130.,e.view.size.y/650.)
+	var coins0=e.coins
+	var offer0=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	var rr=e.view._reroll_rect().get_center()
+	var rp=e.view.size*.5+rr*sc
+	var mm=InputEventMouseMotion.new();mm.position=rp;e.view._gui_input(mm)
+	var mb=InputEventMouseButton.new();mb.button_index=MOUSE_BUTTON_LEFT;mb.pressed=true;mb.position=rp;e.view._gui_input(mb)
+	await wait_until(func():return e.coins==coins0-e.REROLL_COST and e.reward_picked==-1,12000)
+	var offer1=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	check(e.coins==coins0-e.REROLL_COST and e.reward_picked==-1,"client mouse reroll works via action queue")
+	var hold_r=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-hold_r<350:await tick(1)
+	var card=e.offer[0].duplicate(true)
+	var c0=e.view._card_rect(0).get_center()
+	var cp=e.view.size*.5+c0*sc
+	var mm2=InputEventMouseMotion.new();mm2.position=cp;e.view._gui_input(mm2)
+	check(e.view.hover_card==0,"client mouse hover highlights a card")
+	var mb2=InputEventMouseButton.new();mb2.button_index=MOUSE_BUTTON_LEFT;mb2.pressed=true;mb2.position=cp;e.view._gui_input(mb2)
+	await wait_until(func():return e.reward_picked==0,12000)
+	check(e.reward_picked==0,"client mouse click selects a card")
+	await tick(6)
+	var applied=false
+	for wait_i in 12:
+		match String(card.get("cat","")):
+			"item":
+				applied=p.life.has_kind(int(card.get("kind",31)))
+			"weapon":
+				applied=String(w.combat.parts.get(card.get("slot"),""))==String(card.get("part",""))
+			"vehicle":
+				applied=card.id in e.vehicles
+			"furniture":
+				applied=card.id in e.furniture
+		if applied:break
+		await tick(2)
+	check(applied,"client sees selected reward applied (%s · %s)"%[card.get("cat_label"),card.get("name")])
+	var hold_p=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-hold_p<350:await tick(1)
+	var cont=e.view._continue_rect().get_center()
+	var csp=e.view.size*.5+cont*sc
+	var mm3=InputEventMouseMotion.new();mm3.position=csp;e.view._gui_input(mm3)
+	var mb3=InputEventMouseButton.new();mb3.button_index=MOUSE_BUTTON_LEFT;mb3.pressed=true;mb3.position=csp;e.view._gui_input(mb3)
+	await wait_until(func():return e.phase==e.ROUTE and e.stage==1 and e.quota==750,12000)
+	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and p.inside and !p.driving(),"client mouse continue enters chapter 2 briefing at the entrance")
+	await wait_until(func():return !e.active,12000)
+	var settle=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-settle<180:await tick(1)
+	check(!e.active and !e.view.visible,"client exits overlay when host ends run")
+	check(e.loot.is_empty() and e.loot_nodes.is_empty() and e.ghosts.is_empty() and e.exit_node==null and e.reward_vis.is_empty(),"client clears loot, ghosts, exit beacon and reward visuals")
+	check(e.view.mouse_filter==Control.MOUSE_FILTER_IGNORE,"client releases modal mouse input on exit")

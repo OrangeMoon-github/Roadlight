@@ -49,7 +49,7 @@ static func chain(c,first,power):
 		var next=null
 		var best=36.
 		for bot in c.enemies:
-			if !is_instance_valid(bot) or bot.dead or bot in hit:continue
+			if !is_instance_valid(bot) or bot.dead or bot in hit or bot.get("invincible")==true:continue
 			var dist=bot.global_position.distance_squared_to(from)
 			if dist<best and visible_from(c.w,from,bot.global_position):
 				best=dist
@@ -67,7 +67,7 @@ static func chain(c,first,power):
 static func pull(c,at,strength):
 	pulse(c.w,at,5.,"ffad57",true)
 	for bot in c.enemies:
-		if !is_instance_valid(bot) or bot.dead:continue
+		if !is_instance_valid(bot) or bot.dead or bot.get("invincible")==true:continue
 		var delta=at-bot.global_position
 		var d=delta.length()
 		if d>=5. or !visible_from(c.w,at,bot.global_position):continue

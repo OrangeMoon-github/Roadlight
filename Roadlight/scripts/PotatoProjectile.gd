@@ -62,7 +62,7 @@ func _vent(at:Vector3,speed:float):
 	var space=get_world_3d().direct_space_state
 	for hit in space.intersect_shape(query,48):
 		var body=hit.collider
-		if !(body is RigidBody3D) or body.freeze or seen.has(body):continue
+		if !(body is RigidBody3D) or body.freeze or seen.has(body) or body.get("invincible")==true:continue
 		seen[body]=true
 		var offset=body.global_position-at
 		var power=clampf(speed*2.,12.,102.)*clampf(1.-offset.length()/3.,0.,1.)
@@ -243,25 +243,41 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3,part=null):
 		if body.dead:
 			_splat(point,true)
 			return
-		# Kinetic damage plus the brittle bonus on the first follow-up.
+		# Kinetic damage (same formula as host). Effects like brittle bonus/chill are
+		# resolved at the host for ghost enemies so both peers stay in sync.
 		var approach=incoming if incoming.length_squared()>linear_velocity.length_squared() else linear_velocity
 		var speed_now:float=approach.length()
 		var dir:Vector3=approach.normalized() if speed_now>.1 else -global_transform.basis.z
 		var kinetic:float=0.5*mass*speed_now*speed_now
 		var damage:float=clampf(kinetic*damage_scale,.6 if head_id=="fries" else 3.,140.)
+		if world!=null and world.expedition!=null and world.expedition.active_run():
+			damage*=clampf(float(world.expedition.damage_mult),0.5,2.5)
+		# momentum transfer follows the projectile's own momentum (mass * velocity)
+		var impulse:Vector3=approach*mass*(.16 if platform=="tide" else .94)
+		var rel:Vector3=body.to_local(point)
+		var drive=part!=null and part.has_meta("drive")
+		var headshot:bool=rel.y>.30 and (part==null or part==body.hull.rotor)
+		if headshot and precision:damage*=1.5
+		if body.get("invincible")==true:
+			if world and world.combat:
+				world.combat.impact_fx(point,speed_now,false,normal)
+			if world and world.audio and world.audio.has_method("cannon_bounce"):world.audio.cannon_bounce(.7)
+			_splat(point,true)
+			return
+		if body.get("network_ghost")==true:
+			var drive_id=String(part.get_meta("drive")) if drive else ""
+			if world and world.expedition!=null:
+				world.expedition.client_fire_hit(body,point,normal,dir,impulse,speed_now,damage,mass,headshot,head_id,platform,payload_id,drive_id)
+			_splat(point,true)
+			return
 		var shattered=body.has_method("shatter") and body.frost>0.
 		if shattered:
 			body.shatter()
 			damage+=24.
 		elif head_id=="brine" and body.has_method("chill"):
 			body.chill()
-		# momentum transfer follows the projectile's own momentum (mass * velocity)
-		var impulse:Vector3=approach*mass*(.16 if platform=="tide" else .94)
-		var rel:Vector3=body.to_local(point)
-		var drive=part!=null and part.has_meta("drive")
 		if drive:body.hull.cut_drive(part.get_meta("drive"))
-		var headshot:bool=rel.y>.30 and (part==null or part==body.hull.rotor)
-		if headshot and precision:damage*=1.5
+		body.set_meta("exp_attacker",world.multiplayer.get_unique_id())
 		body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
 		if platform=="arc":FX.chain(world.combat,body,damage)
 		if payload_id=="mash" and !body.dead and body.has_method("gum_up"):body.gum_up(point)

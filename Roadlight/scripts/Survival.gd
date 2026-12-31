@@ -59,7 +59,8 @@ func tick(dt,temp,running,sleeping):
 	climate=temp
 	var cold=temp<5.
 	var hot=temp>36.
-	food=maxf(0.,food-dt*(.55 if buff>0 else 1.)*(.045+(1.12 if running else 0.)+(.24 if hot else 0.)))
+	# 体力值暂改为独立体力槽（PlayerController.stamina），食物/饥饿数值暂不消耗
+	food=FULL
 	hp=minf(hp,cap())
 	if cold:
 		cold_time+=dt
@@ -69,8 +70,8 @@ func tick(dt,temp,running,sleeping):
 	burning=maxf(0.,burning-dt)
 	if heat_time>=8.:burning=6.
 	if burning>0.:hurt(dt*2.)
-	if cold or hot or food<=0. or burning>0.:
-		hurt(dt*((.48 if cold else .62 if hot else 0.)+(.65 if food<=0. else 0.)))
+	if cold or hot or burning>0.:
+		hurt(dt*((.48 if cold else .62 if hot else 0.)))
 	else:
 		rest+=dt
 		if sleeping:hp=minf(cap(),hp+dt*2.)
@@ -81,6 +82,13 @@ func consume(index,inventory=self):
 	var kind=inventory.items[index][0]
 	var meta=inventory.stats(inventory.items[index])
 	if kind in EQUIPMENT:return false
+	if kind>=31:
+		if kind==35:
+			if hp>=cap():return false
+			hp=minf(cap(),hp+25.)
+			inventory.erase_item(index)
+			return true
+		return false
 	if drink(kind):
 		if food>=FULL-.1 and hp>=cap() and buff>0.:return false
 		food=minf(FULL,food+EFFECT[kind])

@@ -30,6 +30,15 @@ var dot
 var detail
 var saved_button
 var host_continue
+var expedition_panel
+var exp_options=[]
+var left_panel
+var stats_panel
+var clock_panel
+var stamina_bar
+var stamina_hold:=0.0
+var stamina_alpha:=0.0
+var stamina_last:=100.0
 var notes
 var haul_label
 var clock_label
@@ -121,6 +130,26 @@ class HipReticle extends Control:
 		draw_arc(c,radius,0.0,TAU,72,Color(0.03,0.08,0.11,0.58),5.0,true)
 		draw_arc(c,radius,0.0,TAU,72,Color(0.98,0.93,0.80,0.95),2.0,true)
 
+class StaminaBar extends Control:
+	## Transient bottom-centre stamina gauge; visible only while spending/recovering.
+	var ratio:=1.0
+	var alpha:=0.0
+	var exhausted:=false
+	func _draw():
+		if alpha<=0.004:return
+		var w:=220.0
+		var h:=8.0
+		var pos:=Vector2((size.x-w)*.5,(size.y-h)*.5)
+		var bg:=StyleBoxFlat.new()
+		bg.bg_color=Color(0.03,0.08,0.11,0.72*alpha)
+		bg.set_corner_radius_all(4)
+		draw_style_box(bg,Rect2(pos-Vector2(4,4),Vector2(w+8,h+8)))
+		var fill=Color("ffb15c") if exhausted else Color("7ee6c9")
+		var st:=StyleBoxFlat.new()
+		st.bg_color=Color(fill.r,fill.g,fill.b,alpha)
+		st.set_corner_radius_all(3)
+		draw_style_box(st,Rect2(pos,Vector2(maxf(3.0,w*clampf(ratio,0.0,1.0)),h)))
+
 func _ready():
 	UI.preferences()
 	front=layer()
@@ -152,7 +181,7 @@ func _ready():
 		route.draw_line(Vector2(28,244),Vector2(342,244),Color(Mint,.35))
 		for j in 3:route.draw_circle(Vector2(28+j*157,244),3.5,Honey if !j else Mint))
 	options.append(button(front,"单人出发",68,323,318,"solo",true))
-	options.append(button(front,"创建双人房间",68,382,318,"host"))
+	options.append(button(front,"创建联机房间",68,382,318,"host"))
 	address=LineEdit.new()
 	front.add_child(address)
 	address.text="127.0.0.1"
@@ -170,21 +199,36 @@ func _ready():
 	status=label(front,"",68,548,327,38,15,Mint)
 	wait_cancel=button(front,"取消连接",68,398,318,"back")
 	label(front,"湖岸回收线      /      UDP  24680",68,-73,478,37,15,"d1c6ac",0,0,1)
+	expedition_panel=panel(front,-430,112,392,394,Ink,1,0,18)
+	expedition_panel.name="ExpeditionCard"
+	expedition_panel.get_child(0).set_surface(Color(Ink,.86),Honey,20.)
+	label(expedition_panel,"N I G H T   T I D E",26,18,340,26,15,Mint)
+	label(expedition_panel,"夜潮远征",26,44,340,64,42,Honey)
+	label(expedition_panel,"1–4 人联机 PVE 肉鸽 · 共用一台房车",26,106,340,28,16,Cream)
+	label(expedition_panel,"限时搬货 / 出口撤离 / 抽卡改装",26,146,340,26,15,"d1c6ac")
+	label(expedition_panel,"小物件进背包、大物件扔进房车，撤离结算",26,174,340,26,15,"d1c6ac")
+	label(expedition_panel,"F 扫描 · 听觉巡逻 · 最后时刻暴君追猎者",26,202,340,26,15,"d1c6ac")
+	exp_options.append(button(expedition_panel,"单人远征",26,240,340,"expedition_solo",true,19))
+	exp_options.append(button(expedition_panel,"创建远征房间",26,296,340,"expedition_host",false,19))
+	label(expedition_panel,"好友从左侧「直连加入」进入同一远征",26,352,340,24,14,Mint,1)
 	game=layer()
 	UI.appear(game,1.)
 	UI.appear(front,.99)
 	game.add_child(inspector)
 	inspector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var left=panel(game,26,23,296,91,"102833eb")
-	mode=label(left,"",17,8,265,32,18,Honey)
-	title=label(left,"",17,40,260,35,21)
-	var right=panel(game,-385,23,359,59,"102833eb",1)
-	stats=label(right,"",0,0,359,59,18,Cream,1)
-	var clock_panel=panel(game,-538,23,145,34,"102833cc",1,0,17)
-	clock_label=label(clock_panel,"09:00  白昼",0,0,145,34,14,Honey,1)
+	left_panel=panel(game,26,23,296,91,"102833eb")
+	mode=label(left_panel,"",17,8,265,32,18,Honey)
+	title=label(left_panel,"",17,40,260,35,21)
+	left_panel.hide()
+	stats_panel=panel(game,-385,23,359,59,"102833eb",1)
+	stats=label(stats_panel,"",0,0,359,59,18,Cream,1)
+	stats_panel.hide()
+	clock_panel=panel(game,-186,23,150,34,"102833cc",1,0,17)
+	clock_label=label(clock_panel,"09:00  白昼",0,0,150,34,14,Honey,1)
 	haul_label=label(game,"",-385,86,359,28,15,Honey,2,1)
 	haul_label.add_theme_color_override("font_outline_color",Color(Ink))
 	haul_label.add_theme_constant_override("outline_size",5)
+	haul_label.hide()
 	message=label(game,"",-374,97,748,41,21,Mint,1,.5)
 	message.add_theme_color_override("font_outline_color",Color(Ink))
 	message.add_theme_constant_override("outline_size",8)
@@ -209,6 +253,11 @@ func _ready():
 	hip_reticle.visible=false
 	prompt=panel(game,-345,-88,690,59,"102833ed",.5,1)
 	bottom=label(prompt,"",0,0,690,59,18,Cream,1)
+	prompt.hide()
+	stamina_bar=StaminaBar.new()
+	game.add_child(stamina_bar)
+	place(stamina_bar,-120,-74,240,20,.5,1)
+	stamina_bar.hide()
 	detail=label(game,"",-428,-137,856,38,19,"fff7d6",1,.5,1)
 	detail.add_theme_color_override("font_outline_color",Color(Ink))
 	detail.add_theme_constant_override("outline_size",7)
@@ -217,9 +266,10 @@ func _ready():
 	damage_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	damage_veil.color=Color(0.85,0.12,0.08,0.0)
 	damage_veil.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	speed=panel(game,26,-135,212,108,"102833eb",0,1)
-	meter=label(speed,"",16,5,188,57,32,Honey)
+	speed=panel(game,26,-104,196,76,"102833eb",0,1)
+	meter=label(speed,"",14,5,168,46,28,Honey)
 	notes=label(speed,"",16,61,186,36,15)
+	notes.hide()
 	# Sleep time-skip overlay (below pause layer / world map so menus stay on top)
 	sleep_layer=layer()
 	sleep_bg=ColorRect.new()
@@ -455,6 +505,9 @@ func title_mode():
 	front.get_node("RouteMenu").size.y=552. if saved_button.visible else 498.
 	status.position.y=548. if saved_button.visible else 492.
 	status.text=""
+	if expedition_panel!=null:
+		expedition_panel.visible=true
+		for o in exp_options:o.show()
 
 func in_game():
 	UI.window(front,false,.97)
@@ -467,6 +520,9 @@ func in_game():
 	if weapon_panel!=null:UI.window(weapon_panel,false,1.,true)
 	if hip_reticle!=null:hip_reticle.hide()
 	game.show()
+	if expedition_panel!=null:
+		expedition_panel.visible=false
+		for o in exp_options:o.hide()
 
 func waiting():
 	status.text="正在连接房主…"
@@ -475,28 +531,18 @@ func waiting():
 	wait_cancel.show()
 	saved_button.hide()
 	host_continue.hide()
+	if expedition_panel!=null:
+		expedition_panel.visible=false
+		for o in exp_options:o.hide()
 
 func update_game(p,car,grid,count,cargo,camera,dt):
-	var seats="单人" if !NetworkManager.online else ("房主" if multiplayer.is_server() else "搭档")+"  %d/2"%count
 	var station=GameState.nearest_station(car.position)
 	var sdist=GameState.station_distance(car.position)
 	var zone=sdist<GameState.SERVICE_RADIUS
 	var shop=GameState.parked and zone
-	var map_db=preload("res://scripts/MapDB.gd")
-	var town=GameState.town_def(station)
-	mode.text="%s   /   %s"%[seats,"回收站" if zone else ("富矿线" if GameState.scenic else map_db.short_title(GameState.current_map))]
-	if zone:
-		title.text="%s    ·    %s"%[town.name,"停稳" if shop else "减速停车"]
-	else:
-		title.text="最近 %s   %s"%[town.name,("%d m"%roundi(sdist)) if sdist<1000. else ("%.1f km"%(sdist/1000.))]
-	stats.text="燃油  %02d L     /     $ %03d     /     引擎  Lv.%d"%[roundi(GameState.fuel),GameState.credits,GameState.motor]
-	if car.rig:
-		var report=car.rig.weight_report()
-		haul_label.text="载重 %d%%  ·  已用 %d/%d kg  ·  货物余量 %d kg"%[
-			roundi(report.used_ratio*100.),roundi(report.total),roundi(report.rated),roundi(report.cargo_room)]
-		haul_label.add_theme_color_override("font_color",Color("ff8663") if report.used_ratio>1. else Honey)
-		haul_label.visible=true
-	else:haul_label.visible=false
+	left_panel.hide()
+	stats_panel.hide()
+	haul_label.hide()
 	var hud_hidden:bool=(sleep_layer!=null and sleep_layer.visible) or (sleep_pick_layer!=null and sleep_pick_layer.visible)
 	var center_ok:bool=!hud_hidden
 	if hud_hidden:
@@ -543,8 +589,9 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		if mp.has_method("get_clock_text"):clock_label.text=mp.get_clock_text()
 	speed.visible=p.driving()
 	meter.text="%02d  km/h"%roundi(absf(car.speed)*3.6)
-	notes.text=("倒车" if car.speed<-.1 else "前进")+"   /   "+("灯亮" if car.headlights else "灯灭")+"   /   "+("门开" if true in car.opened else "门关")
+	notes.hide()
 	detail.text=""
+	bottom.text=""
 	var control=car.aimed_control(p)
 	var key=control.get("key","")
 	inspector.update_view(camera,p,cargo,grid,control,dt)
@@ -558,6 +605,8 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		if inspector.card.is_empty():detail.text+="    /    %s   耐久 %d%%"%[Cargo.TYPES[k].title,b.hp]
 		if i>=0:detail.text+="    ·    "+("可固定 "+grid.code(i) if grid.fits(i,k,p.turn) else "位置冲突")
 		bottom.text="E 固定    滚轮 旋转    Shift + 滚轮 推拉    右键 投掷    Q 放下"
+		prompt.visible=bottom.text!="" and !hud_hidden
+		detail.visible=detail.text!=""
 		return
 	if key!="":
 		var verb="操作"
@@ -571,20 +620,59 @@ func update_game(p,car,grid,count,cargo,camera,dt):
 		if key in ["side","rear"]:verb="关闭" if car.opened[0 if key=="side" else 1] else "打开"
 		detail.text="E  /  左键      "+verb
 	if p.driving():
-		bottom.text="W 加速    S 刹车或倒车    A D 转向    E 离座    M 地图"
-		if key=="":
-			detail.text="M 打开世界地图   ·   停稳后 N 换路线"
-			if car.in_sand:detail.text="砂石路段 · 减速"
-			if zone:detail.text="S 刹车停稳后离座 · 可直接驶过回收站"
+		if key=="" and car.in_sand:detail.text="砂石路段 · 减速"
 	elif p.inside:
-		bottom.text="T 出售  $%d    车外油箱盖压油    U 升级中控    G 车辆改造    M 地图"%grid.total() if shop else "E 互动    H 小锤    C 接线    G 车辆改造    M 地图    Tab 背包 / 长按轮盘"
-	else:
-		bottom.text="左键 牵引    E 互动    G 车辆改造    V 焊枪    空格 跳跃    M 地图"
-		if key=="":detail.text="房车  %d m    ·    从侧门或后门走上车"%roundi(p.position.distance_to(car.position))
+		pass
 	if inspector.card.has("tire"):
 		detail.text=""
-		bottom.text="车轮检查    /    移动准星查看其他轮胎"
+		bottom.text=""
 	elif inspector.focus!=null:
 		if inspector.focus<0:detail.text="左键 取下"+"    车外压油"
 		elif cargo.goods[inspector.focus].get_meta("holder"):detail.text="搭档正在搬运"
 		else:detail.text=""
+	# transient stamina gauge at bottom centre while consuming/recovering
+	var st=float(p.get("stamina")) if p.get("stamina")!=null else 100.0
+	var stmax=float(p.get("stamina_max")) if p.get("stamina_max")!=null else 100.0
+	var exhausted=bool(p.get("stamina_exhausted")) if p.get("stamina_exhausted")!=null else false
+	if p.downed or hud_hidden:
+		stamina_hold=0.0
+		stamina_alpha=0.0
+	else:
+		if absf(st-stamina_last)>.01:stamina_hold=1.0
+		stamina_last=st
+		if st<stmax-.05 or exhausted:stamina_hold=maxf(stamina_hold,.38)
+		else:stamina_hold=maxf(0.0,stamina_hold-dt)
+		var target=1.0 if stamina_hold>0.0 else 0.0
+		stamina_alpha=move_toward(stamina_alpha,target,dt*3.4)
+		if stamina_bar!=null:
+			stamina_bar.visible=stamina_alpha>.01
+			stamina_bar.ratio=st/maxf(stmax,1.0)
+			stamina_bar.alpha=stamina_alpha
+			stamina_bar.exhausted=exhausted
+			stamina_bar.queue_redraw()
+	if hud_hidden:
+		if prompt!=null:prompt.hide()
+		if detail!=null:detail.hide()
+		if stamina_bar!=null and not p.downed:stamina_bar.visible=false
+
+
+func sync_minimal_hud(expedition_active:bool,force_hide:bool=false)->void:
+	# Runs after all contextual HUD writers each frame. Keeps the screen clean:
+	# contextual prompt/detail only when there is something to say; clock hidden
+	# during expeditions (the run HUD owns its timer/chapter bar).
+	if clock_panel!=null:clock_panel.visible=!expedition_active
+	if inspector!=null:inspector.visible=!expedition_active and !force_hide
+	if expedition_active or force_hide:
+		if prompt!=null:prompt.visible=false
+		if detail!=null:detail.visible=false
+		if message!=null:message.visible=false
+		return
+	var sleeping=(sleep_layer!=null and sleep_layer.visible) or (sleep_pick_layer!=null and sleep_pick_layer.visible)
+	if sleeping:
+		if prompt!=null:prompt.hide()
+		if detail!=null:detail.hide()
+		return
+	var has_bottom=bottom!=null and bottom.text.strip_edges()!=""
+	var has_detail=detail!=null and detail.text.strip_edges()!=""
+	if prompt!=null:prompt.visible=has_bottom
+	if detail!=null:detail.visible=has_detail

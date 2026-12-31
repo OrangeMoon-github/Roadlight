@@ -53,6 +53,8 @@ var hammer
 var world_map
 var fps_view=FirstPersonView.new()
 var combat
+var expedition
+var expedition_requested=false
 var bench_id=-1
 var sleep_skip_active=false
 var sleep_skip_t=0.0
@@ -93,6 +95,7 @@ func _ready():
 	car.impact.connect(func(strength):
 		rig.impact(strength)
 		grid.shock(strength)
+		if expedition!=null and expedition.active_run():expedition.on_car_impact(strength)
 		if !grid.loads.is_empty():toast("车身受到冲击 · 检查货物耐久"))
 	cargo.destroyed.connect(func(id,k,where):
 		for p in players.values():
@@ -106,6 +109,8 @@ func _ready():
 	combat=CombatSystem.new()
 	add_child(combat)
 	combat.setup(self)
+	expedition=preload("res://scripts/ExpeditionRun.gd").new()
+	expedition.setup(combat)
 	editor=preload("res://scripts/BuildEditor.gd").new()
 	editor.world=self
 	add_child(editor)
@@ -160,6 +165,7 @@ func _make_welder(cam):
 
 func show_title():
 	if world_map:world_map.close()
+	if expedition!=null:expedition.reset()
 	if combat!=null:combat.reset()
 	ui.title_mode()
 	fps_view.mark_editor()
@@ -174,7 +180,19 @@ func show_title():
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
 func menu(mode):
+	if !mode.begins_with("expedition_"):expedition_requested=false
 	match mode:
+		"expedition_solo":
+			expedition_requested=true
+			start(false)
+			return
+		"expedition_host":
+			if NetworkManager.host()!=OK:
+				ui.status.text="UDP 24680 已被占用"
+				return
+			expedition_requested=true
+			start(false)
+			return
 		"join":
 			var err=NetworkManager.join(ui.address.text.strip_edges())
 			if err!=OK:
@@ -200,6 +218,9 @@ func menu(mode):
 		"sleep_confirm":_confirm_sleep_choice();return
 		"sleep_cancel":_close_sleep_picker(true);return
 		"arena":
+			if expedition!=null and expedition.active_run():
+				pause_game(false)
+				return
 			pause_game(false)
 			if combat!=null:combat.toggle_arena(players.get(multiplayer.get_unique_id()))
 			return
@@ -283,7 +304,11 @@ func start(load_save=false):
 	var host=create_player(1)
 	if data.has("survivor"):host.life.sync(data.survivor)
 	play()
-	toast("给土豆发射器腾出 3 × 2 格后自动补发" if host.life.launcher_pending else "Tab 背包 · 点击土豆发射器分配收藏键 · 长按 Tab 轮盘 · P 测试场")
+	if expedition_requested and multiplayer.is_server() and expedition!=null:
+		expedition.begin_run()
+	expedition_requested=false
+	if !(expedition!=null and expedition.active_run()) and host.life.launcher_pending:
+		toast("请腾出 3 × 2 格以补发土豆发射器")
 
 func play():
 	_cancel_sleep_skip()
@@ -357,6 +382,7 @@ func pause_game(value):
 func finish(reason):
 	_cancel_sleep_skip()
 	_close_sleep_picker(false)
+	if expedition!=null:expedition.reset()
 	if combat!=null:combat.reset()
 	if world_map:world_map.close()
 	if paused and !NetworkManager.online:PhysicsServer3D.set_active(true)
@@ -387,6 +413,8 @@ func create_player(id):
 	add_child(p)
 	p.setup(id,car,id==multiplayer.get_unique_id())
 	players[id]=p
+	if multiplayer.is_server() and expedition!=null and expedition.active_run():
+		expedition.on_player_joined(p)
 	return p
 
 func remove_player(id):
@@ -437,6 +465,36 @@ func apply_build(bytes:PackedByteArray):
 	car.cabin.restore_contents(data[3])
 	utility.restore(data[1])
 
+@rpc("any_peer","call_remote","reliable")
+func exp_hit_request(id:int,point:Vector3,dir:Vector3,impulse:Vector3,speed:float,damage:float,mass:float,headshot:bool,head_id:String,platform:String,payload_id:String,drive_id:String):
+	if !multiplayer.is_server() or expedition==null:return
+	var peer=multiplayer.get_remote_sender_id()
+	expedition.host_client_hit(peer,id,point,dir,impulse,speed,damage,mass,headshot,head_id,platform,payload_id,drive_id)
+
+@rpc("authority","call_remote","reliable")
+func exp_refund_ammo():
+	if combat!=null:
+		combat.ammo_in_mag=mini(combat.ammo_in_mag+1,int(combat.stats().capacity))
+		combat.reloading=false
+		combat.reload_t=0.0
+
+@rpc("authority","call_remote","reliable")
+func exp_set_time_rpc(hour:float):
+	if desert!=null:
+		desert.set_day_cycle_enabled(false)
+		desert.set_time_of_day(hour)
+
+@rpc("authority","call_remote","reliable")
+func exp_equip_rpc():
+	if combat!=null:combat.set_cannon(true)
+
+@rpc("authority","call_remote","reliable")
+func exp_kill_confirm(headshot:bool,damage:float,zone:String="body"):
+	if combat!=null and combat.cannon_active:
+		if ui!=null and ui.has_method("combat_hit"):ui.combat_hit(true,headshot,damage,zone)
+		if fps_view!=null:fps_view.kick(.007*fps_view.shake_scale,0.)
+		if audio!=null and audio.has_method("cannon_hit"):audio.cannon_hit(true)
+
 func make_frame():
 	order+=1
 	var rows=[]
@@ -446,7 +504,7 @@ func make_frame():
 		car.driver,rows,cargo.pack(),grid.pack(),rig.thermal.degrees,car.opened,car.opening,
 		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,0.,
 		car.refinery.opened,utility.production-utility.demand,supplies.dropped,props.pack(),
-		[false,false],rig.thermal.degrees]
+		[false,false],rig.thermal.degrees,expedition.pack_state() if expedition!=null else {}]
 	var assembly=rig.pack()
 	var build_state=utility.state()
 	for i in [2,4]:build_state[i]=roundf(build_state[i])
@@ -503,6 +561,7 @@ func apply_frame(bytes):
 	for id in players.keys():
 		if id not in live:
 			remove_player(id)
+	if data.size()>24 and expedition!=null:expedition.apply_state(data[24])
 
 func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 	if !axes.is_finite() or !angles.is_finite():
@@ -576,8 +635,6 @@ func check_station():
 	if dist<GameState.SERVICE_RADIUS and GameState.parked and last_station!=index+1:
 		last_station=index+1
 		SaveSystem.save_station(grid,cargo)
-		var town=GameState.town_def(index)
-		toast("%s · 回收站 0%d · 可下车交易或继续探索"%[town.name,index+1])
 
 func adjust_view(p):
 	var angle=Vector2(p.yaw,p.pitch)
@@ -617,11 +674,18 @@ func item_command(p,action,code):
 				note(p,"位置已被占用")
 				return
 		"consume":
+			var use_kind=int(inv.items[index][0])
+			if expedition!=null and expedition.active_run() and inv==p.life and use_kind>=31:
+				expedition.use_small_item(p,index,inv)
+				return
 			if !p.life.consume(index,inv):
 				note(p,"当前无需使用")
 				return
 		"discard":
 			var kind=inv.items[index][0]
+			if expedition!=null and expedition.active_run() and inv==p.life and int(kind)>=31:
+				expedition.drop_backpack_item(p,index,inv)
+				return
 			if !supplies.drop(p,kind):
 				note(p,"附近没有空位，物品已保留")
 				return
@@ -640,6 +704,26 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action=="exp_choice":
+		if expedition!=null:expedition.player_choice(p,cell)
+		return
+	if action=="exp_restart":
+		if expedition!=null:expedition.restart()
+		return
+	if action=="exp_leave":
+		if expedition!=null:expedition.stop_run()
+		return
+	if action=="exp_continue":
+		if expedition!=null:expedition.player_continue(p)
+		return
+	if action=="exp_reroll":
+		if expedition!=null:expedition.player_reroll(p)
+		return
+	if action=="scan":
+		if expedition!=null and expedition.active_run():expedition.player_action(p,"scan",cell)
+		return
+	if expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT and action in ["use","drop"]:
+		if expedition.player_action(p,action,cell):return
 	if action=="dodge":
 		if cell==4:
 			# double-tap Shift: dash along the currently held WASD direction, or forward when idle
@@ -814,6 +898,9 @@ func _unhandled_input(e):
 	if editor and editor.active:
 		editor.handle_input(e)
 		return
+	if active and !paused and expedition!=null and expedition.active_run() and expedition.phase!=expedition.COMBAT:
+		if e is InputEventMouseMotion or e is InputEventMouseButton:
+			return
 	if active and sleep_picker_open:
 		if e is InputEventKey and e.pressed and !e.echo:
 			match e.keycode:
@@ -829,12 +916,17 @@ func _unhandled_input(e):
 			issue("end_grab",0)
 			if combat.charging:combat.release_trigger(combat.local_player())
 		if e is InputEventKey and e.keycode==KEY_E:issue("end_use",0)
+	if active and !paused and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_F and !tablet.opened and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT:
+		issue("scan",0)
+		return
 	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
 	if active and !paused and !tablet.opened:
 		var pilot=combat.local_player()
+		if expedition!=null and expedition.active_run():
+			if e is InputEventKey and e.pressed and !e.echo and expedition.handle_key(e.keycode):return
 		if pilot and combat.relay.active():
 			if combat.relay.input(e,pilot):return
-		elif pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_K and !kit.held and !kit.radial and !kit.service_open:
+		elif pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_K and !kit.held and !kit.radial and !kit.service_open and !(expedition!=null and expedition.active_run()):
 			combat.relay.start(pilot)
 			return
 		elif kit.input_event(e):return
@@ -870,7 +962,9 @@ func _unhandled_input(e):
 				combat.toggle_arena(me)
 			return
 		if e.keycode==KEY_X:
-			if combat.cannon_active:combat.set_cannon(false)
+			if combat.cannon_active:
+				combat.set_cannon(false)
+				combat.exp_manual_stow=true
 			else:toast("Tab 背包 · 点击土豆发射器分配收藏键，再按 1–4 取出")
 			return
 		if e.keycode==KEY_R and combat!=null and combat.cannon_active:
@@ -995,12 +1089,16 @@ func _physics_process(dt):
 	car.cabin.tick(dt,grid)
 	rig.tick(dt)
 	for p in players.values():
+		if expedition!=null and expedition.active_run() and p.downed:continue
 		if combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT:continue
 		var temp=22. if combat.relay.active() else rig.degrees(p)
 		p.life.tick(dt,temp,!p.inside and p.running and p.axes.length()>.1 and p.held<0,p.sleeping)
 		if p.life.hp<=0:
 			if combat.relay.active():
 				combat.relay.end(combat.relay.LOST)
+				continue
+			if expedition!=null and expedition.active_run():
+				expedition.down_player(p)
 				continue
 			utility.cancel_cook(p)
 			p.wire_tool=false
@@ -1017,7 +1115,9 @@ func _physics_process(dt):
 			p.life.burning=0.
 			p.life.food=maxf(30.,p.life.food)
 			p.update_pose()
-			note(p,"体力不支 · 已回到驾驶舱")
+			note(p,"生命耗尽 · 已回到驾驶舱")
+	if expedition!=null and expedition.active_run() and multiplayer.is_server():
+		expedition.tick(dt)
 	if !(editor and editor.active):
 		autosave+=dt
 		if autosave>8.:
@@ -1051,6 +1151,7 @@ func _process(dt):
 		kit.update(p,dt)
 		editor.update_editor(dt)
 		return
+	if expedition!=null:expedition.frame(dt)
 	if transition:
 		fps_view.snap_next()
 		transition=false
@@ -1101,7 +1202,12 @@ func _process(dt):
 	elif combat!=null and combat.cannon_active and !p.hammer:
 		ui.detail.text=combat.hud_status()
 		ui.bottom.text=combat.hud_controls(false)
+	if expedition!=null and expedition.active_run():
+		ui.detail.text=""
+		ui.bottom.text=""
 	if (sleep_skip_active or sleep_picker_open) and ui!=null:ui.hide_sleep_hud()
+	if ui!=null and ui.has_method("sync_minimal_hud"):
+		ui.sync_minimal_hud(expedition!=null and expedition.active_run())
 
 func _format_hour(h:float)->String:
 	return "%02d:%02d"%[int(floor(fposmod(h,24.0)))%24,int(floor(fposmod(h,1.0)*60.0))]

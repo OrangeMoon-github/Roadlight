@@ -31,6 +31,7 @@ var fittings=[]
 var rig
 
 var speed := 0.0
+var exp_turbo:=1.0
 var steer_phi := 0.0
 var yaw_rate := 0.0
 var driver := 0
@@ -68,6 +69,24 @@ func _ready():
 	cover.set_shader_parameter("lens",true)
 	collision_layer = 2
 	collision_mask = 0
+	# High-friction cargo floor mat: cargo bodies rest on layer-16 grip surface
+	# instead of sliding across the smooth cabin shell and damaging themselves.
+	var grip=StaticBody3D.new()
+	grip.name="CargoFloorGrip"
+	grip.collision_layer=16
+	grip.collision_mask=0
+	var gmat=PhysicsMaterial.new()
+	gmat.friction=8.0
+	gmat.bounce=0.0
+	gmat.rough=true
+	grip.physics_material_override=gmat
+	var gcol=CollisionShape3D.new()
+	var gshape=BoxShape3D.new()
+	gshape.size=Vector3(2.1,.04,6.5)
+	gcol.shape=gshape
+	gcol.position=Vector3(0,.68,2.05)
+	grip.add_child(gcol)
+	add_child(grip)
 	# Fixed cab and chassis colliders. The coach shell, walls and doors are
 	# generated dynamically by RVBuild/BuildArt from the installed extensions.
 	for row in [
@@ -404,6 +423,7 @@ func reset_car():
 	refinery.opened=false
 	transform=Transform3D.IDENTITY
 	speed=0.
+	exp_turbo=1.0
 	steer_phi=0.
 	yaw_rate=0.
 	driver=0
@@ -757,7 +777,7 @@ func shock(strength):
 func drive(dt:float,axes:Vector2):
 	controls_tick(dt)
 	impact_wait-=dt
-	var cap=14.+GameState.motor*3.
+	var cap=(14.+GameState.motor*3.)*exp_turbo
 	var util=get_parent().utility
 	cap*=util.factor()
 	if rig:cap/=1.+(rig.overhang.x+rig.overhang.y)*.065
@@ -791,7 +811,7 @@ func drive(dt:float,axes:Vector2):
 			var want_away:=absf(target_speed)>absf(speed)
 			var rate:=0.0
 			if want_away:
-				rate=((4.4 if drive_in>0.0 else 3.4)*maxf(0.35,util.factor()))/mass_factor
+				rate=((4.4 if drive_in>0.0 else 3.4)*maxf(0.35,util.factor())*exp_turbo)/mass_factor
 			else:
 				rate=1.6/(1.0+maxf(0.0,load_ratio)*0.35)
 			speed=move_toward(speed,target_speed,dt*rate)

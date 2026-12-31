@@ -22,6 +22,7 @@ var aiming=false
 var aim_test=false
 var ads_blend=0.0
 var cannon_active=false
+var exp_manual_stow=false
 var cooldown=0.0
 var recoil=0.0
 var flash_t=0.0
@@ -218,6 +219,7 @@ func ready() -> bool:
 
 func set_cannon(on:bool):
 	if on:
+		exp_manual_stow=false
 		if w==null or !w.active or w.paused or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened) or w.tablet.opened:
 			return
 		var p=local_player()
@@ -390,7 +392,8 @@ func update(dt:float):
 		if cannon_active:set_cannon(false)
 		return
 	if cannon_active and p!=null:
-		if !p.life.launcher_ready() or p.held>=0 or p.hammer or p.gear>=0 or p.wire_tool or p.cook or p.driving() or p.sleeping or p.climb!=0.0 or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened):
+		var exp_modal=w.expedition!=null and w.expedition.active and w.expedition.phase!=w.expedition.COMBAT
+		if exp_modal or !p.life.launcher_ready() or p.held>=0 or p.hammer or p.gear>=0 or p.wire_tool or p.cook or p.driving() or p.sleeping or p.climb!=0.0 or p.knockdown_t>0.0 or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened):
 			set_cannon(false)
 	if w.tablet.opened or w.kit.radial or w.kit.service_open or w.paused:
 		cancel_charge()
@@ -476,7 +479,7 @@ func fire(p,pressure:=1.0) -> bool:
 	if ammo_in_mag<=0:
 		start_reload()
 		return false
-	if p.driving() or p.sleeping or p.climb!=0.0 or (w.editor and w.editor.active) or w.tablet.opened:return false
+	if p.driving() or p.sleeping or p.climb!=0.0 or p.knockdown_t>0.0 or (w.editor and w.editor.active) or w.tablet.opened:return false
 	var st=_stats
 	var charged=relay.stored>0.
 	relay.stored=0.
@@ -552,12 +555,16 @@ func fire(p,pressure:=1.0) -> bool:
 	if w.ui and w.ui.has_method("cannon_fire_pulse"):w.ui.cannon_fire_pulse()
 	if p is CharacterBody3D and !p.inside:
 		p.velocity -= base_dir*pressure*(0.45+0.12*float(volley))
+	if w.expedition!=null and w.expedition.active_run():
+		w.expedition.on_noise(spawn_base,46.0,"gun")
 	if ammo_in_mag<=0:start_reload()
 	return true
 
 func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:String="body"):
 	if w==null:return
 	relay.on_hit(enemy,damage,headshot)
+	if w.expedition!=null:
+		w.expedition.on_hit(enemy,damage,headshot,int(enemy.get_meta("exp_attacker",1)))
 	if w.ui and w.ui.has_method("combat_hit"):w.ui.combat_hit(killed,headshot,damage,zone)
 	if w.fps_view and cannon_active:
 		w.fps_view.kick((.007 if killed else .0025)*w.fps_view.shake_scale,0.)
@@ -568,6 +575,8 @@ func register_hit(enemy,pos:Vector3,damage:float,headshot:bool,killed:bool,zone:
 
 func register_kill(enemy):
 	relay.on_kill()
+	if w.expedition!=null:
+		w.expedition.on_kill(enemy,int(enemy.get_meta("exp_attacker",1)))
 	FX.explode(self,enemy)
 
 func enemy_attacked(enemy,target,damage:float=4.0):
@@ -614,6 +623,38 @@ func spawn_enemy_at(feet_pos:Vector3,kind="runner"):
 	e.spawn_pos=feet_pos
 	w.add_child(e)
 	e.global_position=feet_pos+Vector3.UP*.80
+	enemies.append(e)
+	return e
+
+func spawn_ghost_enemy(exp_id:int,kind:String,pos:Vector3,yaw:float,invincible:=false):
+	# Client-side visual/physical proxy for a host-authoritative expedition enemy.
+	# Frozen on layer 64 so local potato sweeps can hit it and forward the hit to host.
+	var e=EnemyBody.new()
+	e.setup(w,kind,1.)
+	e.invincible=invincible
+	if invincible:
+		if e.bar_bg!=null:e.bar_bg.visible=false
+		if e.bar_fill!=null:e.bar_fill.visible=false
+		if e.trail_bar!=null:e.trail_bar.visible=false
+	e.name="ScrapGhost_%d"%exp_id
+	e.network_ghost=true
+	e.freeze=true
+	e.set_physics_process(false)
+	e.set_meta("exp_ghost",true)
+	e.set_meta("exp_id",exp_id)
+	e.collision_layer=64
+	e.collision_mask=0
+	w.add_child(e)
+	e.global_position=pos
+	e.global_rotation=Vector3.ZERO
+	e.visual_yaw=yaw
+	e.ghost_target_pos=pos
+	e.ghost_target_yaw=yaw
+	e.ghost_hp_ratio=1.0
+	if e.tactics!=null:
+		if e.tactics.label!=null:e.tactics.label.visible=false
+		if e.tactics.hint!=null:e.tactics.hint.visible=false
+		if e.tactics.radar!=null:e.tactics.radar.disable()
 	enemies.append(e)
 	return e
 

@@ -7,7 +7,8 @@ const HALF_ANGLE=PI*.3
 const REPORT_TIME=.58
 var scout=false
 var reach=14.
-var radio=10.
+var radio=12.
+var alert_cd=0.0
 var period=2.45
 var age=0.
 var pause_left=0.
@@ -245,12 +246,27 @@ func receive(at,live=false):
 
 func _broadcast():
 	broadcast_count+=1
-	var spot=logic.last_seen
+	share(logic.last_seen,scout)
+	link_cd=.12
+
+# Tell nearby allies about a sighting, sound or alarm.
+func share(at:Vector3,live=false):
+	if source==null or source.world==null or source.world.combat==null:return
 	for ally in source.world.combat.enemies:
 		if !is_instance_valid(ally) or ally==source or ally.dead:continue
+		if ally.tactics==null or ally.tactics.relentless:continue
 		if ally.global_position.distance_squared_to(source.global_position)<=radio*radio:
-			ally.tactics.radar.receive(spot,scout)
-	link_cd=.12
+			ally.tactics.radar.receive(at,live)
+
+# Hearing: a noise wakes an enemy into search mode (radar sweep only while searching),
+# and the enemy relays the bearing to adjacent allies.
+func hear(at:Vector3,live=true):
+	if source==null or source.dead or source.is_queued_for_deletion():return
+	if logic._valid(logic.target):return
+	if alert_cd>0.0:return
+	alert_cd=.85
+	receive(at,live)
+	share(at,live)
 
 func contact(p):
 	logic.target=p
@@ -275,6 +291,7 @@ func disable():
 func observe(dt):
 	reporting=maxf(reporting-dt,0.)
 	link_cd-=dt
+	alert_cd=maxf(alert_cd-dt,0.)
 	signal_ring.visible=reporting>.025 or (scout and logic._valid(logic.target))
 	if signal_ring.visible:
 		var phase=1.-reporting/REPORT_TIME if reporting>0. else fmod(source.hover_phase,PI)/PI
@@ -283,12 +300,20 @@ func observe(dt):
 		signal_ring.transparency=phase*.88
 	received=maxf(received-dt,0.)
 	logic.memory=maxf(logic.memory-dt,0.)
-	if logic._valid(logic.target) and accepts(logic.target,origin(),source.visual_yaw):
+	# A live target is tracked directly (no search scan cone while chasing).
+	if logic._valid(logic.target):
 		logic.memory=4.5
 		logic.last_seen=logic.target.global_position
-		if scout and link_cd<=0.:_broadcast()
+		if moving:stop_wave()
+		hide()
 		return
 	logic.target=null
+	# Idle patrol never projects a scan cone. Sweeps only run while searching
+	# after hearing a noise, receiving an ally report or losing a target.
+	if logic.memory<=0.0:
+		if moving:stop_wave()
+		hide()
+		return
 	if !moving:
 		pause_left-=dt
 		if pause_left>0.:return

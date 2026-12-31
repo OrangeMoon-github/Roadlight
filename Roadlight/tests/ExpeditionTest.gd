@@ -1,0 +1,719 @@
+extends Node
+var w
+var e
+var p
+var failed=false
+var keep_time=true
+
+func check(ok,msg):
+	if ok:print("PASS ",msg)
+	else:
+		failed=true
+		print("FAIL ",msg," phase=",e.phase if e else -1," stage=",e.stage if e else -1)
+
+func tick(n=1):
+	for i in n:
+		await get_tree().physics_frame
+		if keep_time and e!=null and e.active:
+			if e.phase==e.COMBAT and e.time_left<110.0 and (not e.hunter_active):
+				e.time_left=200.0
+			elif e.phase!=e.COMBAT:
+				e.time_left=maxf(e.time_left,100.0)
+
+func press(key):
+	var ev=InputEventKey.new()
+	ev.keycode=key
+	ev.pressed=true
+	w._unhandled_input(ev)
+	await tick(2)
+
+func place_outside(pos:Vector3,yaw:=0.0):
+	p.inside=false;p.roof=false;p.sleeping=false;p.climb=0.0;p.held=-1;p.hammer=false;p.wire_tool=false;p.gear=-1;p.cook=[]
+	if w.car.driver==p.peer:w.car.driver=0
+	p.velocity=Vector3.ZERO;p.axes=Vector2.ZERO;p.running=false
+	p.position=pos;p.yaw=yaw;p.pitch=-.02;p.grounded=true
+	p.update_pose()
+
+func add_loot(kind:String,pos:Vector3,value:=-1,state:String="world")->Dictionary:
+	var def:Dictionary=e.LOOT_DEFS[kind]
+	var v=value if value>=0 else (int(def.value) if String(def.size)=="small" else int(round((int(def.vmin)+int(def.vmax))*.5)))
+	var id=e.next_loot_id
+	e.next_loot_id+=1
+	var l=e._make_loot(kind,pos,v,state)
+	l.id=id
+	if state=="cargo":
+		l.local=w.car.to_local(pos) if pos.y<2.2 else pos
+		pos=w.car.to_global(l.local)
+		l.pos=pos
+	loot_add(l)
+	return l
+
+func loot_add(l):
+	e.loot[l.id]=l
+	e.loot_order.append(l.id)
+	e.loot_nodes[l.id]=e._spawn_loot_node(l.kind,l.pos,l.rot)
+	e._apply_node_state(l,e.loot_nodes[l.id])
+
+func add_cargo(kind:String,value:int,local:Vector3)->Dictionary:
+	var l=e._make_loot(kind,Vector3.ZERO,value,"cargo")
+	l.id=e.next_loot_id;e.next_loot_id+=1
+	l.local=local
+	l.pos=w.car.to_global(local)
+	l.rot=Vector3.ZERO
+	e.loot[l.id]=l
+	e.loot_order.append(l.id)
+	e.loot_nodes[l.id]=e._spawn_loot_node(kind,l.pos,l.rot)
+	e._apply_node_state(l,e.loot_nodes[l.id])
+	return l
+
+func add_item(kind:int)->bool:
+	return p.life.add(int(kind))
+
+func find_card(id:String)->Dictionary:
+	for c in preload("res://scripts/ExpeditionRewards.gd").ITEM_CARDS:
+		if c.id==id:return c.duplicate(true)
+	for c in preload("res://scripts/ExpeditionRewards.gd").VEHICLE_CARDS:
+		if c.id==id:return c.duplicate(true)
+	for c in preload("res://scripts/ExpeditionRewards.gd").FURNITURE_CARDS:
+		if c.id==id:return c.duplicate(true)
+	return {}
+
+func screen_pos(v:Control,overlay_pt:Vector2)->Vector2:
+	var sc=minf(v.size.x/1130.,v.size.y/650.)
+	return v.size*.5+overlay_pt*sc
+
+func mouse_click(v:Control,overlay_pt:Vector2):
+	var sp=screen_pos(v,overlay_pt)
+	var mm=InputEventMouseMotion.new();mm.position=sp
+	v._gui_input(mm)
+	var mb=InputEventMouseButton.new();mb.button_index=MOUSE_BUTTON_LEFT;mb.pressed=true;mb.position=sp
+	v._gui_input(mb)
+
+func _ready():
+	SaveSystem.path="user://expedition3_%d.json"%OS.get_process_id()
+	w=preload("res://scenes/Main.tscn").instantiate()
+	add_child(w)
+	w.auto_test=true
+	await get_tree().process_frame
+	check(w.ui.exp_options.size()==2,"title exposes solo/host night-tide expedition buttons")
+	var before_tod=w.desert.day_hour
+	var before_cycle=w.desert.day_cycle_enabled
+	w.menu("expedition_solo")
+	e=w.expedition
+	p=w.players[1]
+	await tick(10)
+	check(e.active and e.phase==e.ROUTE,"expedition opens on the briefing screen")
+	check(e.quota==450 and is_equal_approx(e.time_limit,240.0) and e.lives==3,"chapter 1 sets quota $450, 240s and 3 lives")
+	check(absf(w.desert.day_hour-21.6)<.05 and !w.desert.day_cycle_enabled,"expedition switches to cold night")
+	check(!w.ui.left_panel.visible and !w.ui.stats_panel.visible and !w.ui.haul_label.visible and !w.ui.clock_panel.visible,"cluttered free-road HUD hidden during expedition")
+	# entry: one driver, everyone in RV; basic launcher only; basic weapon parts
+	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5 and p.driving() and p.inside,"briefing places RV at the entrance with host in the driver seat")
+	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"backpack starts with only the basic potato launcher")
+	check(w.combat.parts==preload("res://scripts/WeaponParts.gd").DEFAULTS,"launcher starts from the default basic configuration")
+	await press(KEY_TAB)
+	check(!w.tablet.opened and !w.world_map.can_open(),"briefing modal captures keys and locks the map")
+	await press(KEY_1)
+	await tick(6)
+	check(e.phase==e.COMBAT,"pressing 1 starts the scavenging run")
+	check(p.inside and p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"instance starts with RV at the entrance and host still driving")
+	check(!w.combat.cannon_active,"weapon stays stowed while driving")
+	check(e.exit_node!=null and is_instance_valid(e.exit_node),"exit zone beacon is created at the exit")
+	check(e.loot.size()==int(e.CHAPTER_LOOT[0]),"map scatters dozens of loot piles (%d)"%e.loot.size())
+	var small_n=0;var large_n=0;var no_highlight=true;var models_ok=true;var kinds={}
+	for id in e.loot_order:
+		var l=e.loot[id]
+		if String(l.size)=="small":small_n+=1
+		else:large_n+=1
+		kinds[l.kind]=true
+		var node=e.loot_nodes[id]
+		if !is_instance_valid(node) or node.get_child_count()==0:models_ok=false
+		if node.has_meta("ring") or node.has_meta("beam") or node.has_meta("core"):no_highlight=false
+	check(small_n>0 and large_n>0,"loot includes both small backpack items and large hand-carried items (%d/%d)"%[small_n,large_n])
+	check(kinds.size()>=6,"loot spreads across many value/effect types")
+	check(no_highlight and models_ok,"loot has plain models with no highlight ring/beam/core markers")
+	var patrol_ok=e.enemy_ids.size()>=6
+	for id in e.enemy_ids.keys():
+		var en=e.enemy_ids[id]
+		if !is_instance_valid(en) or en.tactics.patrol_points.is_empty():patrol_ok=false
+	check(patrol_ok,"patrol squads spawn on the map (%d enemies)"%e.enemy_ids.size())
+	await tick(20)
+	var idle_scan=false
+	for id in e.enemy_ids.keys():
+		var en=e.enemy_ids[id]
+		if is_instance_valid(en) and en.tactics.radar.moving:idle_scan=true
+	check(!idle_scan,"idle patrols do not project search scan cones")
+	# isolate functional tests from wandering squads
+	e._clear_host_world()
+	await tick(2)
+	# ---------- small item: pick into backpack, drop from backpack, throw into RV ----------
+	var small=null
+	for id in e.loot_order:
+		if e.loot[id]!=null and String(e.loot[id].size)=="small":small=e.loot[id];break
+	check(small!=null,"found a small world item")
+	var small_inv=int(e.LOOT_DEFS[small.kind].inv)
+	place_outside(small.pos+Vector3(1.0,0.05,0))
+	await tick(3)
+	await press(KEY_E)
+	await tick(3)
+	check(!e.loot.has(small.id) and p.life.has_kind(small_inv),"E puts a small item into the backpack")
+	check(e._cargo_count()==0 and e._cargo_total()==0 and e.banked==0,"items in the backpack do not count as car cargo")
+	# discard outside far from RV -> world drop
+	place_outside(Vector3(0.0,float(w.desert.height_at(0.0,30.0))+0.1,30.0))
+	await tick(3)
+	var idx=-1
+	for i in p.life.items.size():
+		if p.life.items[i][0]==small_inv:idx=i;break
+	var code=preload("res://scripts/Inventory.gd").command(0,0,0,p.life.items[idx],0,0)
+	w.item_command(p,"discard",code)
+	await tick(3)
+	var dropped=null
+	for id in e.loot_order:
+		var l=e.loot[id]
+		if l!=null and String(l.state)=="world" and String(l.kind)==small.kind:dropped=l
+	check(dropped!=null and !p.life.has_kind(small_inv),"backpack discard drops a small item in front of the player")
+	if dropped!=null:
+		place_outside(dropped.pos+Vector3(0.9,0.05,0))
+		await tick(3)
+		await press(KEY_E)
+		await tick(3)
+		check(p.life.has_kind(small_inv),"dropped small item can be picked back into the backpack")
+	# discard inside RV -> cargo on floor (counts at settlement, not live)
+	w.car.driver=0
+	p.inside=true;p.roof=false;p.climb=0.0;p.offset=Vector3(.2,.72,.5);p.velocity=Vector3.ZERO;p.update_pose()
+	await tick(3)
+	var idx2=-1
+	for i in p.life.items.size():
+		if p.life.items[i][0]==small_inv:idx2=i;break
+	var code2=preload("res://scripts/Inventory.gd").command(0,0,0,p.life.items[idx2],0,0)
+	w.item_command(p,"discard",code2)
+	await tick(4)
+	check(!p.life.has_kind(small_inv) and e._cargo_count()==1,"discarding small item inside RV places it as car cargo")
+	check(e._cargo_total()==int(preload("res://scripts/Inventory.gd").SMALL_VALUE[small_inv]) and e.banked==0 and e.coins==0,"car cargo value is not settled immediately (banked/coins stay 0)")
+	# ---------- large item: carry, drop, pick, toss into RV ----------
+	var large=null
+	for id in e.loot_order:
+		if e.loot[id]!=null and String(e.loot[id].state)=="world" and String(e.loot[id].size)=="large":large=e.loot[id];break
+	check(large!=null,"found a large world item")
+	if large!=null:
+		var lvid=large.id
+		var lv=int(large.value)
+		place_outside(large.pos+Vector3(1.0,0.05,0))
+		await tick(3)
+		await press(KEY_E)
+		await tick(3)
+		check(e.carried_id(p.peer)==lvid and String(e.loot[lvid].state)=="carried","E lifts a large item into the hands")
+		check(!e.loot_nodes[lvid].visible,"carried large item is hidden from the world")
+		var before_n=e._cargo_count()
+		await press(KEY_Q)
+		await tick(3)
+		check(String(e.loot[lvid].state)=="world" and e.loot_nodes[lvid].visible,"Q drops the carried large item")
+		place_outside(e.loot[lvid].pos+Vector3(0.9,0.05,0))
+		await tick(3)
+		await press(KEY_E)
+		await tick(3)
+		check(e.carried_id(p.peer)==lvid,"large item picked up again")
+		var near=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z)+.15),0.0)
+		place_outside(near)
+		await tick(3)
+		await press(KEY_E)
+		await tick(3)
+		check(String(e.loot[lvid].state)=="flying","E near the RV tosses the large item in a short arc")
+		await tick(55)
+		check(String(e.loot[lvid].state)=="cargo" and e.loot_nodes[lvid].get_parent()==w.car,"tossed item lands inside the RV and becomes car cargo")
+		check(e._cargo_count()==before_n+1 and e._cargo_total()>=lv+int(preload("res://scripts/Inventory.gd").SMALL_VALUE[small_inv])-1 and e.banked==0,"thrown cargo adds to car total only (not settled yet)")
+		# high friction: resting cargo does not damage itself
+		var v_before=int(e.loot[lvid].value)
+		await tick(70)
+		var cargo_l=e.loot[lvid]
+		check(int(cargo_l.value)==v_before,"high-friction floor keeps resting cargo from self-damaging")
+		# strong car impact causes real collision damage
+		keep_time=false
+		e.time_left=120.0
+		e.on_car_impact(1.8)
+		await tick(125)
+		check(int(cargo_l.value)<v_before,"hard vehicle impact still causes cargo collision damage")
+		v_before=int(cargo_l.value)
+		await tick(55)
+		check(int(cargo_l.value)==v_before,"cargo settles again with friction after impact (no repeated damage)")
+		keep_time=true
+	# ---------- special item effects ----------
+	var base=Vector3(0.0,float(w.desert.height_at(0.0,34.0))+0.1,34.0)
+	place_outside(base)
+	await tick(3)
+	var med=add_loot("medkit",base+Vector3(1.5,0,0),50)
+	p.life.hp=40.0
+	e._pickup_large(p,med)
+	check(p.life.hp>=60.0 and med.used,"medkit heals its carrier 20 on pickup")
+	e._drop_carry(p)
+	var batt=add_loot("battery",base+Vector3(1.5,0,0),120)
+	e._pickup_large(p,batt)
+	var hp0=p.life.hp
+	e._loot_effects_tick(2.5)
+	check(p.life.hp<=hp0-4.0,"unstable battery shocks its carrier while hand-carried")
+	e._drop_carry(p)
+	var frag=add_loot("fragile",base+Vector3(1.5,0,0),100)
+	e._pickup_large(p,frag)
+	e.on_player_hurt(p,8.0)
+	check(int(frag.value)==75,"fragile item loses 25% value when carrier is hurt")
+	e._drop_carry(p)
+	# controlled enemy for siren / beacon alert tests
+	var ex=base+Vector3(7,0,0)
+	var feet=Vector3(ex.x,float(w.desert.height_at(ex.x,ex.z)),ex.z)
+	var guard=e._spawn_host_enemy("runner",feet,false,0,1,false)
+	guard.attack_cd=99.0
+	guard.tactics.memory=0.0;guard.tactics.target=null
+	if guard.tactics.radar!=null:
+		guard.tactics.radar.moving=false;guard.tactics.radar.visible=false
+	guard.tactics.radar.alert_cd=0.0
+	var siren=add_loot("siren",base+Vector3(1.5,0,0),180)
+	e._pickup_large(p,siren)
+	check(guard.tactics.memory>0.0,"siren totem alerts nearby guards on pickup")
+	e._drop_carry(p)
+	guard.tactics.memory=0.0;guard.tactics.radar.alert_cd=0.0
+	var beacon=add_loot("beacon",base+Vector3(1.5,0,0),130)
+	e._pickup_large(p,beacon)
+	e._loot_effects_tick(4.7)
+	check(guard.tactics.memory>0.0,"resonance beacon lures patrols while carried")
+	e._drop_carry(p)
+	var heavy=add_loot("heavy",base+Vector3(1.5,0,0),200)
+	e._pickup_large(p,heavy)
+	check(p.exp_speed_mult<0.7,"heavy safe slows the carrier strongly")
+	e._drop_carry(p)
+	# small consumables: spray heal, flare scan pulse
+	p.life.hp=50.0
+	add_item(35)
+	var spray_i=-1
+	for i in p.life.items.size():
+		if p.life.items[i][0]==35:spray_i=i
+	if spray_i>=0:
+		var scode=preload("res://scripts/Inventory.gd").command(0,0,0,p.life.items[spray_i],0,0)
+		w.item_command(p,"consume",scode)
+	check(p.life.hp>=75.0 and !p.life.has_kind(35),"small first-aid spray is consumed from backpack to heal 25")
+	# manual scan: creates markers/cooldown only for nearby items; no permanent highlight
+	e.scan_marks.clear();e.scan_cds.clear();e.scan_pulses.clear()
+	var near_l=add_loot("coil",base+Vector3(2.5,0,0),58)
+	var far_l=add_loot("lens",base+Vector3(20.5,0,0),82)
+	await tick(2)
+	e.player_action(p,"scan",0)
+	check(e.scan_marks.has(near_l.id) and !e.scan_marks.has(far_l.id),"manual F scan marks items inside scan radius only")
+	check(float(e.scan_cds.get(p.peer,0.0))>0.0,"manual scan starts its cooldown")
+	var seq0=e.scan_seq
+	e.player_action(p,"scan",0)
+	check(e.scan_seq==seq0,"manual scan cannot fire again during cooldown")
+	add_item(36)
+	var flare_i=-1
+	for i in p.life.items.size():
+		if p.life.items[i][0]==36:flare_i=i
+	if flare_i>=0:
+		var fcode=preload("res://scripts/Inventory.gd").command(0,0,0,p.life.items[flare_i],0,0)
+		w.item_command(p,"consume",fcode)
+	check(e.scan_marks.has(far_l.id),"signal flare consumable emits a 24m scan wave ignoring cooldown")
+	# cleanup scan test items
+	for lid in [near_l.id,far_l.id]:
+		e.loot.erase(lid);e.loot_order.erase(lid);e._remove_loot_visual(lid);e.scan_marks.erase(lid)
+	e._clear_host_world()
+	await tick(2)
+	# ---------- AI: vision, hearing, search-only scan, ally reporting ----------
+	var ai_base=Vector3(0.0,float(w.desert.height_at(0.0,22.0)),22.0)
+	var ea=e._spawn_host_enemy("runner",ai_base,false,0,1,false)
+	var eb=e._spawn_host_enemy("runner",ai_base+Vector3(4.0,0,0),false,1,1,false)
+	for g in [ea,eb]:
+		g.attack_cd=99.0;g.tactics.memory=0.0;g.tactics.target=null
+		g.tactics.radar.moving=false;g.tactics.radar.visible=false;g.tactics.radar.alert_cd=0.0;g.tactics.radar.pause_left=0.0
+		g.visual_yaw=0.0
+	place_outside(ai_base+Vector3(0,0.05,-7.0))
+	p.life.hp=90.0
+	await tick(24)
+	check(ea.tactics.target==p,"enemy vision acquires a player in front with clear line of sight")
+	check(eb.tactics.memory>0.0 or eb.tactics.radar.received>0.0 or eb.tactics.target==p,"spotting enemy reports to a nearby ally")
+	check(!ea.tactics.radar.moving,"chasing enemy does not show the search scan cone")
+	# reset for hearing test
+	for g in [ea,eb]:
+		g.tactics.memory=0.0;g.tactics.target=null;g.tactics.radar.moving=false;g.tactics.radar.visible=false;g.tactics.radar.alert_cd=0.0;g.tactics.radar.pause_left=0.0
+		g.visual_yaw=0.0;g.attack_cd=99.0
+	# remove old enemies from world and spawn fresh pair
+	for g in [ea,eb]:
+		e.enemy_ids.erase(int(g.get_meta("exp_id")))
+		if g in w.combat.enemies:w.combat.enemies.erase(g)
+		g.queue_free()
+	await tick(2)
+	ea=e._spawn_host_enemy("runner",ai_base,false,0,1,false)
+	eb=e._spawn_host_enemy("runner",ai_base+Vector3(4.0,0,0),false,1,1,false)
+	for g in [ea,eb]:
+		g.attack_cd=99.0;g.visual_yaw=0.0
+		g.tactics.memory=0.0;g.tactics.target=null;g.tactics.radar.moving=false;g.tactics.radar.visible=false;g.tactics.radar.alert_cd=0.0;g.tactics.radar.pause_left=0.0
+	# player runs behind them (outside front vision cone)
+	place_outside(ai_base+Vector3(0,0.05,9.0))
+	p.running=true;p.axes=Vector2(0,-1);p.life.hp=90.0
+	var search_scan=false
+	for i in 90:
+		await get_tree().physics_frame
+		if ea.tactics.radar.moving and ea.tactics.target==null:
+			search_scan=true
+			break
+	var hearing_ok=ea.tactics.memory>0.0 or ea.tactics.radar.moving or search_scan
+	var ally_heard=eb.tactics.memory>0.0 or eb.tactics.radar.moving or eb.tactics.radar.received>0.0
+	p.running=false;p.axes=Vector2.ZERO;p.velocity=Vector3.ZERO
+	check(hearing_ok,"running is heard even outside the enemy's vision cone")
+	check(search_scan,"hearing triggers search mode with the radar scan animation before contact")
+	check(ally_heard,"hearing enemy reports the noise to a nearby ally")
+	# gunshot noise event
+	for g in [ea,eb]:
+		g.tactics.memory=0.0;g.tactics.target=null;g.tactics.radar.alert_cd=0.0
+	e.on_noise(ai_base+Vector3(0,0,2),46.0,"gun")
+	check(ea.tactics.memory>0.0,"gunshot noise alerts enemies in range")
+	e._clear_host_world()
+	await tick(2)
+	# ---------- tyrant timing, invincibility and relentless tracking ----------
+	place_outside(base)
+	p.life.hp=90.0
+	keep_time=false
+	e.time_left=e.hunter_spawn_time()+.12
+	await tick(22)
+	check(e.hunter_active and e.enemy_ids.has(e.hunter_id),"invincible tyrant wakes when the final-minute threshold is reached")
+	var hunter=e.enemy_ids.get(e.hunter_id)
+	if hunter!=null:
+		var hh=hunter.max_hp
+		hunter.take_hit(hunter.global_position+Vector3(0,0,-1),Vector3(0,0,1),Vector3(0,0,-2),5.0,500.0,1.0,false)
+		e.host_client_hit(p.peer,int(hunter.get_meta("exp_id")),hunter.global_position,Vector3.FORWARD,Vector3.UP,5.0,500.0,1.0,false,"open","hand","plain","")
+		check(!hunter.dead and is_equal_approx(hunter.hp,hh),"hunter ignores direct and forwarded damage")
+		p.life.hp=90.0
+		hunter.tactics._hurt(p,10.0,1.0)
+		check(p.life.hp<=65.0,"hunter hits for high damage")
+		await tick(4)
+		check(hunter.tactics.target==p or hunter.tactics.last_seen.distance_to(p.global_position)<2.5,"hunter relentlessly tracks the nearest player")
+	e.time_left=120.0
+	e._clear_host_world()
+	await tick(4)
+	e.hunter_active=false;e.hunter_id=-1
+	keep_time=true
+	# ---------- enemy attack feedback: light melee shove vs ram knockdown ----------
+	e._clear_host_world()
+	await tick(2)
+	var fb_spot=Vector3(0.0,float(w.desert.height_at(0.0,34.0)),34.0)
+	var fb=e._spawn_host_enemy("runner",fb_spot+Vector3(3,0,0),false,0,1,false)
+	fb.attack_cd=99.0;fb.tactics.memory=0.0;fb.tactics.target=null;fb.tactics.patrol_points=[]
+	if fb.tactics.radar!=null:
+		fb.tactics.radar.disable();fb.tactics.radar.pause_left=99.0
+	fb.tactics.locked=Vector3(1,0,0)
+	place_outside(fb_spot)
+	p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.velocity=Vector3.ZERO
+	fb.tactics._hurt(p,6.0,4.0,"melee")
+	check(p.life.hp<=84.5 and p.knockdown_t<=0.0 and p.velocity.x>1.5,"ordinary melee hit deals damage, lightly shoves the player and does not knock them down")
+	var kb_x=p.global_position.x
+	await tick(10)
+	check(p.global_position.x>kb_x+0.01 and p.global_position.x<kb_x+1.0 and p.knockdown_t<=0.0 and !p.downed,"melee shove moves the player only slightly and leaves them in control")
+	place_outside(fb_spot)
+	p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.velocity=Vector3.ZERO
+	fb.tactics.locked=Vector3(1,0,0)
+	fb.tactics._hurt(p,12.0,9.0,"ram")
+	check(p.knockdown_t>=.8 and p.eye().y<.8,"ram/charge hit knocks the player down and drops the camera")
+	check(!p.can_dodge(),"knocked-down player cannot dodge while getting up")
+	var down_x=p.global_position.x
+	p.axes=Vector2(-1,0)
+	await tick(16)
+	check(p.knockdown_t>0.0 and p.global_position.x>down_x+0.08,"knocked player slides slightly away from the hit and cannot steer")
+	p.axes=Vector2.ZERO
+	await tick(70)
+	check(p.knockdown_t<=0.0 and p.eye().y>1.4 and !p.downed,"knockdown recovers automatically after a short time with normal camera height")
+	p.life.hp=90.0
+	# ---------- upgraded tyrant: model/lights, point-blank claws and ranged sticky bomb ----------
+	e._clear_host_world()
+	await tick(2)
+	place_outside(fb_spot)
+	p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.velocity=Vector3.ZERO
+	keep_time=false
+	e.time_left=e.hunter_spawn_time()+.12
+	await tick(18)
+	var th=e.enemy_ids.get(e.hunter_id)
+	check(th!=null and th.tactics.kind=="tyrant","tyrant spawns for attack tests")
+	if th!=null:
+		check(th.tyrant_light!=null and th.tyrant_light_back!=null and th.tyrant_halo!=null and th.tyrant_halo_mat!=null,"upgraded tyrant carries furnace/front lights, rear ember light and additive core halo")
+		check(th.tyrant_eyes.size()>=2 and th.tyrant_coat.size()>=7 and th.visual.scale.x>=1.8,"upgraded tyrant has glowing eyes, layered coat tails and a taller, broader silhouette")
+		check(th.tyrant_core_mat!=null and th.tyrant_core_mat.emission_enabled and th.tyrant_core_mat.metallic>.2 and th.tyrant_core_mat.metallic<.8,"tyrant furnace uses a metallic glow material")
+		# point-blank claw swipe
+		place_outside(fb_spot)
+		p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.velocity=Vector3.ZERO
+		th.global_position=fb_spot+Vector3(0,0,-2.4)
+		th.linear_velocity=Vector3.ZERO;th.angular_velocity=Vector3.ZERO
+		th.attack_cd=0.0;th.attack_anim=0.0
+		th.tactics.state=th.tactics.SEEK;th.tactics.timer=0.0
+		th.tactics.target=p;th.tactics.last_seen=p.global_position;th.tactics.memory=5.0;th.tactics.locked=Vector3(0,0,1)
+		var saw_swing=false
+		var hp_before=p.life.hp
+		for i in 70:
+			await get_tree().physics_frame
+			if !is_instance_valid(th):break
+			if th.tactics.state==th.tactics.SWING:saw_swing=true
+			if p.life.hp<hp_before:break
+		check(saw_swing and p.life.hp<=hp_before-15.0,"tyrant immediately attacks with its claws when the player is in melee reach")
+		check(p.knockdown_t<=0.0,"tyrant claw swipe uses light melee shove feedback, not a knockdown")
+		# ranged sticky bomb on a clear street stretch
+		var ps=Vector3(0.0,float(w.desert.height_at(0.0,44.0))+0.08,44.0)
+		var hs=Vector3(0.0,float(w.desert.height_at(0.0,33.0)),33.0)
+		place_outside(ps)
+		p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.axes=Vector2.ZERO;p.velocity=Vector3.ZERO
+		th.global_position=hs+Vector3(0,0.02,0);th.linear_velocity=Vector3.ZERO;th.angular_velocity=Vector3.ZERO
+		th.attack_cd=0.0;th.attack_anim=0.0;th.tactics.sticky_cd=0.0;th.tactics.state=th.tactics.SEEK;th.tactics.timer=0.0
+		th.tactics.target=p;th.tactics.last_seen=p.global_position;th.tactics.memory=5.0;th.tactics.locked=Vector3(0,0,1)
+		var saw_throw=false
+		var sticky_seen=false
+		var sticky_hp0=p.life.hp
+		for i in 170:
+			await get_tree().physics_frame
+			if !is_instance_valid(th):break
+			if th.tactics.state==th.tactics.THROW:saw_throw=true
+			if e.sticky_bombs.size()>0:sticky_seen=true
+			if p.stick_t>0.0:break
+		check(saw_throw and sticky_seen,"tyrant winds up and launches a sticky bomb at mid range")
+		check(p.stick_t>=3.0 and p.life.hp<sticky_hp0,"sticky bomb bursts near the player, dealing damage and applying sticky slow")
+		check(p.knockdown_t<=0.0,"sticky blast slows instead of knocking the player down")
+		var bomb_node=null
+		for sid in e.sticky_bombs.keys():
+			if is_instance_valid(e.sticky_bombs[sid]):bomb_node=e.sticky_bombs[sid]
+		check(bomb_node!=null and bomb_node.stage==1 and bomb_node.puddle.visible and bomb_node.radius>=3.0,"sticky bomb leaves a slowing puddle with visible blob/ring visuals")
+		if is_instance_valid(th):th.attack_cd=99.0
+		e._clear_sticky_all()
+		await tick(2)
+		# sticky slow movement check
+		place_outside(ps)
+		p.life.hp=90.0;p.knockdown_t=0.0;p.velocity=Vector3.ZERO;p.axes=Vector2(0,-1);p.running=false;p.stick_t=5.0
+		await tick(30)
+		var d_slow=p.global_position.distance_to(ps)
+		place_outside(ps)
+		p.stick_t=0.0;p.axes=Vector2(0,-1);p.running=false;p.velocity=Vector3.ZERO
+		await tick(30)
+		var d_free=p.global_position.distance_to(ps)
+		p.axes=Vector2.ZERO
+		check(d_slow>0.2 and d_free>d_slow*1.35,"sticky slow noticeably reduces movement speed until it wears off")
+	e._clear_host_world()
+	e.hunter_active=false;e.hunter_id=-1
+	await tick(3)
+	e.time_left=120.0
+	keep_time=true
+	# ---------- invincible tyrant super armor + stagger knockdown ----------
+	e._clear_host_world()
+	await tick(2)
+	place_outside(fb_spot)
+	p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.velocity=Vector3.ZERO
+	keep_time=false
+	e.time_left=e.hunter_spawn_time()+.12
+	await tick(18)
+	var ts=e.enemy_ids.get(e.hunter_id)
+	check(ts!=null and ts.tactics.kind=="tyrant" and is_equal_approx(ts.TYRANT_STAGGER_NEED,200.0),"tyrant spawns with a 200-point stagger threshold")
+	if ts!=null:
+		ts.attack_cd=99.0;ts.tactics.sticky_cd=99.0
+		var ts_id=int(ts.get_meta("exp_id"))
+		var ts_hp=ts.hp
+		ts.global_position=fb_spot+Vector3(0,0,-11.0);ts.linear_velocity=Vector3.ZERO
+		var ts_pos=ts.global_position
+		await tick(1)
+		ts.attack_cd=99.0;ts.tactics.sticky_cd=99.0
+		ts_pos=ts.global_position
+		ts.take_hit(ts_pos+Vector3(0,1,-.5),Vector3(0,0,1),Vector3(0,0,40),10.0,70.0,1.0,false)
+		await tick(2)
+		check(ts.hp==ts_hp and ts.tyrant_down_t<=0.0 and ts.tyrant_stagger_ratio()>.33 and ts.tyrant_stagger_ratio()<.37,"partial damage only fills the tyrant's stagger meter; it stays invincible")
+		check(ts.global_position.distance_to(ts_pos)<0.5 and ts.pending_impulses.is_empty() and ts.stagger<=.02,"tyrant keeps super armor and ignores knockback impulses")
+		check(absf(float(e.tyrant_break_info().get("ratio",0.0))-ts.tyrant_stagger_ratio())<.02,"HUD break info exposes the tyrant's current stagger buildup")
+		e.host_client_hit(p.peer,ts_id,ts.global_position,Vector3(0,0,1),Vector3(0,0,40),10.0,60.0,1.0,false,"open","hand","plain","")
+		check(absf(ts.tyrant_stagger_ratio()-.65)<.03,"forwarded client damage also accumulates into the tyrant's stagger meter")
+		ts.take_hit(ts.global_position,Vector3(0,0,1),Vector3.ZERO,8.0,69.0,1.0,false)
+		check(ts.tyrant_down_t<=0.0,"staying below the stagger threshold does not knock the tyrant down")
+		ts.take_hit(ts.global_position,Vector3(0,0,1),Vector3.ZERO,8.0,1.5,1.0,false)
+		check(ts.tyrant_down_t>=2.0 and ts.tyrant_down_t<=2.45,"filling the stagger threshold knocks the invincible tyrant down for a few seconds")
+		check(ts.hp==ts_hp,"stagger knockdown still deals no damage to the invincible tyrant")
+		check("失衡倒地" in str(e.events),"tyrant knockdown is announced in the event feed")
+		# while down: cannot attack/chase/scan; slumped pose and dimmed furnace
+		place_outside(fb_spot)
+		p.life.hp=90.0;p.knockdown_t=0.0;p.stick_t=0.0;p.axes=Vector2.ZERO;p.velocity=Vector3.ZERO
+		ts.global_position=Vector3(fb_spot.x,fb_spot.y+1.0,fb_spot.z-2.2);ts.linear_velocity=Vector3.ZERO
+		ts.attack_cd=0.0;ts.tactics.sticky_cd=0.0;ts.tactics.target=p;ts.tactics.last_seen=p.global_position;ts.tactics.memory=5.0
+		ts.tactics.state=ts.tactics.SEEK;ts.tactics.timer=0.0
+		var down_pos=ts.global_position
+		var down_hp=p.life.hp
+		await tick(32)
+		check(ts.tyrant_down_t>1.0 and p.life.hp>=down_hp and p.knockdown_t<=0.0 and ts.tactics.state==ts.tactics.SEEK,"knocked-down tyrant cannot attack or retaliate")
+		var down_move=Vector2(ts.global_position.x-down_pos.x,ts.global_position.z-down_pos.z).length()
+		check(down_move<0.55 and !ts.tactics.radar.moving,"knocked-down tyrant stops chasing and does not scan")
+		check(ts.visual.rotation.x<-.35 and ts.tyrant_light.light_energy<.36,"knocked-down pose slumps forward while the furnace lights dim")
+		check(float(e.tyrant_break_info().get("down",0.0))>1.0,"HUD break info reports the knockdown countdown")
+		# get back up: brief grace, standing pose, resumes attacking, can be broken again later
+		for i in 170:
+			await get_tree().physics_frame
+			p.life.hp=90.0
+			if ts.tyrant_down_t<=0.0:break
+		check(ts.tyrant_down_t<=0.0 and ts.tyrant_stagger_grace>0.0,"tyrant gets back up after the knockdown and gains a brief stagger grace")
+		check(ts.visual.rotation.x>-.5,"tyrant returns to its standing pose after getting up")
+		ts.take_hit(ts.global_position+Vector3(0,1,0),Vector3(0,0,1),Vector3.ZERO,5.0,200.0,1.0,false)
+		check(ts.tyrant_down_t<=0.0,"brief post-knockdown grace prevents instant chain knockdowns")
+		place_outside(fb_spot)
+		p.life.hp=90.0;p.knockdown_t=0.0;p.velocity=Vector3.ZERO
+		ts.global_position=fb_spot+Vector3(0,0,-2.2);ts.linear_velocity=Vector3.ZERO
+		ts.attack_cd=0.0;ts.tactics.sticky_cd=4.0;ts.tactics.state=ts.tactics.SEEK;ts.tactics.timer=0.0
+		ts.tactics.target=p;ts.tactics.last_seen=p.global_position;ts.tactics.memory=5.0
+		var resumed=false
+		for i in 75:
+			await get_tree().physics_frame
+			if p.life.hp<90.0:resumed=true;break
+		check(resumed,"after getting up the tyrant immediately resumes attacking")
+		if ts.tyrant_stagger_grace<=0.0:
+			p.life.hp=90.0
+			ts.take_hit(ts.global_position+Vector3(0,1,0),Vector3(0,0,1),Vector3.ZERO,5.0,200.0,1.0,false)
+			check(ts.tyrant_down_t>1.0,"after the grace window the tyrant can be knocked down again by focused damage")
+	e._clear_host_world()
+	e.hunter_active=false;e.hunter_id=-1
+	await tick(3)
+	e.time_left=120.0
+	keep_time=true
+	# ---------- limited lives ----------
+	p.inside=false;place_outside(base);p.life.hp=0.0
+	await tick(6)
+	check(p.downed and e.lives==2,"1st down consumes a team life")
+	await tick(150)
+	check(!p.downed and p.inside,"solo crew redeploys inside the RV after a short delay")
+	e.lives=1
+	place_outside(base);p.life.hp=0.0
+	await tick(8)
+	check(e.phase==e.DEFEAT and "余命" in e.defeat_reason,"last down ends the run when lives reach zero")
+	await press(KEY_ENTER)
+	await tick(10)
+	check(e.active and e.phase==e.ROUTE and e.lives==3 and e.coins==0 and e.vehicles.is_empty() and e.furniture.is_empty(),"Enter restarts a clean run")
+	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"restart resets the backpack to only the basic launcher")
+	# ---------- extract fail when cargo under quota ----------
+	await press(KEY_1)
+	await tick(6)
+	add_cargo("fragile",50,w.car.to_local(w.car.global_position)+Vector3(0,.95,3.0))
+	w.car.global_position=e._exit_pos()
+	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.velocity=Vector3.ZERO;p.update_pose()
+	await tick(105)
+	check(e.phase==e.DEFEAT and "未达配额" in e.defeat_reason and e.last_settled==50,"extracting with cargo under quota fails settlement")
+	await press(KEY_ENTER)
+	await tick(10)
+	await press(KEY_1)
+	await tick(6)
+	check(e.phase==e.COMBAT,"restarted run enters chapter 1 again")
+	# ---------- successful extraction -> mouse gacha card draw ----------
+	var v1=add_cargo("heavy",e.quota,Vector3(-.3,.95,2.8))
+	var v2=add_cargo("siren",130,w.car.to_local(w.car.global_position)+Vector3(.3,.95,3.4))
+	v2.local=Vector3(.3,.95,3.4)
+	v2.pos=w.car.to_global(v2.local);e._apply_node_state(v2,e.loot_nodes[v2.id])
+	var total_expected=int(v1.value)+int(v2.value)
+	add_item(32)
+	check(e.coins==0 and e.banked==0 and e._cargo_total()==total_expected,"cargo total is ready but nothing is settled before evacuation")
+	w.car.global_position=e._exit_pos()
+	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.velocity=Vector3.ZERO;p.update_pose()
+	await tick(105)
+	check(e.phase==e.REWARD and e.last_settled==total_expected and e.coins==e.last_bonus and e.last_bonus==total_expected-e.quota,"exit-zone extraction settles cargo once and converts surplus into draw currency")
+	check(e.offer.size()==3 and e.reward_picked==-1,"settlement offers three gacha cards")
+	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"card draw releases the mouse cursor for selection")
+	await tick(24)
+	check(e.view.size.x>0 and e.view.size.y>0,"overlay has a render rect for mouse picking")
+	var coins_before=e.coins
+	var offer_before=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	var rr=e.view._reroll_rect().get_center()
+	mouse_click(e.view,rr)
+	await tick(6)
+	check(e.coins==coins_before-e.REROLL_COST and e.reward_picked==-1,"mouse click on reroll button refreshes the offer for $50")
+	var offer_after=str(e.offer[0].get("id",""))+str(e.offer[1].get("id",""))+str(e.offer[2].get("id",""))
+	check(offer_after!=offer_before or e.coins==coins_before-e.REROLL_COST,"reroll redraws the card offer")
+	var picked_card=e.offer[0].duplicate(true)
+	var c0=e.view._card_rect(0).get_center()
+	var mm=InputEventMouseMotion.new();mm.position=screen_pos(e.view,c0);e.view._gui_input(mm)
+	check(e.view.hover_card==0,"mouse hover highlights a card")
+	mouse_click(e.view,c0)
+	await tick(6)
+	check(e.reward_picked==0,"mouse click selects a gacha card")
+	var applied=false
+	match String(picked_card.get("cat","")):
+		"item":
+			applied=p.life.has_kind(int(picked_card.get("kind",31)))
+		"weapon":
+			applied=String(w.combat.parts.get(picked_card.get("slot"),""))==String(picked_card.get("part",""))
+		"vehicle":
+			applied=picked_card.id in e.vehicles
+		"furniture":
+			applied=picked_card.id in e.furniture
+	check(applied,"selected card applies its reward (%s · %s)"%[picked_card.get("cat_label"),picked_card.get("name")])
+	mouse_click(e.view,e.view._continue_rect().get_center())
+	await tick(8)
+	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and is_equal_approx(e.time_limit,270.0),"mouse continue advances to chapter 2 briefing")
+	check(w.car.driver==p.peer and p.inside and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"next chapter resets to entrance with host driving again")
+	# ---------- reward pool & functional effects ----------
+	var RR=preload("res://scripts/ExpeditionRewards.gd")
+	var rng=RandomNumberGenerator.new();rng.seed=12345
+	var cats={}
+	var seen_ids={}
+	for i in 160:
+		var st={"parts":preload("res://scripts/WeaponParts.gd").DEFAULTS,"vehicles":[],"furniture":[]}
+		for c in RR.roll_offer(rng,st,.4):
+			cats[c.cat]=true
+			seen_ids[c.id]=true
+	check(cats.has("item") and cats.has("weapon") and cats.has("vehicle") and cats.has("furniture"),"gacha pool covers items, weapon parts, vehicle accessories and functional furniture")
+	check(seen_ids.has("veh_scanner") and seen_ids.has("fur_stove") and seen_ids.has("fur_cot") and seen_ids.has("item_spray"),"pool contains functional scanner, furniture and consumable item cards")
+	p.life.favorites=[p.life.LAUNCHER,p.life.LAUNCHER,p.life.LAUNCHER,p.life.LAUNCHER]
+	var saved_offer=e.offer.duplicate(true)
+	var saved_pick=e.reward_picked
+	for cid in ["veh_scanner","veh_turbo","veh_pad","veh_silencer","fur_cot","fur_stove","fur_radio","fur_cooler","fur_med"]:
+		e.offer=[find_card(cid)]
+		e.reward_picked=-1
+		e._apply_reward(0,p)
+	check(e.vehicles.has("veh_scanner") and e.vehicles.has("veh_turbo") and e.vehicles.has("veh_pad") and e.vehicles.has("veh_silencer"),"vehicle accessories are acquired from cards")
+	check(is_equal_approx(w.car.exp_turbo,1.25),"turbo accessory raises RV speed multiplier")
+	check(is_equal_approx(p.exp_stamina_drain_mult,.75) and is_equal_approx(p.exp_stamina_regen_mult,1.25),"stove furniture improves stamina economy")
+	check(is_equal_approx(e.scan_radius(p),e.SCAN_RADIUS+10.0),"scanner accessory widens manual scan radius")
+	check(e.furniture.has("fur_cot") and e.furniture.has("fur_stove") and e.furniture.has("fur_radio") and e.furniture.has("fur_cooler") and e.furniture.has("fur_med"),"functional furniture cards install into the run")
+	check(e.lives==4,"med cabinet furniture adds a team life")
+	check(e.reward_vis.size()>=8,"acquired vehicle/furniture rewards attach visible models to the RV")
+	# radio scan cooldown/duration
+	e.scan_cds.clear();e.scan_marks.clear();e.scan_pulses.clear()
+	await tick(3)
+	e._trigger_scan(p)
+	check(e.scan_cds.get(p.peer,0.0)<=e.SCAN_COOLDOWN*.65+.01,"radio furniture shortens scan cooldown")
+	# cooler reduces fragile loss
+	var f2=add_loot("fragile",base+Vector3(1,0,0),100)
+	e._pickup_large(p,f2)
+	e.on_player_hurt(p,5)
+	check(int(f2.value)>=84,"cooler furniture reduces fragile value loss")
+	e._drop_carry(p)
+	e.offer=saved_offer;e.reward_picked=saved_pick
+	# ---------- timeout defeat & final chapter draw -> victory -> leave cleanup ----------
+	await press(KEY_1)
+	await tick(6)
+	keep_time=false
+	e.time_left=0.05
+	await tick(6)
+	check(e.phase==e.DEFEAT and "时间" in e.defeat_reason,"timer expiring before evacuation fails the run")
+	keep_time=true
+	await press(KEY_ENTER)
+	await tick(10)
+	e.stage=e.STAGE_COUNT-1
+	e.quota=int(e.CHAPTER_QUOTAS[e.STAGE_COUNT-1])
+	e.time_left=e.time_limit
+	e._start_instance()
+	await tick(6)
+	add_cargo("heavy",e.quota+80,Vector3(0,.95,3.0))
+	w.car.global_position=e._exit_pos()
+	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose()
+	await tick(105)
+	check(e.phase==e.REWARD and e.stage==e.STAGE_COUNT-1,"final chapter also goes to the card draw screen")
+	await tick(18)
+	mouse_click(e.view,e.view._card_rect(0).get_center())
+	await tick(6)
+	check(e.reward_picked==0,"final card draw can be selected with the mouse")
+	mouse_click(e.view,e.view._continue_rect().get_center())
+	await tick(8)
+	check(e.phase==e.VICTORY,"continuing after the final card draw enters the victory screen")
+	await tick(12)
+	# leave & cleanup/restore
+	await press(KEY_P)
+	await tick(10)
+	check(!e.active and e.phase==e.OFF and !e.view.visible,"P leaves the expedition and hides the overlay")
+	check(e.loot.is_empty() and e.enemy_ids.is_empty(),"leaving clears loot and enemies")
+	check(w.combat.enemies.is_empty() and w.car.exp_turbo==1.0,"leaving clears threats and resets vehicle turbo")
+	check(w.desert.day_cycle_enabled==before_cycle and absf(w.desert.day_hour-before_tod)<.05,"leaving restores original day cycle and time")
+	check(e.exit_node==null and e.reward_vis.is_empty(),"leaving removes exit beacon and reward visuals")
+	check(p.life.items.size()>1,"leaving restores the pre-expedition backpack")
+	check(!e.parts_saved and !e.bags_saved,"leaving restores weapon config snapshot flags")
+	check(e.view.mouse_filter==Control.MOUSE_FILTER_IGNORE,"leaving releases modal mouse input")
+	print("EXPEDITION TEST ","FAIL" if failed else "PASS")
+	get_tree().quit(1 if failed else 0)

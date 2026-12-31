@@ -59,6 +59,7 @@ static func read_icon(path:String,kind:int) -> Texture2D:
 	return null
 
 func type_name(kind):
+	if kind>=31:return "道具 · 小物件" if kind>=35 else "小物件"
 	if kind<5:return TYPES[kind]
 	if kind==S.LAUNCHER:return "装备 · 武器"
 	if kind<9:return "装备"
@@ -308,28 +309,28 @@ func txt(pos,text,fs=16,col=Cream):
 	draw_string(FONT,pos,text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,col)
 
 func vitals():
+	# Minimal closed-tablet HUD: only health remains top-left (stamina is a transient
+	# bottom-centre gauge drawn by Hud, no persistent food/体力 stat).
 	var life=player.life
-	var pos=Vector2(26,128)
-	draw_style_box(UI.style(Color(UI.INK,.955),12,Color(UI.MINT,.21),5),Rect2(pos,Vector2(296,92)))
-	for j in 2:
-		var line=pos+Vector2(15,12+j*34)
-		var value=life.food if j else life.hp
-		var tint=Color("f9bd56") if j else Color("ef786b")
-		txt(line+Vector2(0,20),"体力" if j else "生命",14)
-		for i in 3:
-			var p=line+Vector2(43+i*58,8)
-			var locked=!j and i*30>=life.cap()
-			box(p,Vector2(55,12),Color("182c34" if locked else "48606a"),2)
-			if locked:
-				for k in 5:draw_line(p+Vector2(k*10,11),p+Vector2(k*10+8,1),Color("52656a"),2)
-			else:box(p,Vector2(55*clampf((value-i*30)/30.,0.,1.),12),tint,2)
-		txt(line+Vector2(221,20),"%d/%d"%[ceili(value),90 if j else int(life.cap())],14,tint)
+	var pos=Vector2(26,23)
+	draw_style_box(UI.style(Color(UI.INK,.92),11,Color(UI.MINT,.18),5),Rect2(pos,Vector2(232,46)))
+	var tint=Color("ef786b")
+	txt(pos+Vector2(14,28),"生命",14)
+	for i in 3:
+		var p=pos+Vector2(52+i*44,17)
+		var locked=i*30>=life.cap()
+		box(p,Vector2(40,12),Color("182c34" if locked else "48606a"),2)
+		if locked:
+			for k in 4:draw_line(p+Vector2(k*10,11),p+Vector2(k*10+8,1),Color("52656a"),2)
+		else:box(p,Vector2(40*clampf((life.hp-i*30)/30.,0.,1.),12),tint,2)
+	txt(pos+Vector2(180,28),"%d"%ceili(life.hp),14,tint)
 	if life.burning>0.:
-		box(pos+Vector2(0,99),Vector2(296,37),Color("993729"))
-		txt(pos+Vector2(14,124),"燃烧中 · 用背包里的水灭火",16,Cream)
-	elif life.climate<5 or life.climate>36 or life.food<=0.:
-		box(pos+Vector2(0,99),Vector2(296,37),Navy)
-		txt(pos+Vector2(14,124),"饥饿 · 需要进食" if life.food<=0 else "失温 · 生命流失" if life.climate<5 else "过热 · 体力消耗加快",16,Color("ffab77"))
+		box(pos+Vector2(0,52),Vector2(232,34),Color("993729"))
+		txt(pos+Vector2(12,75),"燃烧中 · 用水扑灭",15,Cream)
+	elif life.climate<5 or life.climate>36:
+		box(pos+Vector2(0,52),Vector2(232,34),Navy)
+		txt(pos+Vector2(12,75),"失温 · 生命流失" if life.climate<5 else "过热 · 持续掉血",15,Color("ffab77"))
+
 
 func icon(kind,c,ink):
 	match kind:
@@ -363,6 +364,35 @@ func icon(kind,c,ink):
 			box(c-Vector2(10,13),Vector2(20,30),ink)
 			box(c-Vector2(5,21),Vector2(10,10),ink,2)
 			draw_circle(c,5,Cream)
+		31:
+			draw_circle(c+Vector2(-5,3),11,ink)
+			draw_circle(c+Vector2(7,-4),8,ink)
+			draw_circle(c+Vector2(-5,3),4,Cream)
+			draw_circle(c+Vector2(7,-4),3,Cream)
+		32:
+			draw_arc(c,15,0,TAU,24,ink,6)
+			draw_arc(c,8,0,TAU,18,ink,3)
+			draw_line(c+Vector2(-15,0),c+Vector2(-22,0),ink,4)
+			draw_line(c+Vector2(15,0),c+Vector2(22,0),ink,4)
+		33:
+			draw_circle(c,15,ink)
+			draw_arc(c,17,0,TAU,24,Cream,2)
+			draw_circle(c+Vector2(-5,-5),4,Cream)
+		34:
+			box(c-Vector2(13,13),Vector2(26,26),ink,3)
+			for i in 3:
+				draw_line(c+Vector2(-8,-7+i*7),c+Vector2(8,-7+i*7),Cream,2)
+				draw_circle(c+Vector2(-9,-7+i*7),2,Cream)
+		35:
+			box(c-Vector2(11,7),Vector2(22,28),ink,4)
+			box(c-Vector2(6,-15),Vector2(14,9),ink,2)
+			draw_rect(Rect2(c-Vector2(5,4),Vector2(10,10)),Cream)
+			draw_rect(Rect2(c-Vector2(2,1),Vector2(4,16)),ink)
+			draw_rect(Rect2(c-Vector2(7,7),Vector2(14,4)),ink)
+		36:
+			draw_line(c-Vector2(7,17),c+Vector2(7,-17),ink,9)
+			draw_circle(c+Vector2(8,-21),5,Cream)
+			draw_line(c-Vector2(9,8),c+Vector2(9,-3),Cream,2)
 
 
 func draw_item(row,rect,highlight=false,faded=false):
@@ -398,30 +428,35 @@ func draw_card(side,row):
 	var pin=Vector2(rect.get_center().x,rect.position.y-8)
 	var kind=row[0]
 	var dim=player.life.dimensions(kind,row[2])
-	var effect=("生命" if kind==3 else "体力")+"  +%d"%S.EFFECT[kind]
-	if S.drink(kind):
-		var heal=S.DRINK_HEAL[kind]
-		effect="体力 +%d"%S.EFFECT[kind]
-		if heal>0:effect+="  生命 +%d"%heal
-		effect+="  暖身 %d 秒"%int(S.DRINK_BUFF[kind])
-	elif S.edible(kind):
-		var meta=inventory(side).stats(row)
-		effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  体力 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
-	if kind in S.EQUIPMENT:
-		var slot=player.life.favorites.find(kind)
-		effect="已收藏 · 快捷键 %d"%(slot+1) if slot>=0 else "点击分配快捷键"
-	if kind in [6,7]:effect="耐久 %d%%   "%int(inventory(side).stats(row)[1])+effect
-	if kind==9:effect="阅读获得燕麦浓汤配方"
-	if kind==4:effect+="    /    可扑灭身上的火"
 	var meta_line=("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y]
-	var lines=[meta_line,effect]
-	if kind==S.LAUNCHER:
-		lines=[meta_line,"先拖回背包再收藏" if side else effect,"在枪械改造台更换部件"]
-	if locker<0 and kind in [6,7]:
-		lines=[meta_line,"耐久   %d%%"%int(inventory(side).stats(row)[1]),effect.split("   ",true,1)[1]]
-	if lines.size()==2 and FONT.get_string_size(effect,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>211.:
-		var split_at=effect.find(" ",int(effect.length()*.4))
-		if split_at>0:lines=[meta_line,effect.left(split_at),effect.substr(split_at+1).strip_edges()]
+	var lines=[]
+	if kind>=31:
+		var val=int(S.SMALL_VALUE.get(kind,0))
+		lines=[meta_line,"小物件 · 估值 $%d"%val,String(S.SMALL_DESC.get(kind,""))]
+	else:
+		var effect=("生命" if kind==3 else "饱食")+"  +%d"%S.EFFECT[kind]
+		if S.drink(kind):
+			var heal=S.DRINK_HEAL[kind]
+			effect="饱食 +%d"%S.EFFECT[kind]
+			if heal>0:effect+="  生命 +%d"%heal
+			effect+="  暖身 %d 秒"%int(S.DRINK_BUFF[kind])
+		elif S.edible(kind):
+			var meta=inventory(side).stats(row)
+			effect=S.QUALITY[meta[0]]+" · "+("已腐败" if meta[1]<=0 else "新鲜 %d%%  饱食 +%d"%[ceili(meta[1]),roundi(S.EFFECT[kind]*(1.+meta[0]*.18))])
+		if kind in S.EQUIPMENT:
+			var slot=player.life.favorites.find(kind)
+			effect="已收藏 · 快捷键 %d"%(slot+1) if slot>=0 else "点击分配快捷键"
+		if kind in [6,7]:effect="耐久 %d%%   "%int(inventory(side).stats(row)[1])+effect
+		if kind==9:effect="阅读获得燕麦浓汤配方"
+		if kind==4:effect+="    /    可扑灭身上的火"
+		lines=[meta_line,effect]
+		if kind==S.LAUNCHER:
+			lines=[meta_line,"先拖回背包再收藏" if side else effect,"在枪械改造台更换部件"]
+		if locker<0 and kind in [6,7]:
+			lines=[meta_line,"耐久   %d%%"%int(inventory(side).stats(row)[1]),effect.split("   ",true,1)[1]]
+		if lines.size()==2 and FONT.get_string_size(effect,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>211.:
+			var split_at=effect.find(" ",int(effect.length()*.4))
+			if split_at>0:lines=[meta_line,effect.left(split_at),effect.substr(split_at+1).strip_edges()]
 	var model={"title":S.NAMES[kind],"tag":type_name(kind),"tint":UI.GOLD if kind in S.EQUIPMENT else Mint,"rows":lines}
 	var bounds=Rect2(origin()+Vector2(583,129),Vector2(257,261))
 	if locker<0:
@@ -463,8 +498,8 @@ func draw_menu():
 		menu_text(at+Vector2(12,26),("拖回背包后收藏" if source else "收藏 · 分配快捷键") if i==0 and picked[0] in S.EQUIPMENT else ["使用","扔掉","取消"][i],17,Color("ffa282") if i==1 else Cream)
 		if i==0:
 			var kind=picked[0]
-			if S.drink(kind):menu_text(at+Vector2(76,25),"体力 +%d"%S.EFFECT[kind],14,Sub)
-			elif kind<5:menu_text(at+Vector2(86,25),("生命" if kind==3 else "体力")+" +%d"%S.EFFECT[kind],14,Sub)
+			if S.drink(kind):menu_text(at+Vector2(76,25),"饱食 +%d"%S.EFFECT[kind],14,Sub)
+			elif kind<5:menu_text(at+Vector2(86,25),("生命" if kind==3 else "饱食")+" +%d"%S.EFFECT[kind],14,Sub)
 
 func draw_drag():
 	var pos=pointer-origin()
@@ -524,12 +559,12 @@ func _draw():
 		var life=player.life
 		txt(Vector2(610,165),"物资清单",21)
 		txt(Vector2(610,205),"%d 件物品"%life.items.size(),18,Mint)
-		for i in 2:
-			var value=life.food if i else life.hp
+		for i in 1:
+			var value=life.hp
 			var at=Vector2(610,266+i*67)
-			txt(at,("体力" if i else "生命")+"     %d / %d"%[ceili(value),90 if i else int(life.cap())],16,Cream)
+			txt(at,"生命     %d / %d"%[ceili(value),int(life.cap())],16,Cream)
 			box(at+Vector2(0,12),Vector2(192,6),Navy,3)
-			box(at+Vector2(0,12),Vector2(value/90.*192,6),Color("f9bd56" if i else "ef786b"),3)
+			box(at+Vector2(0,12),Vector2(value/90.*192,6),Color("ef786b"),3)
 		txt(Vector2(610,394),"节能饱腹  %d 秒"%ceili(life.buff) if life.buff>0 else "烹饪熟练度   %d"%life.ability,15,Mint)
 		txt(Vector2(610,423),"留出 3 × 2 格补发发射器" if life.launcher_pending else "点装备收藏 · 长按 Tab 轮盘",15,Sub)
 	if !message.is_empty():

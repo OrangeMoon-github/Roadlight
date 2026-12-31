@@ -70,6 +70,7 @@ func detonate(at):
 		if get_world_3d().direct_space_state.intersect_ray(ray):continue
 		var amount=lerpf(9.,3.,delta.length()/RADIUS)
 		p.life.hurt(amount)
-		p.velocity+=delta.normalized()*3.4+Vector3.UP*1.9
+		if p.has_method("hit_feedback"):p.hit_feedback(delta.normalized(),2.9,0.0,0.0)
+		else:p.velocity+=delta.normalized()*3.4+Vector3.UP*1.9
 		world.combat.enemy_attacked(null,p,amount)
 	queue_free()

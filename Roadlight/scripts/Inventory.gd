@@ -3,12 +3,18 @@ const LAUNCHER=30
 const EQUIPMENT=[5,6,7,8,LAUNCHER]
 const BAG=Vector2i(8,5)
 const NAMES=["燕麦棒","蔬菜罐头","旅行便当","急救包","饮用水","重力枪","小锤","维修焊枪","接线器","野营食谱","燕麦浓汤","蔬菜炖饭","杂烩","热麦饮",
-"余晖琥珀艾尔","蜂蜜小麦啤酒","湖湾晨雾拉格","码头小麦啤","红岩赤霞珠","坡地设拉子","雾湖白诗南","晨雾起泡","冷杉金酒","松烟利口酒","桶陈朗姆","港湾威士忌","7号黑麦威士忌","公路波本","荆条花蜂蜜酒","灯塔山苹果酒","土豆发射器"]
+"余晖琥珀艾尔","蜂蜜小麦啤酒","湖湾晨雾拉格","码头小麦啤","红岩赤霞珠","坡地设拉子","雾湖白诗南","晨雾起泡","冷杉金酒","松烟利口酒","桶陈朗姆","港湾威士忌","7号黑麦威士忌","公路波本","荆条花蜂蜜酒","灯塔山苹果酒","土豆发射器",
+"回收零件","铜线圈","光学镜片","余晖芯片","急救喷雾","探测信号棒"]
 const SIZES=[Vector2i(1,2),Vector2i(2,2),Vector2i(3,2),Vector2i(2,1),Vector2i(1,3),Vector2i(2,2),Vector2i(1,2),Vector2i(2,1),Vector2i.ONE,Vector2i.ONE,Vector2i(2,1),Vector2i(2,1),Vector2i(2,1),Vector2i.ONE,
-Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(3,2)]
+Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(1,3),Vector2i(1,2),Vector2i(1,2),Vector2i(3,2),
+Vector2i.ONE,Vector2i.ONE,Vector2i.ONE,Vector2i.ONE,Vector2i.ONE,Vector2i(1,2)]
 const COLORS=["e7b55a","80ceb3","f09764","ee7674","73bee1","69d8c0","ffc178","f49360","95cffa","eee4ba","f4c473","8cdb91","d99572","e7ba67",
-"e09a4a","e3b25a","5fb5a7","3a8f8a","b4543c","8c3a3f","9bb8a5","c9b77a","c17a45","c17a45","b68a4a","c99a55","c79a52","d9a45b","d9a441","e0b25c","ffbc6c"]
-const EFFECT=[14,25,38,24,10,0,0,0,0,0,32,45,21,24,12,14,12,14,9,10,9,8,10,10,10,10,10,10,14,12,0]
+"e09a4a","e3b25a","5fb5a7","3a8f8a","b4543c","8c3a3f","9bb8a5","c9b77a","c17a45","c17a45","b68a4a","c99a55","c79a52","d9a45b","d9a441","e0b25c","ffbc6c",
+"a6b2ad","c98d4e","9fd6e8","ffd36b","ff8f7a","ff9a47"]
+const EFFECT=[14,25,38,24,10,0,0,0,0,0,32,45,21,24,12,14,12,14,9,10,9,8,10,10,10,10,10,10,14,12,0,
+0,0,0,0,25,0]
+const SMALL_VALUE={31:42,32:58,33:82,34:108,35:38,36:46}
+const SMALL_DESC={31:"普通回收小物件，可带回房车结算",32:"缠满铜线的旧线圈，可带回房车结算",33:"打磨过的光学镜片，价值不低",34:"余晖芯片，体积小但很值钱",35:"消耗品 · 使用回复 25 生命",36:"消耗品 · 使用发射 24m 探测波标记周围物品"}
 # Drinks (kinds 14..29) are non-perishable tavern bottles: restore a little energy, sometimes health, and give a warming buff.
 const DRINK_BUFF=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,20,18,20,30,34,28,26,36,30,40,38,42,40,34,24,0]
 const DRINK_HEAL=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,6,4,4,0,0,0,0,0,0,4,2,0]
@@ -81,24 +87,29 @@ func add(kind,grade=0,fresh=100.):
 	return false
 
 func pack_items():
-	var bytes=PackedByteArray([254,0])
+	# Format 255: one byte holds kind (0..63) + 64*turn, supporting the
+	# extended small-loot item catalogue while keeping the 4-byte stride.
+	var bytes=PackedByteArray([255,0])
 	for row in items:
 		var meta=stats(row)
-		bytes.append_array(PackedByteArray([row[0]+32*row[2],row[1],meta[0],ceili(meta[1])]))
+		bytes.append_array(PackedByteArray([row[0]+64*row[2],row[1],meta[0],ceili(meta[1])]))
 	return bytes
 
 func sync_items(data):
 	items.clear()
 	batch.clear()
-	var modern=data.size()>=2 and data[0]==254
+	var ver=0
+	if data.size()>=2 and data[0]==255:ver=255
+	elif data.size()>=2 and data[0]==254:ver=254
+	var modern=ver!=0
 	var stride=4 if modern else 2
-	var factor=32 if modern else 8
+	var factor=64 if ver==255 else (32 if ver==254 else 8)
 	for i in range(2 if modern else 0,data.size()-stride+1,stride):
 		var code=int(data[i])
 		var row=[code%factor,int(data[i+1]),code/factor]
-		if code<0 or code>=factor*2 or row[0]>=SIZES.size() or !fits(row):continue
+		if code<0 or row[1]<0 or row[1]>=40 or row[2]>1 or row[0]>=SIZES.size() or !fits(row):continue
 		items.append(row)
-		if modern:batch[row[1]]=[clampi(int(data[i+2]),0,3),clampf(data[i+3],0.,100.)]
+		if modern:batch[row[1]]=[clampi(int(data[i+2]),0,3),clampf(int(data[i+3]),0.,100.)]
 
 # A request names the original item and tile, not its mutable list index.
 static func command(k,source,target,row,cell,turn):

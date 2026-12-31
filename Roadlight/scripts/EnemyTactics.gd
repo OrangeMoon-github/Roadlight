@@ -11,7 +11,8 @@ const TYPES={
 	"scout":["红隼",58.,11.,4.1,"d078fc"],
 	"burner":["燎炉",112.,22.,2.8,"ff6d2f"],
 	"carrier":["渡车",178.,78.,2.9,"4cd6d6"],
-	"crawler":["堡鲸",246.,128.,1.86,"ffa349"]
+	"crawler":["堡鲸",246.,128.,1.86,"ffa349"],
+	"tyrant":["暴君追猎者",999999.,46.,4.4,"ff3b30"]
 }
 enum {SEEK, SWING, WIND_UP, RUSH, THROW, MEND, RECOVER, IGNITE, BURN, DEPLOY, SNIPE, PULSE}
 const TELLS=["","挥击","冲撞","冲撞","抛罐","抢修","","预热","喷火","投送","追光","蓄震"]
@@ -45,6 +46,14 @@ var beam:MeshInstance3D
 var dial
 var steer_cd=0.
 var bypass=Vector3.ZERO
+var patrol_points:Array=[]
+var patrol_idx:=0
+var patrol_wait:=0.0
+var patrol_anchor:=Vector3.ZERO
+var relentless:=false
+var damage_mult:=1.0
+var vision_cd:=0.0
+var sticky_cd:=0.0
 const FX=preload("res://scripts/FieldEffects.gd")
 const SHOCK_RADIUS=4.65
 
@@ -65,7 +74,12 @@ func setup(body,id,flank):
 	e.upright_stiffness*=e.mass/18.
 	e.upright_damp*=e.mass/18.
 	side=flank
-	e.attack_cd=.75
+	if kind=="tyrant":
+		relentless=true
+		damage_mult=3.4
+		e.attack_cd=1.1
+	else:
+		e.attack_cd=.75
 	label=Label3D.new()
 	label.font=preload("res://assets/Roadlight.otf")
 	label.font_size=30
@@ -77,7 +91,7 @@ func setup(body,id,flank):
 	hint=G.group(self)
 	hint.top_level=true
 	match kind:
-		"ram","carrier":
+		"ram","tyrant","carrier":
 			for s in [-1,1]:
 				G.box(hint,Vector3(.57*s,0,-4.6),Vector3(.045,.015,9.2),"ff6335")
 				for i in 5:
@@ -104,12 +118,24 @@ func setup(body,id,flank):
 			beam.material_override=material
 	_set(SEEK,0.)
 
+func set_patrol(points:Array, anchor:Vector3=Vector3.ZERO):
+	patrol_points=points.duplicate()
+	patrol_anchor=anchor
+	patrol_idx=0
+	patrol_wait=1.2
+	tracking=true
+	patrol_base=e.visual_yaw
+
 func _set(next,duration):
 	state=next
 	timer=duration
 	total=duration
 	hint.visible=state in [WIND_UP,THROW,MEND,IGNITE,BURN,SNIPE,PULSE]
 	if fire_mesh:fire_mesh.visible=state==BURN
+	if relentless:
+		label.text=title+" · 无敌"
+		label.modulate=Color("ff6954")
+		return
 	label.text=title if TELLS[state]=="" else title+" · "+TELLS[state]
 	label.modulate=Color(TYPES[kind][4]) if TELLS[state]=="" or state==MEND else Color("ffc799")
 
@@ -123,7 +149,7 @@ func interrupt():
 	e.attack_anim=0.
 
 func _valid(p):
-	return is_instance_valid(p) and !p.inside and !p.sleeping and p.life.hp>0.
+	return is_instance_valid(p) and !p.inside and !p.sleeping and p.life.hp>0. and p.get("downed")!=true
 
 func clear_path(point:Vector3):
 	var query=PhysicsRayQueryParameters3D.create(e.global_position+Vector3.UP*.16,point,Lob.SOLIDS)
@@ -174,10 +200,30 @@ func _steer(dir:Vector3,dt,speed):
 		if absf(edge.z)>12.7 and dir.z*edge.z>0.:dir.z=0.
 	e._move(dir,dt,speed)
 
-func _hurt(victim,damage,force):
+func _hurt(victim,damage,force,mode:="melee"):
 	if victim.dodge_t>.075:return
+	if victim.get("exp_guard")!=null:damage*=clampf(float(victim.exp_guard),0.1,2.0)
+	damage*=damage_mult
 	victim.life.hurt(damage)
-	victim.velocity+=locked*force+Vector3.UP*(.6+force*.11)
+	if e.world!=null and e.world.expedition!=null:e.world.expedition.on_player_hurt(victim,damage)
+	var dir=locked if locked.length()>0.01 else Vector3.ZERO
+	if victim.has_method("hit_feedback"):
+		match mode:
+			"ram":
+				# charge/ram knocks the target down briefly (stays slight, auto-recovers)
+				var kd=1.12 if kind=="tyrant" else .92
+				victim.hit_feedback(dir,5.2 if kind=="tyrant" else 4.6,kd,0.0)
+			"pulse":
+				victim.hit_feedback(dir,3.0,0.0,0.0)
+			"snipe":
+				victim.hit_feedback(dir,1.6,0.0,0.0)
+			"blast":
+				victim.hit_feedback(dir,2.7,0.0,0.0)
+			_:
+				# ordinary melee: light shove/small hop, no knockdown
+				victim.hit_feedback(dir,2.5 if kind!="tyrant" else 3.4,0.0,0.0)
+	else:
+		victim.velocity+=dir*force+Vector3.UP*(.6+force*.11)
 	e.world.combat.enemy_attacked(e,victim,damage)
 
 func _finish(delay):
@@ -230,23 +276,28 @@ func _resolve(dt):
 		if hit_wall or timer<=0.:
 			e.linear_velocity*=.14
 			if hit_wall:e.stagger=.9
-			_finish(2.7)
-		elif flat.length()<1.15 and absf(delta.y)<1.18 and flat.dot(locked)>-.24 and clear_path(e.global_position+delta):
-			_hurt(target,12.,9.)
+			_finish(2.05 if kind=="tyrant" else 2.7)
+		elif flat.length()<(1.65 if kind=="tyrant" else 1.15) and absf(delta.y)<1.35 and flat.dot(locked)>-.24 and clear_path(e.global_position+delta):
+			_hurt(target,12.,9.,"ram")
 			e.attack_anim=e.ATTACK_TIME
 			e.linear_velocity*=.18
-			_finish(2.7)
-		else:e._move(locked,dt,4.5)
+			_finish(2.05 if kind=="tyrant" else 2.7)
+		else:e._move(locked,dt,1.45 if kind=="tyrant" else 4.5)
 		return
 	if timer>0.:return
 	match state:
 		SWING:
 			e.attack_anim=e.ATTACK_TIME
-			if flat.length()<=2.1 and absf(delta.y)<1.16 and flat.normalized().dot(locked)>.5 and clear_path(e.global_position+delta):
-				_hurt(target,7. if kind=="ram" else 4.,4.)
-			_finish(1.22)
+			if flat.length()<=(3.2 if kind=="tyrant" else 2.1) and absf(delta.y)<1.35 and flat.normalized().dot(locked)>.42 and clear_path(e.global_position+delta):
+				_hurt(target,10. if kind=="tyrant" else (7. if kind=="ram" else 4.),4.5 if kind=="tyrant" else 4.,"melee")
+			_finish(.95 if kind=="tyrant" else 1.22)
 		WIND_UP:_set(RUSH,1.04)
 		THROW:
+			if kind=="tyrant":
+				_launch_sticky()
+				e.attack_anim=e.ATTACK_TIME
+				_finish(2.15)
+				return
 			var lob=Lob.new()
 			e.world.add_child(lob)
 			e.world.combat.hazards.append(lob)
@@ -255,6 +306,19 @@ func _resolve(dt):
 			lob.launch(e.world,origin,destination)
 			e.attack_anim=e.ATTACK_TIME
 			_finish(2.85)
+
+func _sticky_goal(t):
+	var lead=t.global_position+Vector3(t.velocity.x,0.0,t.velocity.z)*.32
+	var space=get_world_3d().direct_space_state
+	var hit=space.intersect_ray(PhysicsRayQueryParameters3D.create(lead+Vector3.UP*1.2,lead-Vector3.UP*6.0,Lob.SOLIDS))
+	if !hit.is_empty() and hit.normal.y>.55:return hit.position
+	return Vector3(lead.x,e.spawn_pos.y,lead.z)
+
+func _launch_sticky():
+	var bomb=preload("res://scripts/StickyBomb.gd").new()
+	e.world.add_child(bomb)
+	var origin=e.global_position+Vector3.UP*1.45+locked*.55
+	bomb.launch(e.world,origin,destination,e)
 
 func _torch(dt):
 	var origin=e.global_position+Vector3.UP*.05
@@ -331,29 +395,145 @@ func _unload():
 		return true
 	return false
 
+func _vision_reach()->float:
+	if kind=="scout":return 26.0
+	if kind in ["crawler","carrier"]:return 21.0
+	if kind=="ram":return 19.0
+	return 17.5
+
+func _sees(p)->bool:
+	if !_valid(p):return false
+	var eye=e.global_position+Vector3.UP*(1.12 if vehicle else .84)
+	var chest=p.global_position+Vector3.UP*.98
+	var delta=chest-eye
+	var flat=Vector3(delta.x,0.0,delta.z)
+	var d=flat.length()
+	var aware=_valid(target) or memory>0.0
+	var reach=_vision_reach()*(1.18 if aware else 1.0)
+	if d>reach:return false
+	if d>.05:
+		var fwd=Vector3.FORWARD.rotated(Vector3.UP,e.visual_yaw)
+		var half=PI*.62 if aware else PI*.42
+		if flat.normalized().dot(fwd)<cos(half):return false
+	if absf(delta.y)>3.8:return false
+	var space=e.get_world_3d().direct_space_state
+	if space==null:return true
+	var hit=space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,chest,Lob.SOLIDS))
+	return hit.is_empty()
+
+func _perceive(dt:float):
+	if relentless:return
+	vision_cd-=dt
+	if vision_cd>0.0:return
+	vision_cd=.11
+	if _valid(target):
+		if _sees(target):
+			last_seen=target.global_position
+			memory=4.5
+			return
+		# Lost line of sight: remember the last spot and fall back to a radar search.
+		last_seen=target.global_position
+		target=null
+		memory=maxf(memory,3.2)
+		if state in [SWING,WIND_UP,RUSH,THROW,SNIPE,PULSE]:interrupt()
+	var best_p=null
+	var best_d=INF
+	for pl in e.world.players.values():
+		if !_sees(pl):continue
+		var dd=pl.global_position.distance_squared_to(e.global_position)
+		if dd<best_d:
+			best_d=dd;best_p=pl
+	if best_p!=null:
+		radar.contact(best_p)
+
+func _tyrant_radar_off():
+	# The stalker does not need radar sweeps: its red cone would fill the camera
+	# when it closes in and it already tracks relentlessly.
+	if radar.moving:radar.stop_wave()
+	radar.visible=false
+	radar.reporting=0.
+	radar.received=0.
+	radar.signal_ring.hide()
+	var st="追踪"
+	if _valid(target):
+		st="追击"
+		if state==WIND_UP:st="蓄力"
+		elif state==RUSH:st="冲锋"
+		elif state==SWING:st="挥爪"
+		elif state==THROW:st="黏弹"
+	label.text=title+" · 无敌 · "+st
+	label.modulate=Color("ff6954")
+
 func step(dt):
 	mend_cd=maxf(mend_cd-dt,0.)
 	deploy_cd=maxf(deploy_cd-dt,0.)
+	sticky_cd=maxf(sticky_cd-dt,0.)
+	if e!=null and e.tyrant_down_t>0.0:
+		# knocked down by accumulated damage: no movement, no attacks, no scan
+		if state!=SEEK:interrupt()
+		state=SEEK
+		timer=0.0
+		e.attack_anim=0.0
+		e.linear_velocity.x=move_toward(e.linear_velocity.x,0.0,dt*14.0)
+		e.linear_velocity.z=move_toward(e.linear_velocity.z,0.0,dt*14.0)
+		e.attack_cd=maxf(e.attack_cd,.45)
+		_tyrant_radar_off()
+		if hint!=null:hint.visible=false
+		if label!=null:
+			label.text=title+" · 失衡倒地 %.1fs"%maxf(e.tyrant_down_t,0.0)
+			label.modulate=Color("ffd27a")
+		return
 	if !_valid(target):target=null
+	if !relentless:_perceive(dt)
+	if relentless:
+		var best_p=null
+		var best_d=INF
+		for pl in e.world.players.values():
+			if !_valid(pl):continue
+			var dd=pl.global_position.distance_squared_to(e.global_position)
+			if dd<best_d:
+				best_d=dd;best_p=pl
+		if best_p!=null:
+			target=best_p
+			last_seen=best_p.global_position
+			memory=4.5
+		else:
+			target=null
+			var near_any=null
+			var nd=INF
+			for pl in e.world.players.values():
+				if !is_instance_valid(pl) or pl.downed:continue
+				var d2=pl.global_position.distance_squared_to(e.global_position)
+				if d2<nd:
+					nd=d2;near_any=pl
+			if near_any!=null:
+				last_seen=near_any.global_position
+				memory=4.5
 	if state!=SEEK:
-		if kind=="scout":radar.observe(dt)
+		if relentless:_tyrant_radar_off()
+		elif kind=="scout":radar.observe(dt)
 		_resolve(dt)
 		return
-	radar.observe(dt)
-	var status=radar.status()
-	label.text=title+(" · "+status if status!="" else "")
-	label.modulate=Color("ff6954") if status!="" else Color(TYPES[kind][4])
+	if relentless:
+		_tyrant_radar_off()
+	else:
+		radar.observe(dt)
+		var status=radar.status()
+		label.text=title+(" · "+status if status!="" else "")
+		label.modulate=Color("ff6954") if status!="" else Color(TYPES[kind][4])
 	sense-=dt
 	if sense<=0.:
 		sense=.15
 		if kind=="repair":patient=_ally()
 	var seen=_valid(target)
-	var goal=target.global_position if seen else (last_seen if memory>0. else e.spawn_pos)
+	var patrol_here=patrol_points.size()>0
+	var patrol_goal=patrol_points[patrol_idx%patrol_points.size()] if patrol_here else e.spawn_pos
+	var goal=target.global_position if seen else (last_seen if memory>0. else patrol_goal)
 	var delta=goal-e.global_position
 	delta.y=0.
 	var d=delta.length()
 	var dir=delta.normalized()
-	if !seen and memory<=0. and d<1.:
+	if !seen and memory<=0. and !patrol_here and d<1.:
 		if !tracking:
 			tracking=true
 			patrol_base=e.visual_yaw
@@ -361,11 +541,27 @@ func step(dt):
 			search_angle+=dt*.86
 			e.visual_yaw=patrol_base+sin(search_angle)*1.12
 		return
+	if !seen and memory<=0. and patrol_here and d<1.35:
+		if !tracking:
+			tracking=true
+			patrol_base=e.visual_yaw
+		patrol_wait-=dt
+		if patrol_wait<=0.:
+			patrol_idx=(patrol_idx+1)%patrol_points.size()
+			patrol_wait=1.3+float(patrol_idx%3)*.45
+			tracking=false
+			return
+		if !radar.moving:
+			search_angle+=dt*.72
+			e.visual_yaw=patrol_base+sin(search_angle)*1.12
+		return
 	tracking=false
 	e._face(dir,dt)
 	if radar.reporting>0.:return
 	if !seen:
-		if d>1.:_steer(dir,dt,.8 if memory>0. else .45)
+		if d>1.:
+			var speed_scale=.8 if memory>0. else (.42 if patrol_here else .45)
+			_steer(dir,dt,speed_scale)
 		elif !radar.moving:e.visual_yaw+=dt*1.1*side
 		return
 	var tangent=dir.cross(Vector3.UP)*side
@@ -389,6 +585,19 @@ func step(dt):
 			e._face(move.normalized(),dt)
 			_set(MEND,1.3)
 		return
+	if kind=="tyrant" and e.attack_cd<=0.0:
+		locked=dir if d>.01 else Vector3.FORWARD
+		if d<=3.15:
+			# point-blank claws: always retaliates immediately when in reach
+			_set(SWING,.32)
+			return
+		if sticky_cd<=0.0 and d>=4.2 and d<=34.0 and clear_path(goal+Vector3.UP*.85):
+			destination=_sticky_goal(target)
+			_set(THROW,.66)
+			sticky_cd=3.4
+			hint.global_position=destination+Vector3.UP*.04
+			hint.look_at(hint.global_position+Vector3(0,0,-1.0))
+			return
 	if e.attack_cd<=0. and clear_path(goal+Vector3.UP*.85) and pressure(target)<2:
 		if kind=="prism" and d>3.:
 			_set(SNIPE,1.56)
@@ -411,7 +620,7 @@ func step(dt):
 		if d<1.72:
 			_set(SWING,.38 if kind=="runner" else .55)
 			return
-		if kind in ["ram","carrier"] and d>=3. and d<9.:
+		if kind in ["ram","tyrant","carrier"] and d>=3. and d<9.:
 			_set(WIND_UP,.88)
 			var ground=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(e.global_position,e.global_position+Vector3.DOWN*2.,Lob.SOLIDS))
 			hint.global_position=ground.get("position",e.global_position-Vector3.UP)+Vector3.UP*.034
@@ -460,7 +669,7 @@ func _special(dt):
 			delta.y=0.
 			if delta.length()>SHOCK_RADIUS or !FX.visible_from(e.world,origin,p.global_position+Vector3.UP*.45):continue
 			locked=delta.normalized()
-			_hurt(p,10.,8.)
+			_hurt(p,10.,8.,"pulse")
 		e.attack_anim=e.ATTACK_TIME
 		_finish(3.1)
 		return
@@ -497,7 +706,7 @@ func _special(dt):
 		if Vector2(miss.x,miss.z).length()>.4 or absf(miss.y)>.8:continue
 		closest=along
 		victim=p
-	if victim:_hurt(victim,14.,3.)
+	if victim:_hurt(victim,14.,3.,"snipe")
 	var impact=start+locked*closest
 	FX.line(e.world,start,impact,"92fcff",.052,0.)
 	e.world.combat.impact_fx(impact,20.,false)

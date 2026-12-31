@@ -57,8 +57,13 @@ func create(id,k,p):
 	rb.continuous_cd=true
 	rb.max_contacts_reported=6
 	rb.contact_monitor=true
-	rb.angular_damp=2.0
-	rb.linear_damp=.54
+	var grip=PhysicsMaterial.new()
+	grip.friction=4.2
+	grip.bounce=.02
+	grip.rough=true
+	rb.physics_material_override=grip
+	rb.angular_damp=3.0
+	rb.linear_damp=.82
 	rb.set_meta("kind",k)
 	rb.set_meta("holder",0)
 	rb.set_meta("cid",id)

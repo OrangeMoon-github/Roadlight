@@ -83,7 +83,10 @@ func _clamp_pan():
 func can_open() -> bool:
 	if !world or !world.active or world.paused:
 		return false
-	if world.combat and world.combat.relay.active():return false
+	var wc=world.get("combat")
+	if wc!=null and wc.relay.active():return false
+	var ex=world.get("expedition")
+	if ex!=null and ex.active_run():return false
 	if world.editor and world.editor.active:
 		return false
 	return true

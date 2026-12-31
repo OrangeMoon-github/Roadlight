@@ -1,6 +1,6 @@
 extends Node
 const PORT = 24680
-const CAPACITY = 2
+const CAPACITY = 4
 signal lost(reason: String)
 signal joined
 var online := false

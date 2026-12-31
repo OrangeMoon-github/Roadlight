@@ -92,8 +92,40 @@ func update_pose():
 
 func eye():
 	var height=.46 if sleeping else 1.31 if driving() else 1.59
+	if downed:height=.78
+	if knockdown_t>0.0:height=.47+sin(shake_clock*7.0)*.028
 	if inside and !roof and climb==0.:height=minf(height,2.67-offset.y)
-	return position+Vector3.UP*height
+	var at=position+Vector3.UP*height
+	if knockdown_t>0.0 and !inside:
+		at.x+=sin(shake_clock*5.0)*.065
+		at.z+=cos(shake_clock*4.0)*.05
+	return at
+
+func hit_feedback(direction:Vector3,push:float,knock:float=0.0,sticky:float=0.0):
+	# Attack feedback shared by all enemy attacks: melee is a light shove,
+	# ram/charge knocks the player down briefly, sticky blasts slow movement.
+	if downed:return
+	var d=Vector3(direction.x,0.0,direction.z)
+	if d.length()>0.01:d=d.normalized()
+	if sticky>0.0:stick_t=maxf(stick_t,sticky)
+	if inside or roof or climb!=0.0:return
+	velocity.x+=d.x*push
+	velocity.z+=d.z*push
+	if knock>0.0:
+		knockdown_t=maxf(knockdown_t,knock)
+		dodge_t=0.0
+		jump_buffer=0.0
+		jump_held=false
+		jump_speed=0.0
+		grounded=true
+		lift=0.0
+		velocity.y=maxf(velocity.y,1.45)
+		land_shake=maxf(land_shake,.82)
+		shake_clock=0.0
+	else:
+		if push>=1.2 and grounded:velocity.y=maxf(velocity.y,.72)
+		land_shake=maxf(land_shake,clampf(push*.08,.06,.34))
+		shake_clock=0.0
 
 var lift=0.
 var jump_speed=0.
@@ -108,6 +140,24 @@ var dodge_t:=0.0
 var dodge_cd:=0.0
 var dodge_dir:=Vector3.ZERO
 var dodge_serial:=0
+var dodge_cd_mult:=1.0
+var exp_guard:=1.0
+var exp_speed_mult:=1.0
+var exp_stamina_drain_mult:=1.0
+var exp_stamina_regen_mult:=1.0
+var downed:=false
+var knockdown_t:=0.0
+var stick_t:=0.0
+const STAMINA_MAX:=100.0
+const STAMINA_SPRINT_DRAIN:=15.0
+const STAMINA_JUMP_COST:=9.0
+const STAMINA_DODGE_COST:=16.0
+const STAMINA_REGEN:=24.0
+const STAMINA_REGEN_DELAY:=0.38
+const STAMINA_EXHAUST_CLEAR:=25.0
+var stamina:=STAMINA_MAX
+var stamina_exhausted:=false
+var stamina_recover_delay:=0.0
 const GRAVITY_RISE:=17.5
 const GRAVITY_FALL:=22.0
 const COYOTE_TIME:=0.14
@@ -126,20 +176,23 @@ func aim():
 	return -Basis.from_euler(Vector3(pitch,rotation.y,0)).z
 
 func jump():
-	if driving() or sleeping or climb!=0.:return
+	if downed or knockdown_t>0.0 or driving() or sleeping or climb!=0.:return
+	if stamina<STAMINA_JUMP_COST:return
 	if inside:
-		if !grounded or life.food<1.5:return
-		life.food-=1.5
+		if !grounded:return
+		stamina=maxf(0.0,stamina-STAMINA_JUMP_COST)
+		stamina_recover_delay=STAMINA_REGEN_DELAY
 		grounded=false
 		jump_speed=2.94
 		return
 	# outside: buffered jump executed in step() (allows landing-buffer + coyote time)
-	if life.food<1.5:return
 	jump_held=true
 	jump_buffer=JUMP_BUFFER
 
 func _do_jump():
-	life.food-=1.5
+	stamina=maxf(0.0,stamina-STAMINA_JUMP_COST)
+	stamina_recover_delay=STAMINA_REGEN_DELAY
+	if stamina<=0.0:stamina_exhausted=true
 	jump_buffer=0.0
 	coyote=0.0
 	grounded=false
@@ -148,7 +201,7 @@ func _do_jump():
 	velocity.y=JUMP_SPEED
 
 func can_dodge()->bool:
-	if inside or sleeping or climb!=0.0 or dodge_t>0.0 or dodge_cd>0.0:return false
+	if downed or knockdown_t>0.0 or inside or sleeping or climb!=0.0 or dodge_t>0.0 or dodge_cd>0.0 or stamina<8.0:return false
 	if car!=null and driving():return false
 	if life.hp<=0.0:return false
 	return grounded or air_time<0.14
@@ -159,8 +212,11 @@ func start_dodge_local(local_dir:Vector3)->bool:
 	if !can_dodge():return false
 	dodge_dir=v.normalized().rotated(Vector3.UP,yaw)
 	dodge_t=DODGE_DURATION
-	dodge_cd=DODGE_COOLDOWN
+	dodge_cd=DODGE_COOLDOWN*clampf(dodge_cd_mult,0.4,1.5)
 	dodge_serial+=1
+	stamina=maxf(0.0,stamina-STAMINA_DODGE_COST)
+	stamina_recover_delay=STAMINA_REGEN_DELAY
+	if stamina<=0.0:stamina_exhausted=true
 	jump_buffer=0.0
 	return true
 
@@ -190,7 +246,7 @@ func seat():
 	jump_speed=0.
 	grounded=true
 	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
-	dodge_t=0.0;dodge_cd=0.0
+	dodge_t=0.0;dodge_cd=0.0;downed=false;knockdown_t=0.0
 	update_pose()
 	return true
 
@@ -203,7 +259,7 @@ func exit_walk(q):
 	velocity.y=0.0
 	yaw+=car.rotation.y
 	jump_buffer=0.0;coyote=0.0;air_time=0.0;land_shake=0.0;blocked_time=0.0
-	dodge_t=0.0;dodge_cd=0.0
+	dodge_t=0.0;dodge_cd=0.0;downed=false
 	update_pose()
 
 func _find_safe_exit(wp:Vector3,local_q:Vector3)->Vector3:
@@ -281,6 +337,13 @@ func step(dt):
 	land_shake=maxf(0.0,land_shake-dt*4.6)
 	stuck_cooldown=maxf(0.0,stuck_cooldown-dt)
 	dodge_cd=maxf(0.0,dodge_cd-dt)
+	stick_t=maxf(0.0,stick_t-dt)
+	if downed:
+		velocity=Vector3.ZERO
+		dodge_t=0.0
+		knockdown_t=0.0
+		update_pose()
+		return
 	if plan>=0 and plan<car.cabin.pieces.size() and car.cabin.pieces[plan].placed:plan=-1
 	if climb!=0.:
 		progress=minf(1.,progress+dt*.77)
@@ -293,12 +356,38 @@ func step(dt):
 		return
 	if sleeping or driving():
 		dodge_t=0.0
+		knockdown_t=0.0
+		stamina_recover_delay=0.0
+		stamina=minf(STAMINA_MAX,stamina+(STAMINA_REGEN*1.35 if sleeping else STAMINA_REGEN*1.1)*exp_stamina_regen_mult*dt)
+		if stamina_exhausted and stamina>=STAMINA_EXHAUST_CLEAR:stamina_exhausted=false
 		update_pose()
 		return
+	if knockdown_t>0.0:
+		if inside or roof or climb!=0.0:
+			knockdown_t=0.0
+		else:
+			knockdown_t=maxf(0.0,knockdown_t-dt)
+			dodge_t=0.0
+			jump_buffer=0.0
+			jump_held=false
+			velocity.x=move_toward(velocity.x,0.0,dt*12.0)
+			velocity.z=move_toward(velocity.z,0.0,dt*12.0)
+			velocity.y=maxf(velocity.y-GRAVITY_FALL*dt,-24.0)
+			move_and_slide()
+			grounded=is_on_floor()
+			if grounded and velocity.y<0.0:velocity.y=0.0
+			if knockdown_t<=0.0:
+				land_shake=maxf(land_shake,.28);shake_clock=0.0
+			position.z=clampf(position.z,GameState.WORLD_MIN_Z+1.,GameState.WORLD_MAX_Z-1.)
+			position.x=clampf(position.x,GameState.WORLD_MIN_X+1.,GameState.WORLD_MAX_X-1.)
+			update_pose()
+			return
 	door_grace-=dt
 	var direction=Vector3(axes.x,0,axes.y).rotated(Vector3.UP,yaw)
 	if inside:
 		dodge_t=0.0
+		stamina=minf(STAMINA_MAX,stamina+STAMINA_REGEN*exp_stamina_regen_mult*dt)
+		if stamina_exhausted and stamina>=STAMINA_EXHAUST_CLEAR:stamina_exhausted=false
 		jump_speed-=18.*dt
 		lift=clampf(lift+jump_speed*dt,0.,.32)
 		grounded=lift<=0.
@@ -367,14 +456,28 @@ func step(dt):
 			jump_buffer=maxf(0.0,jump_buffer-dt)
 			if grounded:coyote=COYOTE_TIME
 			else:coyote=maxf(0.0,coyote-dt)
-			if jump_buffer>0.0 and coyote>0.0 and life.food>=1.5:
+			if jump_buffer>0.0 and coyote>0.0 and stamina>=STAMINA_JUMP_COST:
 				_do_jump()
-			var goal=direction*(6.5 if running and held<0 and life.food>0 else 4.15)
+			var want_sprint=running and held<0 and !stamina_exhausted
+			var sprinting=want_sprint and axes.length()>0.1 and grounded
+			if sprinting:
+				stamina=maxf(0.0,stamina-STAMINA_SPRINT_DRAIN*exp_stamina_drain_mult*dt)
+				stamina_recover_delay=STAMINA_REGEN_DELAY
+				if stamina<=0.0:stamina_exhausted=true
+			else:
+				if stamina_recover_delay>0.0:
+					stamina_recover_delay=maxf(0.0,stamina_recover_delay-dt)
+				else:
+					var regen_rate=STAMINA_REGEN*(0.72 if running else 1.0)
+					stamina=minf(STAMINA_MAX,stamina+regen_rate*exp_stamina_regen_mult*dt)
+					if stamina_exhausted and stamina>=STAMINA_EXHAUST_CLEAR:stamina_exhausted=false
+			var sticky_scale=0.56 if stick_t>0.0 else 1.0
+			var goal=direction*(6.5 if want_sprint else 4.15)*clampf(exp_speed_mult,0.45,1.35)*sticky_scale
 			var rate=dt*(42. if grounded else 15.)
 			var was_dodging=dodge_t>0.0
 			if was_dodging:
 				var dk=clampf(dodge_t/DODGE_DURATION,0.0,1.0)
-				var ds=DODGE_SPEED*(0.15+0.85*dk)
+				var ds=DODGE_SPEED*(0.15+0.85*dk)*clampf(exp_speed_mult,0.7,1.0)*(0.6 if stick_t>0.0 else 1.0)
 				velocity.x=dodge_dir.x*ds
 				velocity.z=dodge_dir.z*ds
 				dodge_t=maxf(0.0,dodge_t-dt)
@@ -438,7 +541,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial,downed,stamina,stamina_exhausted,knockdown_t,stick_t]
 
 func sync(row,local):
 	inside=row[1]
@@ -476,4 +579,11 @@ func sync(row,local):
 		dodge_serial=int(row[32])
 	else:
 		dodge_t=0.0;dodge_cd=0.0
+	downed=bool(row[33]) if row.size()>33 else false
+	if row.size()>35:
+		stamina=clampf(float(row[34]),0.0,STAMINA_MAX)
+		stamina_exhausted=bool(row[35])
+	if row.size()>37:
+		knockdown_t=maxf(0.0,float(row[36]))
+		stick_t=maxf(0.0,float(row[37]))
 	update_pose()
