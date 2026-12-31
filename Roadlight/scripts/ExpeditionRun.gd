@@ -265,11 +265,6 @@ const LOOT_DEFS={
 	"flare":{"name":"探测信号棒","size":"small","inv":36,"value":46,"weight":0.25,"color":"ff9a47","desc":"小物件，使用发射 24m 探测波"}
 }
 const SMALL_TO_KIND={31:"scrap",32:"coil",33:"lens",34:"chip",35:"spray",36:"flare"}
-const LOOT_WEIGHTS=[
-	{"scrap":8,"coil":4,"lens":2,"chip":1,"spray":2,"flare":1,"fragile":3,"medkit":2,"siren":1,"beacon":1,"battery":2,"heavy":2},
-	{"scrap":6,"coil":4,"lens":3,"chip":2,"spray":2,"flare":2,"fragile":3,"medkit":2,"siren":2,"beacon":2,"battery":3,"heavy":3},
-	{"scrap":5,"coil":4,"lens":3,"chip":3,"spray":2,"flare":2,"fragile":3,"medkit":2,"siren":3,"beacon":3,"battery":4,"heavy":4}
-]
 const SQUAD_TABLE=[
 	[["runner","runner","chime"],["ram","runner","lobber"],["runner","burner","scout"],["repair","runner","ram"],["carrier","runner","chime"]],
 	[["runner","ram","prism"],["burner","scout","runner"],["carrier","runner","repair"],["chime","runner","lobber"],["burner","ram","prism"]],
@@ -1050,6 +1045,9 @@ func on_player_joined(p):
 # ---------------------------------------------------------------------------
 func handle_key(keycode:int)->bool:
 	if !active:return false
+	if phase==COMBAT and keycode==KEY_C:
+		w.issue("crouch",0)
+		return true
 	if keycode==KEY_P:
 		w.issue("exp_leave",0)
 		return true
@@ -1183,45 +1181,8 @@ func _safe_spot(center:Vector3,min_d:float,max_d:float,min_sep:float,taken:Array
 	taken.append(p2)
 	return p2
 
-func _roll_loot_kind()->String:
-	var table:Dictionary=LOOT_WEIGHTS[risk(stage)]
-	var total=0
-	for k in table.keys():total+=int(table[k])
-	var pick=rng.randi_range(1,total)
-	for k in table.keys():
-		pick-=int(table[k])
-		if pick<=0:return String(k)
-	return "scrap"
-
 func _spawn_loot():
-	var count=profile(stage).loot
-	var center=_ground(CENTERS[stage])
-	var min_d=12.0
-	var max_d=184.0+float(stage)*12.0
-	var taken=[]
-	var ex=_exit_pos()
-	var en=_entry_pos()
-	for i in count:
-		if stage==0:
-			center=_ground(LAKESIDE_HUBS[i%4])
-			max_d=117. if center.x==0. else 96.
-		var kind=_roll_loot_kind()
-		var def:Dictionary=LOOT_DEFS[kind]
-		var value=int(def.value) if String(def.size)=="small" else rng.randi_range(int(def.vmin),int(def.vmax))
-		var pos=Vector3.ZERO
-		for tries in 6:
-			pos=_safe_spot(center,min_d,max_d,2.45,taken)
-			if Vector2(pos.x-ex.x,pos.z-ex.z).length()<11.0 or Vector2(pos.x-en.x,pos.z-en.z).length()<12.0:continue
-			break
-		pos.y=float(w.desert.height_at(pos.x,pos.z))+.02
-		if String(def.size)=="large":value=roundi(value*profile(stage).yield_pct*.01)
-		var l=_make_loot(kind,pos,value,"world")
-		l.id=next_loot_id
-		next_loot_id+=1
-		l.rot=Vector3(0,rng.randf_range(0.0,TAU),0)
-		loot[l.id]=l
-		loot_order.append(l.id)
-		loot_nodes[l.id]=_spawn_loot_node(kind,pos,l.rot)
+	preload("res://scripts/SalvageSites.gd").populate(self)
 
 func _make_loot(kind:String,pos:Vector3,value:int,state:String="world")->Dictionary:
 	var def:Dictionary=LOOT_DEFS[kind]
@@ -1467,6 +1428,20 @@ func _loot_half(kind:String)->float:
 func _loot_radius(kind:String)->float:
 	return .14 if String(LOOT_DEFS[kind].size)=="small" else .24
 
+# A dropped prop should rest on a shop floor or raised pier, not the
+# underlying height field. Prefer the requested direction then the player's feet.
+func _drop_surface(p,reach):
+	var space=w.get_world_3d().direct_space_state
+	for fraction in [1.,.5,0.]:
+		var point=limit_point(p.global_position+Vector3.FORWARD.rotated(Vector3.UP,p.yaw)*reach*fraction,.5)
+		var q=PhysicsRayQueryParameters3D.create(point+Vector3.UP*.48,point+Vector3.DOWN*3.,1|32)
+		var hit=space.intersect_ray(q)
+		if hit.is_empty() or hit.normal.y<.76:continue
+		q.from=p.eye()
+		q.to=hit.position+Vector3.UP*.14
+		if space.intersect_ray(q).is_empty():return hit.position+Vector3.UP*.012
+	return _ground(Vector2(p.position.x,p.position.z))+Vector3.UP*.02
+
 func _drop_carry(p,scatter:=true):
 	if p==null or !is_instance_valid(p):return -1
 	var id=_carried_id(p.peer)
@@ -1477,13 +1452,7 @@ func _drop_carry(p,scatter:=true):
 	l.fx_t=0.0
 	l.vel=Vector3.ZERO
 	l.spin=0.0
-	var pos=p.global_position
-	if scatter:
-		var fwd=Vector3(-sin(p.yaw),0.0,-cos(p.yaw))
-		pos+=fwd*.55
-	pos=limit_point(pos,.5)
-	pos.y=float(w.desert.height_at(pos.x,pos.z))+.02
-	l.pos=pos
+	l.pos=_drop_surface(p,.55 if scatter else 0.)
 	p.exp_speed_mult=1.0
 	if loot_nodes.has(id):_apply_node_state(l,loot_nodes[id])
 	return id
@@ -1740,9 +1709,7 @@ func drop_backpack_item(p,index:int,inv)->bool:
 		loot_nodes[id]=_spawn_loot_node(lkind,l.pos,l.rot)
 		if l.state=="cargo":_apply_node_state(l,loot_nodes[id])
 	else:
-		var fwd=Vector3(-sin(p.yaw),0.0,-cos(p.yaw))
-		var pt=limit_point(p.global_position+fwd*.8,.5)
-		pt.y=float(w.desert.height_at(pt.x,pt.z))+.02
+		var pt=_drop_surface(p,.8)
 		var l=_make_loot(lkind,pt,value,"world")
 		l.id=id
 		l.rot=Vector3(0,p.yaw,0)
@@ -1836,6 +1803,9 @@ func nearest_pickup(peer:int)->Dictionary:
 		if absf(pos.y-p.global_position.y)>2.4:continue
 		var d=Vector2(pos.x-p.global_position.x,pos.z-p.global_position.z).length()
 		if d<best_d:
+			var eye=p.eye()
+			var ray=PhysicsRayQueryParameters3D.create(eye,pos+Vector3.UP*.14,1|32)
+			if !w.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():continue
 			best_d=d;best=id
 	if best<0:return {}
 	return {"id":best,"dist":best_d}
@@ -1861,16 +1831,7 @@ func player_action(p,action:String,cell:int=0)->bool:
 	if carry>=0:
 		if _near_rv(p):_toss_carry(p)
 		return true
-	var best=-1
-	var best_d=PICK_RADIUS
-	for id in loot_order:
-		var l=loot.get(id)
-		if l==null or String(l.state)!="world":continue
-		var pos:Vector3=l.pos
-		if absf(pos.y-p.global_position.y)>2.4:continue
-		var d=Vector2(pos.x-p.global_position.x,pos.z-p.global_position.z).length()
-		if d<best_d:
-			best_d=d;best=id
+	var best=nearest_pickup(p.peer).get("id",-1)
 	if best>=0:
 		var l=loot[best]
 		if String(l.size)=="small":_pickup_small(p,l)
@@ -1948,6 +1909,9 @@ func _noise_tick(dt:float):
 		var rad=5.2
 		if p.running and p.axes.length()>.1:rad=14.5
 		elif spd>2.5:rad=8.5
+		if p.crouched:
+			rad=1.65 if _carried_id(p.peer)<0 else 3.1
+			if spd>2.5:rad=5.2
 		if p.dodge_t>0.0:rad=maxf(rad,9.5)
 		_emit_noise(p.global_position,rad,false)
 	if absf(w.car.speed)>.6:
@@ -1983,9 +1947,9 @@ func on_noise(pos:Vector3,radius:float,kind:String=""):
 
 # Risk is a function of the playable footprint, independent of vote order.
 const BANDS=[
-	{"name":"普通","squads":7,"loot":48,"yield_pct":100,"wake":300.,"speed":1.32,"power":1.32,"interval":36.},
-	{"name":"危险","squads":9,"loot":56,"yield_pct":130,"wake":420.,"speed":1.47,"power":1.51,"interval":28.},
-	{"name":"极危","squads":12,"loot":64,"yield_pct":165,"wake":540.,"speed":1.62,"power":1.72,"interval":21.}
+	{"name":"普通","squads":7,"loot":48,"yield_pct":100,"wake":300.,"speed":1.01,"power":1.32,"interval":36.},
+	{"name":"危险","squads":9,"loot":56,"yield_pct":130,"wake":420.,"speed":1.09,"power":1.51,"interval":28.},
+	{"name":"极危","squads":12,"loot":64,"yield_pct":165,"wake":540.,"speed":1.17,"power":1.72,"interval":21.}
 ]
 
 func risk(i:int)->int:
@@ -2014,7 +1978,7 @@ func _tune(e,crew:int):
 	var t=e.tactics
 	var tier=risk(stage)
 	if t.kind=="tyrant":
-		e.move_speed_max=5.1+tier*.35
+		e.move_speed_max=4.3+tier*.25
 		return
 	var spec=profile(stage)
 	e.move_speed_max*=spec.speed

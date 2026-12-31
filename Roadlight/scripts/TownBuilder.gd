@@ -87,7 +87,12 @@ static func _building(parent:Node3D,t:Dictionary,b:Dictionary):
 		if int(spec.get("bays",0))>0:spec["kind"]="garage"
 		elif spec.has("awning_col"):spec["kind"]="shop"
 		else:spec["kind"]="house"
-	return TownArch.build_plan(parent,t,spec)
+	var model=TownArch.build_plan(parent,t,spec)
+	var key="salvage_"+str(t.id)
+	if !parent.has_meta(key):parent.set_meta(key,[])
+	parent.get_meta(key).append({"frame":model.global_transform,"kind":spec.kind,
+		"width":spec.x1-spec.x0,"depth":spec.y1-spec.y0,"front":1. if spec.x0<150. else -1.})
+	return model
 
 static func _ruin_church(parent:Node3D,t:Dictionary):
 	var c=lp(t,238,237);var g=G.group(parent,Vector3(c.x,float(t.y),c.z))

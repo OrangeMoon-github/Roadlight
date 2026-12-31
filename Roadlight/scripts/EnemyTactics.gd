@@ -56,6 +56,7 @@ var relentless:=false
 var damage_mult:=1.0
 var expedition_tier=-1
 var vision_cd:=0.0
+var suspicion={}
 var sticky_cd:=0.0
 const FX=preload("res://scripts/FieldEffects.gd")
 const SHOCK_RADIUS=4.65
@@ -422,13 +423,17 @@ func _vision_reach()->float:
 func _sees(p)->bool:
 	if !_valid(p):return false
 	var eye=e.global_position+Vector3.UP*(1.12 if vehicle else .84)
-	var chest=p.global_position+Vector3.UP*.98
+	var chest=p.global_position+Vector3.UP*(.72 if p.crouched else .98)
 	var delta=chest-eye
 	var flat=Vector3(delta.x,0.0,delta.z)
 	var d=flat.length()
 	var aware=_valid(target) or memory>0.0
 	var reach=_vision_reach()*(1.18 if aware else 1.0)
 	if expedition_tier>=0:reach*=1.18+.09*expedition_tier
+	# Crouching helps evade an unaware observer. A pursuer still needs to
+	# lose the player behind cover, not just see them press a key.
+	if p.crouched and target!=p:
+		reach*=.89 if relentless or kind=="scout" else (.78 if aware else .60)
 	if d>reach:return false
 	if d>.05:
 		var fwd=Vector3.FORWARD.rotated(Vector3.UP,e.visual_yaw)
@@ -446,6 +451,7 @@ func _perceive(dt:float):
 	vision_cd=.11
 	if _valid(target):
 		if _sees(target):
+			target.exposure=1.
 			last_seen=target.global_position
 			memory=4.5
 			return
@@ -456,8 +462,21 @@ func _perceive(dt:float):
 	var best_p=null
 	var best_d=INF
 	for pl in e.world.players.values():
-		if !_sees(pl):continue
+		if !_sees(pl):
+			if is_instance_valid(pl) and suspicion.has(pl.peer):
+				var left=float(suspicion[pl.peer])-.23
+				if left<=0.:suspicion.erase(pl.peer)
+				else:suspicion[pl.peer]=left
+			continue
 		var dd=pl.global_position.distance_squared_to(e.global_position)
+		if pl.crouched and dd>3.5*3.5:
+			var gain=.15 if dd>64. else .23
+			if memory>0. or relentless or kind=="scout":gain*=1.8
+			var level=minf(1.,suspicion.get(pl.peer,0.)+gain)
+			suspicion[pl.peer]=level
+			pl.exposure=maxf(pl.exposure,level)
+			if level<1.:continue
+		suspicion.erase(pl.peer)
 		if expedition_tier>=0:dd+=pressure(pl)*65.
 		if dd<best_d:
 			best_d=dd;best_p=pl
@@ -672,7 +691,7 @@ func _special(dt):
 		return
 	var start=e.global_position+Vector3.UP*.44
 	if timer>.58:
-		var aim=target.global_position+Vector3.UP*.94
+		var aim=target.global_position+Vector3.UP*(.68 if target.crouched else .94)
 		if !FX.visible_from(e.world,start,aim):
 			interrupt()
 			return
@@ -693,11 +712,11 @@ func _special(dt):
 	var victim=null
 	for p in e.world.players.values():
 		if !_valid(p):continue
-		var off=p.global_position+Vector3.UP*.93-start
+		var off=p.global_position+Vector3.UP*(.66 if p.crouched else .93)-start
 		var along=off.dot(locked)
 		if along<0. or along>=closest:continue
 		var miss=off-locked*along
-		if Vector2(miss.x,miss.z).length()>.4 or absf(miss.y)>.8:continue
+		if Vector2(miss.x,miss.z).length()>.4 or absf(miss.y)>(.53 if p.crouched else .8):continue
 		closest=along
 		victim=p
 	if victim:_hurt(victim,14.,3.,"snipe")

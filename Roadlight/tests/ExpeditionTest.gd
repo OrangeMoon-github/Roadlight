@@ -167,6 +167,9 @@ func _ready():
 	check(kinds.size()>=6,"loot spreads across many value/effect types")
 	check(no_highlight and models_ok,"loot has plain models with no highlight ring/beam/core markers")
 	check(e.risk(0)==2 and e.risk(1)==0 and e.risk(2)==1 and e.profile(0).yield_pct==165,"area determines tier, reward, and largest map")
+	var sites={}
+	for item in e.loot.values():sites[item.get("site","")]=true
+	check(!sites.has("") and sites.size()>=10 and sites.has("clinic") and sites.has("boat"),"authored supply sites "+str(sites.keys()))
 	var patrol_ok=e.enemy_ids.size()>=33
 	var launch_ready=false
 	var flanker=false
@@ -174,7 +177,7 @@ func _ready():
 		var en=e.enemy_ids[id]
 		if !is_instance_valid(en) or en.tactics.patrol_points.is_empty():patrol_ok=false
 		if en.tactics.vehicle and en.tactics._can_launch():launch_ready=true
-		if en.tactics.kind=="runner":flanker=en.move_speed_max>6. and en.tactics.damage_mult>1.6 and en.max_hp<90.
+		if en.tactics.kind=="runner":flanker=en.move_speed_max>4. and en.move_speed_max<4.6 and en.tactics.damage_mult>1.6 and en.max_hp<90.
 	check(launch_ready and flanker,"transport can deploy above eight enemies and runners hit harder without spongy HP")
 	check(patrol_ok,"patrol squads spawn on the map (%d enemies)"%e.enemy_ids.size())
 	await tick(20)
@@ -187,13 +190,14 @@ func _ready():
 	e._clear_host_world()
 	await tick(2)
 	await check_battle()
+	await check_stealth()
 	# ---------- small item: pick into backpack, drop from backpack, throw into RV ----------
 	var small=null
 	for id in e.loot_order:
 		if e.loot[id]!=null and String(e.loot[id].size)=="small":small=e.loot[id];break
 	check(small!=null,"found a small world item")
 	var small_inv=int(e.LOOT_DEFS[small.kind].inv)
-	place_outside(small.pos+Vector3(1.0,0.05,0))
+	place_outside(small.approach+Vector3.UP*.04)
 	await tick(3)
 	await press(KEY_E)
 	await tick(3)
@@ -239,12 +243,13 @@ func _ready():
 	if large!=null:
 		var lvid=large.id
 		var lv=int(large.value)
-		place_outside(large.pos+Vector3(1.0,0.05,0))
+		place_outside(large.approach+Vector3.UP*.04)
 		await tick(3)
 		await press(KEY_E)
 		await tick(3)
 		check(e.carried_id(p.peer)==lvid and String(e.loot[lvid].state)=="carried","E lifts a large item into the hands")
 		check(!e.loot_nodes[lvid].visible,"carried large item is hidden from the world")
+		place_outside(e._ground(Vector2(0.,30.)))
 		var before_n=e._cargo_count()
 		await press(KEY_Q)
 		await tick(3)
@@ -813,6 +818,10 @@ func _ready():
 	get_tree().quit(1 if failed else 0)
 
 func check_access():
+	var sourced=0
+	for item in e.loot.values():
+		if item.has("site"):sourced+=1
+	check(sourced==e.profile(e.stage).loot,"map %d site inventory %d"%[e.stage,sourced])
 	var q=PhysicsShapeQueryParameters3D.new()
 	q.shape=w.car.obstacle_box
 	q.collision_mask=32
@@ -849,4 +858,44 @@ func check_battle():
 	check(e.streak==0 and e.pack_state().arc.is_empty(),"streak expires and stale arcs are not retransmitted")
 	e._clear_host_world()
 	e.rng.state=seed_before
+	await tick(2)
+
+func check_stealth():
+	var at=e._ground(Vector2(0.,22.))
+	place_outside(at+Vector3.UP*.04)
+	await tick(3)
+	await press(KEY_C)
+	await tick(12)
+	check(p.crouched and p.stance_hit.shape.height<1.23 and p.eye().y-p.position.y<1.12,"C lowers eyes and collision capsule")
+	var roof=preload("res://scripts/Geo.gd").wall(w,at+Vector3.UP*1.47,Vector3(2.,.12,2.))
+	await tick(2)
+	await press(KEY_C)
+	check(p.crouched and p.headroom_blocked>0.,"low overhead blocks standing")
+	roof.queue_free()
+	await tick(2)
+	var guard=e._spawn_host_enemy("runner",at+Vector3.BACK*18.,false,0,1,false)
+	guard.set_physics_process(false)
+	guard.visual_yaw=0.
+	check(!guard.tactics._sees(p),"lower profile reduces passive detection range")
+	guard.global_position=at+Vector3(0.,1.,7.)
+	guard.tactics._perceive(.12)
+	check(p.exposure>0. and guard.tactics.target==null,"brief sighting builds suspicion before detection")
+	for i in 8:guard.tactics._perceive(.12)
+	check(guard.tactics.target==p,"lingering in view exposes a crouched player")
+	guard.tactics.target=null
+	guard.tactics.memory=0.
+	guard.tactics.radar.alert_cd=0.
+	guard.global_position=at+Vector3(0,1,4)
+	p.velocity=Vector3.RIGHT*1.8
+	e._noise_tick(.13)
+	check(guard.tactics.memory==0.,"sneaking is quiet beyond four metres")
+	p.velocity=Vector3.ZERO
+	await press(KEY_C)
+	await tick(12)
+	check(!p.crouched and p.stance_hit.shape.height>1.7 and p.eye().y-p.position.y>1.57,"standing restores capsule and camera")
+	p.velocity=Vector3.RIGHT*1.8
+	e._noise_tick(.13)
+	check(guard.tactics.memory>0.,"standing footsteps reach the same guard")
+	p.velocity=Vector3.ZERO
+	e._clear_host_world()
 	await tick(2)

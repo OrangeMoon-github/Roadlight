@@ -4,6 +4,7 @@ var combat=preload("res://scripts/CombatSystem.gd").new()
 var players={}
 var paused=false
 var ui
+var expedition
 var audio
 var failures=0
 var player=preload("res://scripts/PlayerController.gd").new()
@@ -44,6 +45,9 @@ func _ready():
 	await tick(84)
 	check(!e.tactics.target and e.tactics.radar.broadcast_count==0,"rear blind spot")
 	e=reset("runner",6.)
+	# Isolate the search wave from passive sight; idle patrols no longer sweep.
+	e.tactics.vision_cd=.65
+	e.tactics.radar.receive(Vector3.ZERO)
 	var close=listener(Vector3(6,0,6))
 	var far=listener(Vector3(16,0,6))
 	await tick(14)
@@ -65,11 +69,15 @@ func _ready():
 	check(e.position.z<5.2,"pursuit starts after radio delay")
 	var wall=G.wall(self,Vector3(0,1.5,2.),Vector3(8,3,.3))
 	e=reset("scout",7.,PI)
+	e.tactics.vision_cd=.53
+	e.tactics.radar.receive(Vector3.ZERO)
 	await tick(80)
 	check(!e.tactics.target,"opaque cover occludes circular scan")
 	wall.queue_free()
 	await tick(2)
 	e=reset("scout",7.,PI)
+	e.tactics.vision_cd=.53
+	e.tactics.radar.receive(Vector3.ZERO)
 	far=listener(Vector3(22,0,6))
 	await tick(31)
 	check(e.tactics.target==player and far.tactics.memory>0.,"rear detection and long range broadcast")

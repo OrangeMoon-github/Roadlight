@@ -207,7 +207,7 @@ func _ready():
 	label(expedition_panel,"1–4 人合作    /    每次 30 分钟",26,106,340,28,16,Cream)
 	label(expedition_panel,"投票选图，驾车撤离",26,146,340,26,15,"d1c6ac")
 	label(expedition_panel,"每三次出发结算一次配额",26,174,340,26,15,"d1c6ac")
-	label(expedition_panel,"F 扫描    E 拾取    Q 放下    长按 M 地图",26,202,340,26,15,"d1c6ac")
+	label(expedition_panel,"C 蹲伏   F 扫描   E 拾取   Q 放下   M 地图",26,202,340,26,15,"d1c6ac")
 	exp_options.append(button(expedition_panel,"单人远征",26,240,340,"expedition_solo",true,19))
 	exp_options.append(button(expedition_panel,"创建远征房间",26,296,340,"expedition_host",false,19))
 	label(expedition_panel,"好友可通过直连加入",26,352,340,24,14,Mint,1)

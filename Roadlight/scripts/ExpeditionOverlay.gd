@@ -214,6 +214,17 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		var flash=0. if !UI.motion else smoothstep(6.78,7.,run.streak_left)
 		var ink=Color(UI.MINT if arc else UI.GOLD,alpha)
 		text(0,59+flash*4.,("过载   " if arc else "")+"× %d"%run.streak,17+roundi(flash*4.),ink,160)
+	if local_p!=null and local_p.crouched and !local_p.downed:
+		var alert=local_p.exposure
+		var ink=UI.MINT.lerp(UI.GOLD,smoothstep(.0,.66,alert)).lerp(UI.ALERT,smoothstep(.68,.94,alert))
+		var origin=Vector2(0,-55)
+		var blocked=local_p.headroom_blocked>0.
+		draw_style_box(UI.style(Color(UI.INK,.78),12,Color(ink,.34)),Rect2(-48,-69,96,28))
+		draw_arc(origin-Vector2(25,3),9.,.46,PI-.46,16,ink,1.6,true)
+		draw_arc(origin-Vector2(25,-5),9.,PI+.46,TAU-.46,16,ink,1.6,true)
+		draw_circle(origin-Vector2(25,-1),2.+alert*2.,ink)
+		text(10,-49,"低顶" if blocked else ("暴露" if alert>.87 else "蹲伏"),14,ink,58)
+		if alert>.05:draw_line(Vector2(-34,-42),Vector2(-34+68.*alert,-42),ink,2.)
 	# ---- carried large item card ----
 	var carry_id=run.carried_id(local_peer)
 	if carry_id>=0 and run.loot.has(carry_id):

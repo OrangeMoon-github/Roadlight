@@ -37,6 +37,58 @@ var last_input=0
 var running=false
 var head
 
+# Keep the feet planted when changing shape. The standing check only sweeps
+# the upper cap so curbs beneath the feet don't pin a player in a crouch.
+const STAND_HEIGHT=1.72
+const LOW_HEIGHT=1.22
+var stance_hit:CollisionShape3D
+var torso:Node3D
+var legs=[]
+var crouched=false
+var duck=0.
+var exposure=0.
+var headroom_blocked=0.
+
+func _stance(low:bool):
+	crouched=low
+	if stance_hit==null:return
+	var h=LOW_HEIGHT if low else STAND_HEIGHT
+	stance_hit.shape.height=h
+	stance_hit.position.y=.01+h*.5
+	if low:
+		running=false
+		jump_buffer=0.
+	headroom_blocked=0.
+
+func toggle_crouch():
+	if inside or sleeping or downed or climb!=0. or knockdown_t>0. or dodge_t>0.:return
+	if crouched:
+		var q=PhysicsShapeQueryParameters3D.new()
+		q.collision_mask=collision_mask
+		q.exclude=[get_rid()]
+		var top=CapsuleShape3D.new()
+		top.radius=.279
+		top.height=STAND_HEIGHT-LOW_HEIGHT+.56
+		q.shape=top
+		q.transform=Transform3D(Basis.IDENTITY,global_position+Vector3.UP*(STAND_HEIGHT-top.height*.5+.01))
+		if !get_world_3d().direct_space_state.intersect_shape(q,1).is_empty():
+			headroom_blocked=.85
+			return
+	_stance(!crouched)
+
+func _bend_legs():
+	# Two links with fixed ankles and knees bending forward.
+	torso.position=Vector3(0,-.465*duck,.082*duck)
+	torso.rotation.x=-.14*duck
+	for pair in legs:
+		var half_span=.29-.19*duck
+		var bend=acos(clampf(half_span/.29,0.,1.))
+		for i in 2:
+			var link=pair[i]
+			link.position.y=.105+half_span*(.5+i)
+			link.position.z=-.145*sin(bend)
+			link.rotation.x=bend*(1. if i==1 else -1.)
+
 func setup(id,rv,local):
 	peer=id
 	car=rv
@@ -51,23 +103,26 @@ func setup(id,rv,local):
 	wall_min_slide_angle=deg_to_rad(10.0)
 	max_slides=6
 	var capsule=CapsuleShape3D.new()
-	capsule.height=1.72
+	capsule.height=STAND_HEIGHT
 	capsule.radius=.28
 	var hit=CollisionShape3D.new()
+	stance_hit=hit
 	hit.shape=capsule
 	add_child(hit)
 	hit.position.y=.87
 	avatar=G.group(self)
 	avatar.visible=!local
+	torso=G.group(avatar)
 	var suit="eaa048" if id==1 else "24aaa8"
 	for s in [-1,1]:
-		G.cyl(avatar,Vector3(.127*s,.34,0),.115,.62,"243a50")
+		legs.append([G.cyl(avatar,Vector3(.127*s,.25,0),.104,.32,"243a50"),
+			G.cyl(avatar,Vector3(.127*s,.54,0),.115,.32,"243a50")])
 		G.box(avatar,Vector3(.127*s,.094,-.052),Vector3(.22,.18,.33),"302d35")
-		G.cyl(avatar,Vector3(.29*s,.97,-.063),.104,.56,suit).rotation.x=.35
-		G.oval(avatar,Vector3(.29*s,.72,-.17),Vector3.ONE*.211,"304355")
-	G.cyl(avatar,Vector3(0,.927,0),.224,.697,suit,1.26)
-	G.cyl(avatar,Vector3(0,1.103,0),.274,.067,"fcf3bc")
-	head=G.group(avatar,Vector3(0,1.5,0))
+		G.cyl(torso,Vector3(.29*s,.97,-.063),.104,.56,suit).rotation.x=.35
+		G.oval(torso,Vector3(.29*s,.72,-.17),Vector3.ONE*.211,"304355")
+	G.cyl(torso,Vector3(0,.927,0),.224,.697,suit,1.26)
+	G.cyl(torso,Vector3(0,1.103,0),.274,.067,"fcf3bc")
+	head=G.group(torso,Vector3(0,1.5,0))
 	G.oval(head,Vector3.ZERO,Vector3(.53,.528,.52),"fff3cd")
 	G.oval(head,Vector3(0,-.003,-.091),Vector3(.502,.352,.409),"234258")
 	G.oval(head,Vector3(.077,.043,-.268),Vector3(.133,.045,.052),"6ecece")
@@ -78,6 +133,9 @@ func driving():
 
 func update_pose():
 	if inside:
+		if crouched:_stance(false)
+		duck=0.
+		exposure=0.
 		if driving():
 			offset=SEAT
 		position=car.to_global(offset)
@@ -88,10 +146,11 @@ func update_pose():
 			avatar.global_transform=car.global_transform*Transform3D(bed.basis*Basis(Vector3.RIGHT,-PI/2),bed.pos+bed.basis*Vector3(0,.24,0))
 		else:avatar.transform=Transform3D.IDENTITY
 	else:avatar.transform=Transform3D.IDENTITY
-	head.rotation.x=pitch
+	_bend_legs()
+	head.rotation.x=pitch+.14*duck
 
 func eye():
-	var height=.46 if sleeping else 1.31 if driving() else 1.59
+	var height=.46 if sleeping else 1.31 if driving() else 1.59-.50*duck
 	if downed:height=.78
 	if knockdown_t>0.0:height=.47+sin(shake_clock*7.0)*.028
 	if inside and !roof and climb==0.:height=minf(height,2.67-offset.y)
@@ -176,6 +235,7 @@ func aim():
 	return -Basis.from_euler(Vector3(pitch,rotation.y,0)).z
 
 func jump():
+	if crouched:return
 	if downed or knockdown_t>0.0 or driving() or sleeping or climb!=0.:return
 	if stamina<STAMINA_JUMP_COST:return
 	if inside:
@@ -201,6 +261,7 @@ func _do_jump():
 	velocity.y=JUMP_SPEED
 
 func can_dodge()->bool:
+	if crouched:return false
 	if downed or knockdown_t>0.0 or inside or sleeping or climb!=0.0 or dodge_t>0.0 or dodge_cd>0.0 or stamina<8.0:return false
 	if car!=null and driving():return false
 	if life.hp<=0.0:return false
@@ -331,6 +392,10 @@ func _unstuck_nudge(dir:Vector3):
 	stuck_cooldown=1.2
 
 func step(dt):
+	duck=move_toward(duck,1. if crouched else 0.,dt*6.)
+	headroom_blocked=maxf(0.,headroom_blocked-dt)
+	exposure=maxf(0.,exposure-dt*.72)
+	if crouched:running=false
 	welding=maxf(0.,welding-dt)
 	strike=maxf(0.,strike-dt)
 	shake_clock+=dt
@@ -472,7 +537,7 @@ func step(dt):
 					stamina=minf(STAMINA_MAX,stamina+regen_rate*exp_stamina_regen_mult*dt)
 					if stamina_exhausted and stamina>=STAMINA_EXHAUST_CLEAR:stamina_exhausted=false
 			var sticky_scale=0.56 if stick_t>0.0 else 1.0
-			var goal=direction*(6.5 if want_sprint else 4.15)*clampf(exp_speed_mult,0.45,1.35)*sticky_scale
+			var goal=direction*(1.85 if crouched else (6.5 if want_sprint else 4.15))*clampf(exp_speed_mult,0.45,1.35)*sticky_scale
 			var rate=dt*(42. if grounded else 15.)
 			var was_dodging=dodge_t>0.0
 			if was_dodging:
@@ -541,7 +606,7 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial,downed,stamina,stamina_exhausted,knockdown_t,stick_t]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial,downed,stamina,stamina_exhausted,knockdown_t,stick_t,crouched,duck,exposure,headroom_blocked]
 
 func sync(row,local):
 	inside=row[1]
@@ -586,4 +651,9 @@ func sync(row,local):
 	if row.size()>37:
 		knockdown_t=maxf(0.0,float(row[36]))
 		stick_t=maxf(0.0,float(row[37]))
+	var low=row.size()>38 and bool(row[38])
+	if low!=crouched:_stance(low)
+	duck=row[39] if row.size()>39 else 0.
+	exposure=row[40] if row.size()>40 else 0.
+	headroom_blocked=row[41] if row.size()>41 else 0.
 	update_pose()

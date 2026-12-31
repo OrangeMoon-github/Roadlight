@@ -569,7 +569,7 @@ func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 	if !axes.is_finite() or !angles.is_finite():
 		return
 	p.axes=axes.limit_length(1)
-	p.running=sprint
+	p.running=sprint and !p.crouched
 	p.yaw=wrapf(angles.x,-PI,PI)
 	p.pitch=clampf(angles.y,-1.45,1.45)
 	p.last_input=Time.get_ticks_msec()
@@ -743,6 +743,9 @@ func act(p,action,cell):
 		return
 	if expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT and action in ["use","drop"]:
 		if expedition.player_action(p,action,cell):return
+	if action=="crouch":
+		p.toggle_crouch()
+		return
 	if action=="dodge":
 		if cell==4:
 			# double-tap Shift: dash along the currently held WASD direction, or forward when idle
@@ -956,6 +959,9 @@ func _unhandled_input(e):
 		var pilot=combat.local_player()
 		if expedition!=null and expedition.active_run():
 			if e is InputEventKey and e.pressed and !e.echo and expedition.handle_key(e.keycode):return
+		if pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_Z and !kit.radial and !kit.service_open and !pilot.cook:
+			issue("crouch",0)
+			return
 		if pilot and combat.relay.active():
 			if combat.relay.input(e,pilot):return
 		elif pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_K and !kit.held and !kit.radial and !kit.service_open and !(expedition!=null and expedition.active_run()):

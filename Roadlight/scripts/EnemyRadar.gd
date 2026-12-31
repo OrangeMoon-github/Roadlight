@@ -234,8 +234,8 @@ func accepts(p,at,yaw):
 	var d=Vector2(off.x,off.z).length()
 	var low=maxf(-3.6,SLOPES[0]*d)
 	var high=minf(3.6,SLOPES[-1]*d)
-	if off.y+.12>high or off.y+1.68<low:return false
-	var y=clampf(off.y+.85,low,high)
+	if off.y+.12>high or off.y+(1.18 if p.crouched else 1.68)<low:return false
+	var y=clampf(off.y+(.68 if p.crouched else .85),low,high)
 	off.y=0.
 	if off.length()>reach:return false
 	if !scout and off.length()>.05 and off.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw))<cos(sweep_angle):return false
@@ -276,6 +276,7 @@ func hear(at:Vector3,live=true):
 	share(at,live)
 
 func contact(p):
+	p.exposure=1.
 	logic.target=p
 	logic.memory=4.5
 	logic.last_seen=p.global_position
@@ -311,9 +312,9 @@ func observe(dt):
 	if logic._valid(logic.target):
 		logic.memory=4.5
 		logic.last_seen=logic.target.global_position
-		if scout and link_cd<=0. and logic.expedition_tier>=0:
-			share(logic.last_seen,true)
-			link_cd=.42
+		if scout and link_cd<=0.:
+			_broadcast()
+			link_cd=.2
 		if moving:stop_wave()
 		hide()
 		return

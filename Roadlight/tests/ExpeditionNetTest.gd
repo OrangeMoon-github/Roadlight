@@ -90,13 +90,14 @@ func run_host():
 	check(small!=null,"host has a small world item")
 	var small_kind=String(small.kind)
 	var small_inv=int(e.LOOT_DEFS[small_kind].inv)
-	var small_pos=small.pos+Vector3(1.0,float(w.desert.height_at(small.pos.x+1.0,small.pos.z)-small.pos.y)+.1,0.0)
+	var small_pos=small.approach+Vector3.UP*.04
 	var got_small=false
 	var t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<16000:
 		keep_calm(p2,small_pos)
 		if !e.loot.has(small.id) and p2.life.has_kind(small_inv):got_small=true;break
 		await tick(1)
+	check(p2.crouched and p2.stance_hit.shape.height<1.3,"server validates crouching pickup")
 	check(got_small and e._cargo_count()==0 and e.coins==0,"client picks a small item into backpack; it is not counted as car cargo")
 	# ---- client discards small item inside RV -> becomes cargo, still unsettled ----
 	p2.inside=true;p2.roof=false;p2.climb=0.0;p2.offset=Vector3(.2,.72,.5);p2.velocity=Vector3.ZERO;p2.update_pose()
@@ -106,6 +107,7 @@ func run_host():
 		keep_calm(p2,null)
 		if e._cargo_count()>=1 and !p2.life.has_kind(small_inv):dropped=true;break
 		await tick(1)
+	check(!p2.crouched,"vehicle entry resets stance")
 	check(dropped and e.coins==0 and e.banked==0,"client discarding inside RV places small item on cargo floor without live settlement")
 	# ---- large item: client carry and throw into RV ----
 	var large=null
@@ -114,7 +116,7 @@ func run_host():
 	check(large!=null,"host has a large world item")
 	var large_id=int(large.id)
 	var large_val=int(large.value)
-	var large_pos=large.pos+Vector3(1.0,float(w.desert.height_at(large.pos.x+1.0,large.pos.z)-large.pos.y)+.1,0.0)
+	var large_pos=large.approach+Vector3.UP*.04
 	var carried=false
 	t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<16000:
@@ -136,7 +138,7 @@ func run_host():
 	var scan_loot=null
 	for id in e.loot_order:
 		if e.loot[id]!=null and String(e.loot[id].state)=="world":scan_loot=e.loot[id];break
-	var scan_pos=scan_loot.pos+Vector3(1.0,float(w.desert.height_at(scan_loot.pos.x+1.0,scan_loot.pos.z)-scan_loot.pos.y)+.1,0.0) if scan_loot!=null else rv_spot
+	var scan_pos=scan_loot.approach+Vector3.UP*.04
 	# guarantee at least one world item stays inside the scan radius even if queued early use actions pick something up
 	var mark_lid=e.next_loot_id;e.next_loot_id+=1
 	var mark_loot=e._make_loot("coil",scan_pos+Vector3(1.6,0.2,0.4),58,"world")
@@ -287,6 +289,10 @@ func run_client():
 		var n=e.loot_nodes[id]
 		if n.has_meta("ring") or n.has_meta("beam") or n.has_meta("core"):no_hl=false
 	check(no_hl,"client loot models have no highlight markers")
+	await wait_until(func():return !p.inside,6000)
+	w.issue("crouch",0)
+	await wait_until(func():return p.crouched and p.duck>.9,5000)
+	check(p.crouched and p.eye().y-p.global_position.y<1.2,"client receives lowered camera and capsule")
 	# small item pickup via E action queue (host may already have removed the target before we poll)
 	var small_inv=0
 	var next_use=0
@@ -318,6 +324,7 @@ func run_client():
 		if e._cargo_count()>=1 and !p.life.has_kind(small_inv):
 			dropped=true;break
 		await tick(1)
+	check(!p.crouched,"vehicle entry resets stance")
 	check(dropped and e.coins==0 and e.banked==0,"client discards backpack item into RV cargo without immediate settlement")
 	# large item carried + tossed
 	var large_id=-1;var large_inv_kind=""
