@@ -235,6 +235,8 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		text_left(270,177,"%s"%String(def.name),17,carry_color)
 		text_right(526,177,"$ %d"%int(l.value),19,UI.GOLD)
 		text_left(270,202,String(def.desc),13,UI.SUB)
+		draw_line(Vector2(270,214),Vector2(526,214),Color(UI.SUB,.35),4.)
+		draw_line(Vector2(270,214),Vector2(270+2.56*l.hp,214),UI.MINT if l.hp>40 else UI.ALERT,4.)
 	# ---- weapon status (compact top-right pill) ----
 	if local_p!=null and run.c!=null and run.c.cannon_active:
 		var ws=run.c.hud_status()
@@ -257,9 +259,9 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		if carry_id>=0 and run.loot.has(carry_id):
 			var l=run.loot[carry_id]
 			if run._near_rv(local_p):
-				prompt=("E   扔进车厢 · $%d"%int(l.value)) if local_p.inside else ("E   扔进房车 · $%d"%int(l.value))
+				prompt="左键 装车    松开 E 放下" if !local_p.inside else "松开 E 装车"
 			else:
-				prompt="Q   放下"
+				prompt="松开 E 放下"
 		else:
 			var np=run.nearest_pickup(local_peer)
 			if !np.is_empty():
@@ -268,7 +270,7 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 					if String(l.size)=="small":
 						prompt="E   装入背包 · %s   $%d"%[String(run.LOOT_DEFS[l.kind].name),int(l.value)]
 					else:
-						prompt="E   搬起 · %s   $%d"%[String(run.LOOT_DEFS[l.kind].name),int(l.value)]
+						prompt="按住 E 搬起 · %s   $%d   耐久 %d%%"%[String(run.LOOT_DEFS[l.kind].name),int(l.value),l.hp]
 			elif run.extract_t>0.0:
 				prompt=""
 			elif local_p.inside and Vector2(run.w.car.global_position.x-ep.x,run.w.car.global_position.z-ep.z).length()<=run.EXIT_RADIUS:
@@ -293,6 +295,31 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		draw_style_box(UI.style(Color(UI.INK,.88),9,UI.ALERT),Rect2(-190,78.+float(i)*31.,380,26))
 		text(0,98.+float(i)*31.,m,16,UI.PAPER,370)
 
+# Only visible pocket items catch the light. A narrow, staggered pulse
+# prevents a row of pickups turning into a field of permanent markers.
+func _draw_glints(cam,vp_size,scale_factor):
+	for l in run.loot.values():
+		if l.state!="world" or l.size!="small":continue
+		var phase=fposmod(run.phase_age+l.id*1.737,3.9+float(l.id%7)*.37)
+		if phase>.39:continue
+		var pt=l.pos+Vector3(.042,.19,.018)
+		var dist=cam.global_position.distance_to(pt)
+		if dist>16. or cam.is_position_behind(pt):continue
+		var screen=cam.unproject_position(pt)
+		if !Rect2(Vector2.ZERO,vp_size).has_point(screen):continue
+		var test=PhysicsRayQueryParameters3D.create(cam.global_position,pt,1|2|4|32|64|128)
+		if !cam.get_world_3d().direct_space_state.intersect_ray(test).is_empty():continue
+		var u=phase/.39
+		var energy=sin(PI*u)*sin(PI*u)*(1.-smoothstep(10.,16.,dist))
+		if energy<.08:continue
+		var center=(screen-vp_size*.5)/scale_factor
+		draw_circle(center,4.3*energy,Color(1.,.84,.52,energy*.17))
+		for j in 4:
+			var axis=Vector2.from_angle(PI*.5*j+.19*u)
+			var side=axis.orthogonal()*.86*energy
+			draw_colored_polygon(PackedVector2Array([center+side,center+axis*(7. if j%2 else 5.)*energy,center-side]),Color(1.,.94,.77,.87*energy))
+		draw_circle(center,1.4*energy,Color(1.,1.,.95,energy))
+
 func _draw_scan_markers(local_peer:int,scale_factor:float):
 	if run==null or run.w==null or run.w.camera==null:return
 	if run.phase!=run.COMBAT:return
@@ -301,6 +328,7 @@ func _draw_scan_markers(local_peer:int,scale_factor:float):
 	if vp==null:return
 	var vp_size=vp.get_visible_rect().size
 	_reset_xf(scale_factor)
+	_draw_glints(cam,vp_size,scale_factor)
 	var left=run.echo_until-run.phase_age
 	if left>0. and run.echo_dir!=Vector2.ZERO:
 		var right=cam.global_basis.x
@@ -347,13 +375,14 @@ func _route_card(i):
 
 func _service_button(i):
 	if i==0:return Rect2(-443,172,268,45)
+	if i==23:return Rect2(-159,172,319,45)
 	if i==30:return Rect2(176,172,267,45)
 	if i>=20:return Rect2(173,-95+(i-20)*66,270,54)
 	return Rect2(-444+((i-1)%2)*270,-106+int((i-1)/2)*40,258,35)
 
 func _options():
 	var opts=range(1,run.LOOT_DEFS.size()+1)
-	opts.append_array([0,20,21,22,30])
+	opts.append_array([0,20,21,22,23,30])
 	return opts
 
 func _hot(pt):
@@ -425,6 +454,7 @@ func _draw_dock(age,scale_factor):
 	text_left(-440,-129,"车厢    /    %d 件"%run._cargo_count(),17,UI.PAPER)
 	text_right(79,-129,run.LOOT_DEFS.get(run.demand,{}).get("name","")+"   +35%",16,UI.GOLD)
 	text_left(176,-129,"补给",17,UI.PAPER)
+	var bundle=run.bundle_quote()
 	var shortfall=run.quota-run.sales
 	var final_trip=run.trip==run.TRIPS
 	var blocked=final_trip and shortfall>0
@@ -439,6 +469,11 @@ func _draw_dock(age,scale_factor):
 			price="+$%d"%run.stock_value()
 			enabled=!stock.is_empty()
 			col=UI.GOLD
+		elif i==23:
+			enabled=bundle.bonus>0
+			title="仅售套组" if enabled else "暂无可配套物资"
+			if enabled:price="$%d  含加价 $%d"%[bundle.subtotal+bundle.bonus,bundle.bonus]
+			col=UI.MINT
 		elif i==30:
 			title="结束远征" if blocked and shortfall>run.stock_value() else ("先补足配额" if blocked else "领取奖励    →")
 			col=UI.ALERT if blocked else UI.MINT
@@ -464,7 +499,13 @@ func _draw_dock(age,scale_factor):
 		text_left(rect.position.x+13,rect.get_center().y+6,title,15,tone)
 		text_right(rect.end.x-12,rect.get_center().y+6,price,15,tone)
 	var hint="先缴配额，超额归队伍 · 未售随车保留" if run.is_server() else "等待房主结算"
-	if blocked:hint="最后一站    ·    尚差 $%d"%shortfall
+	if bundle.bonus>0:hint="全部出售含套组加价  +$%d    "%bundle.bonus+"    ".join(bundle.names)
+	if hot>0 and hot<=run.LOOT_DEFS.size():
+		var key=run.LOOT_DEFS.keys()[hot-1]
+		for pair in run.SETS:
+			if key in pair.slice(0,2):
+				hint="%s + %s   /   %s  +%d%%"%[run.LOOT_DEFS[pair[0]].name,run.LOOT_DEFS[pair[1]].name,pair[2],roundi(pair[3]*100)]
+	if blocked and hot<0:hint="最后一站    ·    尚差 $%d"%shortfall
 	text(0,264,hint,16,UI.ALERT if blocked else UI.SUB)
 
 func _card_w()->float:return 214.0

@@ -141,6 +141,9 @@ func run_host():
 		await tick(1)
 	check(carried,"client E action lifts large item on host")
 	var rv_spot=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z))+0.15,0.0)
+	large.pos=rv_spot+Vector3(0,.8,-1.1)
+	e.movers[large_id].global_position=large.pos
+	large.vel=Vector3.ZERO
 	var tossed=false
 	t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<16000:
@@ -364,7 +367,7 @@ func run_client():
 			w.issue("use",0) # duplicated pickup cannot throw on the next frame
 			next_use=Time.get_ticks_msec()+300
 		await tick(1)
-	check(carried and e.carried_id(my_id)==large_id,"client sees itself carrying the large item")
+	check(carried and e.carried_id(my_id)==large_id and p.hauling and e.loot_nodes[large_id].visible,"client sees carried prop and synchronized stance")
 	next_use=0
 	var in_car=false
 	t0=Time.get_ticks_msec()

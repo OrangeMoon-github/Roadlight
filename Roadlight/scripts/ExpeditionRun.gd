@@ -97,8 +97,39 @@ func _store_only():
 func quote(l)->int:
 	return roundi(l.value*(1.35 if l.kind==demand else 1.))
 
+# Disjoint pairs allow a deterministic quote without consuming anything
+# during preview. Prices use residual value after damage and today's demand.
+const SETS=[
+	["lens","chip","光学模组",.35],
+	["battery","coil","应急电源",.30],
+	["medkit","spray","急救套装",.25],
+	["beacon","flare","搜救套装",.32],
+	["heavy","scrap","保险箱修复包",.22]
+]
+
+func bundle_quote():
+	var by_kind={}
+	var result={"bonus":0,"subtotal":0,"ids":[],"names":[]}
+	for id in _cargo_ids():
+		var l=loot[id]
+		if !by_kind.has(l.kind):by_kind[l.kind]=[]
+		by_kind[l.kind].append(id)
+	for pair in SETS:
+		var a=by_kind.get(pair[0],[])
+		var b=by_kind.get(pair[1],[])
+		var n=mini(a.size(),b.size())
+		if n==0:continue
+		for group in [a,b]:group.sort_custom(func(x,y):return loot[x].value>loot[y].value)
+		result.names.append(pair[2]+" ×"+str(n))
+		for i in n:
+			var base=quote(loot[a[i]])+quote(loot[b[i]])
+			result.subtotal+=base
+			result.bonus+=roundi(base*pair[3])
+			result.ids.append_array([a[i],b[i]])
+	return result
+
 func stock_value()->int:
-	var amount=0
+	var amount=bundle_quote().bonus
 	for id in _cargo_ids():amount+=quote(loot[id])
 	return amount
 
@@ -137,10 +168,12 @@ func service(p,code:int):
 		last_bonus=maxi(0,sales-quota)
 		_generate_offer()
 		return
-	if code<0 or code>LOOT_DEFS.size():return
-	var target="" if code==0 else LOOT_DEFS.keys()[code-1]
-	var amount=0
+	if code!=23 and (code<0 or code>LOOT_DEFS.size()):return
+	var target="" if code in [0,23] else LOOT_DEFS.keys()[code-1]
+	var combo=bundle_quote()
+	var amount=combo.bonus if target=="" else 0
 	for id in _cargo_ids():
+		if code==23 and id not in combo.ids:continue
 		var l=loot[id]
 		if target!="" and target!=l.kind:continue
 		amount+=quote(l)
@@ -342,12 +375,6 @@ var saved_cycle=true
 var saved_valid=false
 var ghosts={}
 var ghost_dead={}
-var carry_root:Node3D
-var carry_visual:Node3D
-var carry_kind=""
-var carry_bob=0.0
-var carry_pop:=1.0
-var carry_walk:=0.0
 var mats={}
 var remote_offer:Array=[]
 var remote_reward_picked:=-1
@@ -365,12 +392,6 @@ func setup(system):
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	view.visible=false
-	carry_root=Node3D.new()
-	w.camera.add_child(carry_root)
-	carry_root.position=Vector3(-.36,-.32,-.92)
-	carry_root.rotation=Vector3(-.16,.36,.10)
-	carry_root.scale=Vector3.ONE*.50
-	carry_root.visible=false
 
 func is_server()->bool:
 	return w.multiplayer.is_server()
@@ -500,12 +521,9 @@ func _restore_weapon_parts():
 	saved_parts={}
 
 func _reset_carry_visual():
-	carry_kind=""
-	if carry_visual!=null and is_instance_valid(carry_visual):
-		carry_visual.queue_free()
-	carry_visual=null
-	if carry_root!=null:carry_root.visible=false
-	carry_pop=1.0
+	for id in movers.keys():_free_mover(id)
+	for player in w.players.values():
+		if is_instance_valid(player):player.hauling=false
 
 func _clear_reward_visuals():
 	for n in reward_vis:
@@ -1189,7 +1207,7 @@ func _spawn_loot():
 
 func _make_loot(kind:String,pos:Vector3,value:int,state:String="world")->Dictionary:
 	var def:Dictionary=LOOT_DEFS[kind]
-	return {"id":next_loot_id,"kind":kind,"size":String(def.size),"pos":pos,"local":Vector3.ZERO,"rot":Vector3.ZERO,
+	return {"hp":100,"id":next_loot_id,"kind":kind,"size":String(def.size),"pos":pos,"local":Vector3.ZERO,"rot":Vector3.ZERO,
 		"value":value,"base_value":value,"state":state,"grabbed":0,"used":false,"fx_t":0.0,"hit_cd":0.0,
 		"flight_t":0.0,"flight_dur":.4,"flight_from":Vector3.ZERO,"flight_to":Vector3.ZERO,"flight_arc":.9,"spin":0.0,"vel":Vector3.ZERO}
 
@@ -1377,14 +1395,12 @@ func _apply_node_state(l,node):
 		node.visible=true
 	else:
 		if node.get_parent()!=w:node.reparent(w,false)
-		if l.state=="carried":
-			node.visible=false
-		else:
-			node.global_position=l.pos
-			node.rotation=l.rot
-			node.visible=true
+		node.global_position=l.pos
+		node.rotation=l.rot
+		node.visible=true
 
 func _remove_loot_visual(id:int):
+	_free_mover(id)
 	if loot_nodes.has(id):
 		var n=loot_nodes[id]
 		if is_instance_valid(n):n.queue_free()
@@ -1445,20 +1461,116 @@ func _drop_surface(p,reach):
 		if space.intersect_ray(q).is_empty():return hit.position+Vector3.UP*.012
 	return _ground(Vector2(p.position.x,p.position.z))+Vector3.UP*.02
 
-func _drop_carry(p,scatter:=true):
-	if p==null or !is_instance_valid(p):return -1
+# The host sweeps the actual volume, including during the lift. Once it
+# settles it becomes static network stock again. No camera-space duplicate.
+var movers={}
+const SIZES={
+	"heavy":Vector3(.63,.62,.62),"fragile":Vector3(.35,.61,.35),
+	"beacon":Vector3(.42,.65,.42),"battery":Vector3(.48,.56,.42),
+	"medkit":Vector3(.56,.4,.38),"siren":Vector3(.42,.61,.42)
+}
+
+func _make_mover(l):
+	if movers.has(l.id):return movers[l.id]
+	var body=CharacterBody3D.new()
+	body.name="Lifted_%d"%l.id
+	body.collision_layer=128
+	body.collision_mask=1|2|4|32|64|128
+	var size=SIZES[l.kind]
+	G.collider(body,Vector3.UP*size.y*.5,size)
+	w.add_child(body)
+	body.global_position=l.pos
+	body.rotation.y=l.rot.y
+	movers[l.id]=body
+	return body
+
+func _free_mover(id):
+	var body=movers.get(id)
+	if is_instance_valid(body):
+		body.collision_layer=0
+		body.queue_free()
+	movers.erase(id)
+
+func _drop_carry(p):
+	if !is_instance_valid(p):return -1
 	var id=_carried_id(p.peer)
 	if id<0:return -1
+	if p.inside:
+		_toss_carry(p)
+		return id
 	var l=loot[id]
-	l.state="world"
+	l.state="loose"
 	l.grabbed=0
-	l.fx_t=0.0
-	l.vel=Vector3.ZERO
-	l.spin=0.0
-	l.pos=_drop_surface(p,.55 if scatter else 0.)
-	p.exp_speed_mult=1.0
-	if loot_nodes.has(id):_apply_node_state(l,loot_nodes[id])
+	l.fx_t=0.
+	l.vel=l.vel.limit_length(4.5)
+	p.hauling=false
+	p.exp_speed_mult=1.
 	return id
+
+func _haul_tick(dt):
+	for id in movers.keys():
+		var l=loot.get(id)
+		if !l or l.state not in ["loose","carried"]:
+			_free_mover(id)
+			continue
+		var body=movers[id]
+		var half=SIZES[l.kind].y*.5
+		var weight=float(LOOT_DEFS[l.kind].weight)
+		l.hit_cd=maxf(0.,l.hit_cd-dt)
+		var p=w.players.get(l.grabbed)
+		if l.state=="carried":
+			if !is_instance_valid(p):
+				l.state="loose"
+				l.grabbed=0
+			elif p.inside or p.downed or p.sleeping or p.eye().distance_to(l.pos)>3.55:
+				_drop_carry(p)
+				continue
+			else:
+				var dir=p.aim()
+				var target=p.eye()+dir*1.18+Vector3.DOWN*(half+.32)
+				target.y=maxf(p.position.y+.055,target.y)
+				var stiffness=16./sqrt(weight+.6)
+				var desired=(target-l.pos)*stiffness
+				l.vel=l.vel.lerp(desired.limit_length(8.7),1.-exp(-dt*stiffness*1.9))
+		if l.state=="loose":l.vel.y-=9.81*dt
+		var motion=l.vel*dt
+		var grounded=false
+		for pass_index in 3:
+			var hit=body.move_and_collide(motion)
+			if !hit:break
+			var normal=hit.get_normal()
+			var impact=maxf(0.,-l.vel.dot(normal))
+			if normal.y>.67:grounded=true
+			# Waist-height releases fall at about 4 m/s. A lateral
+			# swing into a solid wall has a lower damage threshold.
+			var threshold=5.6 if normal.y>.67 and l.state=="loose" else 3.6
+			if impact>threshold and l.hit_cd<=0.:
+				var severity=impact*(1.4 if l.kind=="fragile" else 1.)
+				_damage_cargo(l,severity,"碰撞")
+				if l.hp<=0:break
+			if hit.get_collider() is RigidBody3D and impact>1.:
+				hit.get_collider().apply_central_impulse(-normal*impact*weight*.42)
+			l.vel=l.vel.slide(normal)
+			motion=hit.get_remainder().slide(normal)
+			if motion.length_squared()<.000001:break
+		l.pos=body.global_position
+		if l.hp<=0. or l.pos.y<w.desert.height_at(l.pos.x,l.pos.z)-12.:
+			if is_instance_valid(p):
+				p.exp_speed_mult=1.
+				p.hauling=false
+			_say(LOOT_DEFS[l.kind].name+" · 损毁","alert")
+			_remove_loot_visual(id)
+			loot.erase(id)
+			loot_order.erase(id)
+			scan_marks.erase(id)
+			continue
+		if l.state=="loose" and grounded:
+			l.vel*=exp(-dt*11.)
+			if l.vel.length()<.12:
+				l.vel=Vector3.ZERO
+				l.state="world"
+				_free_mover(id)
+		if loot_nodes.has(id):_apply_node_state(l,loot_nodes[id])
 
 func _apply_carry_speed(p,l):
 	var weight=float(LOOT_DEFS[l.kind].weight)
@@ -1484,9 +1596,8 @@ func _pickup_large(p,l):
 	l.state="carried"
 	l.grabbed=p.peer
 	l.fx_t=0.0
-	if loot_nodes.has(id):
-		var n=loot_nodes[id]
-		if is_instance_valid(n):n.visible=false
+	p.hauling=true
+	_make_mover(l)
 	_apply_carry_speed(p,l)
 	var kind=String(l.kind)
 	var cool=0.6 if "fur_cooler" in furniture else 1.0
@@ -1516,7 +1627,13 @@ func _toss_carry(p)->bool:
 	if p.inside and lp_local.z>=0.0:
 		target.z=clampf(lp_local.z+.5,CARGO_Z_MIN+.35,CARGO_Z_MAX-.35)
 		target.x=clampf(lp_local.x,-CARGO_X+.28,CARGO_X-.28)
-	var from=p.global_position+Vector3.UP*1.15
+	var from=l.pos
+	if !p.inside:
+		var gate=PhysicsRayQueryParameters3D.create(from+Vector3.UP*.22,w.car.to_global(target+Vector3.UP*.24),1|32)
+		if !w.get_world_3d().direct_space_state.intersect_ray(gate).is_empty():return false
+	p.hauling=false
+	_free_mover(id)
+	l.vel=Vector3.ZERO
 	if p.inside:
 		from=w.car.to_global(Vector3(lp_local.x,1.05,clampf(lp_local.z+.25,CARGO_Z_MIN,CARGO_Z_MAX)))
 	var to_world=w.car.to_global(target)
@@ -1572,6 +1689,12 @@ func _tick_flight(dt:float):
 		if u>=1.0:_land_cargo(l)
 
 func _cargo_tick(dt:float):
+	for id in _cargo_ids():
+		if loot[id].hp<=0:
+			_say(LOOT_DEFS[loot[id].kind].name+" · 损毁","alert")
+			_remove_loot_visual(id)
+			loot_order.erase(id)
+			loot.erase(id)
 	var ids=_cargo_ids()
 	if ids.is_empty():return
 	if cargo_feed_cd>0.0:cargo_feed_cd=maxf(0.0,cargo_feed_cd-dt)
@@ -1648,15 +1771,17 @@ func _cargo_tick(dt:float):
 
 func _damage_cargo(l,severity:float,label:String="碰撞"):
 	if float(l.hit_cd)>0.0:return
-	var pad=.35 if "veh_pad" in vehicles else 1.0
-	var loss=clampf((severity-CARGO_IMPACT)*.06,.02,.4)*pad
+	var pad=.35 if l.state=="cargo" and "veh_pad" in vehicles else 1.0
+	var threshold=CARGO_IMPACT if l.state=="cargo" else 3.6
+	var loss=clampf((severity-threshold)*.06,.02,.4)*pad
+	if l.size=="large":l.hp=maxi(0,l.hp-maxi(1,roundi(loss*100.)))
 	if loss<=0.0:return
+	l.hit_cd=.35
 	var old=int(l.value)
 	var nv=maxi(5,int(round(float(old)*(1.0-loss))))
 	if nv>=old:return
 	l.value=nv
-	l.hit_cd=.35
-	var at=w.car.to_global(l.local+Vector3.UP*.25)
+	var at=l.pos+Vector3.UP*.25
 	FX.pulse(w,at,.7,"ffb07a")
 	if w.audio and w.audio.has_method("cue"):w.audio.cue()
 	_say("%s · %s $%d → $%d"%[label,String(LOOT_DEFS[l.kind].name),old,nv],"alert")
@@ -2407,6 +2532,7 @@ func tick(dt:float):
 		else:
 			revive.erase(p.peer)
 			revive_age.erase(p.peer)
+	_haul_tick(dt)
 	_loot_effects_tick(dt)
 	_tick_flight(dt)
 	_cargo_tick(dt)
@@ -2683,7 +2809,7 @@ func pack_state()->Dictionary:
 		if l==null:continue
 		var state=String(l.state)
 		var pv:Vector3=l.local if state=="cargo" else l.pos
-		loot_rows.append([int(l.id),String(l.kind),state,pv,l.rot,int(l.value),int(l.grabbed),bool(l.used)])
+		loot_rows.append([int(l.id),String(l.kind),state,pv,l.rot,int(l.value),int(l.grabbed),bool(l.used),int(l.hp)])
 	var rev={}
 	for k in revive.keys():rev[int(k)]=float(revive[k])
 	return {
@@ -2903,6 +3029,7 @@ func _sync_loot_rows(rows):
 				l.pos=w.car.to_global(l.local)
 			else:
 				l.pos=pv
+		l.hp=int(row[8]) if row.size()>8 else 100
 		if loot_nodes.has(id):_apply_node_state(l,loot_nodes[id])
 	for id in loot.keys():
 		if !seen.has(id):
@@ -2980,62 +3107,25 @@ func _manage_local_cannon():
 	if lp==null or !is_instance_valid(lp):return
 	if phase!=COMBAT:return
 	if c.cannon_active:
-		if lp.inside or lp.driving() or lp.downed or (w.tablet!=null and w.tablet.opened):
+		if lp.hauling or lp.inside or lp.driving() or lp.downed or (w.tablet!=null and w.tablet.opened):
 			c.set_cannon(false)
 	else:
-		if !c.exp_manual_stow and !lp.inside and !lp.driving() and !lp.downed and !lp.hammer and !lp.cook and lp.held<0 and lp.life.launcher_ready() and !(w.tablet!=null and w.tablet.opened) and !(w.editor!=null and w.editor.active) and !w.paused:
+		if !lp.hauling and !c.exp_manual_stow and !lp.inside and !lp.driving() and !lp.downed and !lp.hammer and !lp.cook and lp.held<0 and lp.life.launcher_ready() and !(w.tablet!=null and w.tablet.opened) and !(w.editor!=null and w.editor.active) and !w.paused:
 			c.set_cannon(true)
 
 func frame(dt:float):
 	if !active:
 		view.visible=false
-		_reset_carry_visual()
 		return
 	if !is_server():
 		phase_age+=dt
 		_client_visual(dt)
 	_boundary_frame()
-	_frame_carry(dt)
+
 	_manage_local_cannon()
 	_sync_mouse()
 	view.visible=true
 	view.queue_redraw()
-
-func _frame_carry(dt:float):
-	var local_id=w.multiplayer.get_unique_id()
-	var mine=_carried_id(local_id)
-	var kind=""
-	if mine>=0 and loot.has(mine):kind=String(loot[mine].kind)
-	var p=w.players.get(local_id)
-	if p!=null and is_instance_valid(p) and p.downed:kind=""
-	if kind!=carry_kind:
-		carry_kind=kind
-		carry_pop=0.0
-		if carry_visual!=null and is_instance_valid(carry_visual):carry_visual.queue_free()
-		carry_visual=null
-		if kind!="":
-			carry_visual=_make_loot_prop(kind)
-			carry_visual.scale=Vector3.ONE*1.25
-			carry_root.add_child(carry_visual)
-	carry_bob+=dt
-	carry_pop=minf(1.0,carry_pop+dt*5.5)
-	var pop=smoothstep(0.0,1.0,carry_pop)
-	var aiming=w.fps_view!=null and w.fps_view.ads_blend>.55
-	carry_root.visible=carry_kind!="" and !aiming and !(w.tablet!=null and w.tablet.opened)
-	if carry_root.visible:
-		var spd=0.0
-		if p!=null and is_instance_valid(p):spd=Vector2(p.velocity.x,p.velocity.z).length()
-		var mv=clampf(spd/4.0,0.0,1.0)
-		carry_walk+=dt*(1.4+clampf(spd,0.0,6.5)*1.1)
-		carry_root.position=Vector3(
-			-.36+sin(carry_walk*.5)*.011*mv,
-			-.32+sin(carry_walk*2.0)*.0075*mv-.09*(1.0-pop),
-			-.92+.12*(1.0-pop))
-		carry_root.rotation=Vector3(
-			-.16+sin(carry_walk*2.0)*.018*mv-.05*(1.0-pop),
-			.36+sin(carry_walk*.5)*.026*mv,
-			.10+sin(carry_walk*.5)*.014*mv)
-		carry_root.scale=Vector3.ONE*(.50*(.62+.38*pop))
 
 func _client_visual(dt:float):
 	for id in ghosts.keys():

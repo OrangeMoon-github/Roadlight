@@ -12,7 +12,7 @@ const PUMP_TIME=0.34
 var config_path="user://weapon_config.cfg"
 var w
 var cannon:Node3D
-var cannon_base_pos=Vector3(.268,-.233,-.485)
+var cannon_base_pos=Vector3(.264,-.204,-.555)
 var cannon_base_rot=Vector3(.042,.183,.134)
 const CANNON_SCALE=0.86
 const ADS_SIGHT_Y=0.200
@@ -28,7 +28,7 @@ var recoil=0.0
 var flash_t=0.0
 var bob_t=0.0
 var muzzle_light:OmniLight3D
-var muzzle_flash:MeshInstance3D
+var muzzle_flash:Node3D
 var muzzle_z=-.64
 var pump_node:Node3D
 var pump_base_z=0.0
@@ -59,6 +59,15 @@ var arena_respawn_timer=0.0
 # modular build & ammo
 var parts=Parts.DEFAULTS.duplicate()
 var rig={}
+var hands
+var shot_serial=0
+var swing_serial=0
+
+# Cosmetic payload only. Combat authority never reads these bits.
+func presentation(p):
+	var barrel=Parts.PARTS.barrel.find(Parts.part("barrel",parts.barrel))
+	return int(cannon_active and !p.hauling)|(maxi(0,barrel)<<1)|(int(reloading)<<4)|(shot_serial<<5)|(swing_serial<<13)
+
 var recoil_speed=0.
 var bloom=0.
 var queue_time=0.
@@ -165,6 +174,9 @@ func _build_cannon():
 	pump_base_z=0.0
 	muzzle_z=-.675
 	rig=WeaponModel.build(cannon,parts.barrel,parts.body,parts.mag,parts)
+	hands=preload("res://scripts/Courier.gd").new()
+	hands.accent="da6736" if w.multiplayer.get_unique_id()==1 else "278d91"
+	hands.make_hands(cannon,parts)
 	var info=rig
 	drum_phase=0.
 	drum_goal=0.
@@ -178,7 +190,7 @@ func _build_cannon():
 	var sy=float(info.get("sight_y",ADS_SIGHT_Y))
 	ads_pos=Vector3(0.0,-sy*CANNON_SCALE,-0.39)
 	# muzzle flash + light
-	muzzle_flash=G.oval(cannon,Vector3(0,.028,muzzle_z-.055),Vector3(.14,.14,.20),"ffd27a")
+	muzzle_flash=G.group(cannon,Vector3(0,.028,muzzle_z))
 	var fm=StandardMaterial3D.new()
 	fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.albedo_color=Color("aefbff" if parts.barrel=="arc" else "ffd27a")
@@ -186,7 +198,17 @@ func _build_cannon():
 	fm.emission=Color("4fd5ff" if parts.barrel=="arc" else "ffb55a")
 	fm.emission_energy_multiplier=3.0
 	fm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	muzzle_flash.material_override=fm
+	fm.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+	fm.albedo_color.a=.65
+	var form=preload("res://scripts/FormMesh.gd")
+	var core=form.lathe(muzzle_flash,[[-.01,.022],[.03,.045],[.083,.023],[.185,.001]],fm,2,14)
+	core.rotation.x=-PI*.5
+	core.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 7:
+		var ray=G.group(muzzle_flash)
+		ray.rotation.z=TAU*i/7.
+		var spark=form.foil(ray,[[.012,0.,-.012,.002,.002],[.047,0.,-.06,.013,.027],[.13+.022*(i%3),0.,-.16-.042*(i%4),.001,.001]],fm,2)
+		spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	muzzle_flash.visible=false
 	muzzle_light=OmniLight3D.new()
 	muzzle_light.light_color=fm.emission
@@ -194,7 +216,6 @@ func _build_cannon():
 	muzzle_light.omni_range=4.5
 	muzzle_light.position=Vector3(0,.028,muzzle_z-.08)
 	cannon.add_child(muzzle_light)
-	muzzle_flash.layers=2
 	# subtle viewmodel-only fill light (light cull mask 2 = weapon layer only; never lights the world)
 	var fill=OmniLight3D.new()
 	fill.position=Vector3(.16,.28,.52)
@@ -367,6 +388,7 @@ func bash(p):
 	if !cannon_active or bash_age<BASH_INTERVAL or p!=local_player() or !_can_strike(p):return false
 	if !w.active or w.paused or w.tablet.opened or w.kit.radial or w.kit.service_open:return false
 	bash_age=0.
+	swing_serial=(swing_serial+1)%16
 	bash_impact=0.
 	queue_time=0.
 	cancel_charge()
@@ -507,7 +529,9 @@ func update(dt:float):
 		if muzzle_flash!=null:
 			muzzle_flash.visible=flash_t>0.0
 			var kf=clampf(flash_t/.07,0.0,1.0)
-			muzzle_flash.scale=Vector3(.7+kf*.7,.7+kf*.7,.7+kf*.7)
+			muzzle_flash.scale=Vector3.ONE*(.7+kf*.42)
+			muzzle_flash.rotation.z=shot_serial*2.4+kf*.34
+			muzzle_flash.get_child(0).material_override.albedo_color.a=kf*.73
 	else:
 		if muzzle_light!=null:muzzle_light.light_energy=0.0
 		if muzzle_flash!=null:muzzle_flash.visible=false
@@ -517,7 +541,7 @@ func update(dt:float):
 		return
 	if cannon_active and p!=null:
 		var exp_modal=w.expedition!=null and w.expedition.active and w.expedition.phase!=w.expedition.COMBAT
-		if exp_modal or !p.life.launcher_ready() or p.held>=0 or p.hammer or p.gear>=0 or p.wire_tool or p.cook or p.driving() or p.sleeping or p.climb!=0.0 or p.knockdown_t>0.0 or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened):
+		if exp_modal or p.hauling or !p.life.launcher_ready() or p.held>=0 or p.hammer or p.gear>=0 or p.wire_tool or p.cook or p.driving() or p.sleeping or p.climb!=0.0 or p.knockdown_t>0.0 or (w.editor and w.editor.active) or (w.world_map and w.world_map.opened):
 			set_cannon(false)
 	if w.tablet.opened or w.kit.radial or w.kit.service_open or w.paused:
 		cancel_charge()
@@ -590,6 +614,7 @@ func update(dt:float):
 			var pa:float=0.0
 			if pump_t>0.0:pa=sin(clampf(1.0-pump_t/PUMP_TIME,0.0,1.0)*PI)
 			pump_node.position.z=pump_base_z+pa*.105
+		hands.pose_hands(cannon,k,pump_node.position.z-pump_base_z if pump_node else 0.,reload_arc,eject,seat)
 	# hold-to-fire only when a full-auto receiver is installed
 	if cannon_active and p!=null and !w.paused and !w.auto_test and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		var held=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -604,7 +629,7 @@ func update(dt:float):
 
 func fire(p,pressure:=1.0) -> bool:
 	if !cannon_active or p==null or w==null or !w.active or w.paused:return false
-	if !p.life.launcher_ready() or p!=local_player() or p.held>=0 or p.cook or w.kit.radial or w.kit.service_open:return false
+	if p.hauling or !p.life.launcher_ready() or p!=local_player() or p.held>=0 or p.cook or w.kit.radial or w.kit.service_open:return false
 	if bash_age<BASH_RECOVER:
 		if !_stats.charge and BASH_RECOVER-bash_age<.09:queue_time=.10
 		return false
@@ -628,7 +653,9 @@ func fire(p,pressure:=1.0) -> bool:
 	drum_goal+=TAU*volley/6.
 	flash_t=.07
 	# Even a short frame must show the first flash before decay.
-	if muzzle_flash:muzzle_flash.visible=true
+	if muzzle_flash:
+		muzzle_flash.visible=true
+		muzzle_flash.get_child(0).material_override.albedo_color.a=.73
 	if muzzle_light:muzzle_light.light_energy=2.6
 	if st.pump:pump_t=PUMP_TIME
 	if volley>=1:ammo_in_mag-=volley
@@ -692,6 +719,7 @@ func fire(p,pressure:=1.0) -> bool:
 			else:
 				potato.angular_velocity=Vector3(rng.randf_range(-9,9),rng.randf_range(-6,6),rng.randf_range(-9,9))
 			projectiles.append(potato)
+	shot_serial=(shot_serial+1)%256
 	if w.fps_view:w.fps_view.shot_pulse(kick)
 	if w.audio and w.audio.has_method("cannon_fire"):w.audio.cannon_fire(clampf(1.0/sqrt(st.mass/.8),.75,1.23))
 	if w.ui and w.ui.has_method("cannon_fire_pulse"):w.ui.cannon_fire_pulse()

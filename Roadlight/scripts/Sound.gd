@@ -16,9 +16,41 @@ func _ready():
 		sfx_players.append(pl)
 	sfx_streams["swing"]=sfx_wave("swing")
 	sfx_streams["bash"]=sfx_wave("bash")
-	sfx_streams["fire"]=sfx_wave("fire")
+	for i in 3:sfx_streams["fire%d"%i]=_discharge(i)
 	sfx_streams["hit"]=sfx_wave("hit")
 	sfx_streams["bounce"]=sfx_wave("bounce")
+
+# Air valve crack, decaying pressure and a delayed brass latch. Local RNG
+# avoids changing projectile dispersion or loot when building these sounds.
+var report=0
+func _discharge(variant):
+	var wavelet=AudioStreamWAV.new()
+	wavelet.mix_rate=44100
+	wavelet.format=AudioStreamWAV.FORMAT_16_BITS
+	var raw=PackedByteArray()
+	raw.resize(2*9702)
+	var rnd=RandomNumberGenerator.new()
+	rnd.seed=2730+variant
+	var bass=0.
+	var mid=0.
+	var high=0.
+	for i in 9702:
+		var t=i/44100.
+		var n=rnd.randf_range(-1.,1.)
+		high+=.56*(n-high)
+		mid+=.155*(high-mid)
+		bass+=.043*(mid-bass)
+		var crack=(high-mid)*1.43*exp(-t*175.)+(mid-bass)*1.75*exp(-t*48.)
+		var pressure=sin(TAU*(99.*t+.71*(1.-exp(-230.*t))))*.65*exp(-t*32.)
+		var air=(bass*2.+mid*.42)*exp(-t*19.)
+		var dt=t-.029-variant*.0017
+		var latch=0.
+		if dt>0.:
+			latch=(.23*sin(TAU*2350.*dt)+.14*sin(TAU*3721.*dt)+.54*(high-mid))*exp(-dt*155.)
+		var sample=tanh(crack+pressure+air+latch)*minf(1.,t*6600.)*(1.-smoothstep(.17,.22,t))
+		raw.encode_s16(i*2,int(30200.*sample))
+	wavelet.data=raw
+	return wavelet
 
 func sfx_wave(kind:String)->AudioStreamWAV:
 	var w=AudioStreamWAV.new()
@@ -35,9 +67,6 @@ func sfx_wave(kind:String)->AudioStreamWAV:
 		var t=float(i)/22050.0
 		var a=0.0
 		match kind:
-			"fire":
-				a=(sin(TAU*92*t)*.55+sin(TAU*184*t)*.25+sin(TAU*430*t)*.22+sin(TAU*760*t)*.12)*exp(-t*26.0)*minf(1.0,t*420.0)
-				a+=noise.randf_range(-.52,.52)*exp(-t*125.)+sin(TAU*(176.-410.*t)*t)*.27*exp(-t*39.)
 			"swing":
 				wind=lerpf(wind,noise.randf_range(-1.,1.),.18)
 				a=wind*pow(sin(t*PI*10.),2.)*.86
@@ -71,7 +100,8 @@ func bash_hit():
 	_play_sfx("bash",1.,2.)
 
 func cannon_fire(tone:=1.):
-	_play_sfx("fire",tone*randf_range(.97,1.03),1.0)
+	report=(report+1)%3
+	_play_sfx("fire%d"%report,tone*randf_range(.985,1.015),1.5)
 
 func cannon_hit(kill:=false,pitch:=1.0):
 	_play_sfx("hit",(.72 if kill else 1.0)*pitch,2.0)

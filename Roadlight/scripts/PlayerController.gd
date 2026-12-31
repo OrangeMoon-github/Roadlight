@@ -43,7 +43,9 @@ const STAND_HEIGHT=1.72
 const LOW_HEIGHT=1.22
 var stance_hit:CollisionShape3D
 var torso:Node3D
-var legs=[]
+var courier=preload("res://scripts/Courier.gd").new()
+var visual_pose=0
+var hauling=false
 var crouched=false
 var duck=0.
 var exposure=0.
@@ -76,18 +78,8 @@ func toggle_crouch():
 			return
 	_stance(!crouched)
 
-func _bend_legs():
-	# Two links with fixed ankles and knees bending forward.
-	torso.position=Vector3(0,-.465*duck,.082*duck)
-	torso.rotation.x=-.14*duck
-	for pair in legs:
-		var half_span=.29-.19*duck
-		var bend=acos(clampf(half_span/.29,0.,1.))
-		for i in 2:
-			var link=pair[i]
-			link.position.y=.105+half_span*(.5+i)
-			link.position.z=-.145*sin(bend)
-			link.rotation.x=bend*(1. if i==1 else -1.)
+func _process(dt):
+	if avatar and is_instance_valid(car):courier.animate(self,dt)
 
 func setup(id,rv,local):
 	peer=id
@@ -111,21 +103,9 @@ func setup(id,rv,local):
 	add_child(hit)
 	hit.position.y=.87
 	avatar=G.group(self)
-	avatar.visible=!local
-	torso=G.group(avatar)
-	var suit="eaa048" if id==1 else "24aaa8"
-	for s in [-1,1]:
-		legs.append([G.cyl(avatar,Vector3(.127*s,.25,0),.104,.32,"243a50"),
-			G.cyl(avatar,Vector3(.127*s,.54,0),.115,.32,"243a50")])
-		G.box(avatar,Vector3(.127*s,.094,-.052),Vector3(.22,.18,.33),"302d35")
-		G.cyl(torso,Vector3(.29*s,.97,-.063),.104,.56,suit).rotation.x=.35
-		G.oval(torso,Vector3(.29*s,.72,-.17),Vector3.ONE*.211,"304355")
-	G.cyl(torso,Vector3(0,.927,0),.224,.697,suit,1.26)
-	G.cyl(torso,Vector3(0,1.103,0),.274,.067,"fcf3bc")
-	head=G.group(torso,Vector3(0,1.5,0))
-	G.oval(head,Vector3.ZERO,Vector3(.53,.528,.52),"fff3cd")
-	G.oval(head,Vector3(0,-.003,-.091),Vector3(.502,.352,.409),"234258")
-	G.oval(head,Vector3(.077,.043,-.268),Vector3(.133,.045,.052),"6ecece")
+	courier.build(avatar,local,id)
+	torso=courier.body
+	head=courier.head
 	update_pose()
 
 func driving():
@@ -146,8 +126,7 @@ func update_pose():
 			avatar.global_transform=car.global_transform*Transform3D(bed.basis*Basis(Vector3.RIGHT,-PI/2),bed.pos+bed.basis*Vector3(0,.24,0))
 		else:avatar.transform=Transform3D.IDENTITY
 	else:avatar.transform=Transform3D.IDENTITY
-	_bend_legs()
-	head.rotation.x=pitch+.14*duck
+	if courier.previous==Vector3.INF:courier.animate(self,0.)
 
 func eye():
 	var height=.46 if sleeping else 1.31 if driving() else 1.59-.50*duck
@@ -606,9 +585,11 @@ func step(dt):
 	update_pose()
 
 func pack():
-	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial,downed,stamina,stamina_exhausted,knockdown_t,stick_t,crouched,duck,exposure,headroom_blocked]
+	return [peer,inside,position,offset,yaw,pitch,held,turn,life.pack(),roof,climb,sleeping,hammer,strike,plan,place_rot,pin,reach,manual_reach,lock_rotation,gear,spin,welding,wire_tool,signal_mode,pin_a,cook,work.duplicate(),dodge_t,dodge_dir.x,dodge_dir.z,dodge_cd,dodge_serial,downed,stamina,stamina_exhausted,knockdown_t,stick_t,crouched,duck,exposure,headroom_blocked,visual_pose,hauling]
 
 func sync(row,local):
+	if !local:visual_pose=int(row[42]) if row.size()>42 else 0
+	hauling=row.size()>43 and row[43]
 	inside=row[1]
 	position=row[2]
 	offset=row[3]

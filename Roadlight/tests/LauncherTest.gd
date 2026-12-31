@@ -97,7 +97,15 @@ func _ready():
 	await tick(3)
 	if c.arena_active:
 		var saved=c.parts.duplicate()
+		check(c.hands.sleeves.size()==2 and c.hands.cradle.get_parent()==c.cannon and c.hands.glove.get_parent()==c.cannon,"both gloves and sleeves belong to the held gun")
+		check(c.hands.cradle.position.z<-.2 and c.hands.glove.position.z>.1,"support hand forward, trigger hand at grip")
+		check(p.courier.limbs.size()==2 and p.courier.local and p.courier.head==p.head,"local courier has articulated legs and head")
+		var bits=c.presentation(p)
+		check(bits&1 and ((bits>>1)&7)==1,"equipped multi-barrel pose")
+		var audio_set=w.audio.sfx_streams
+		check(audio_set.fire0.mix_rate==44100 and audio_set.fire0.data!=audio_set.fire1.data and audio_set.fire1.data!=audio_set.fire2.data,"three distinct 44.1 kHz air reports")
 		check(c.fire(p) and c.ammo_in_mag==3 and c.projectiles.size()==3,"triple launcher fires three rounds")
+		check(c.muzzle_flash.visible and c.muzzle_flash.get_child_count()==8 and (c.presentation(p)>>5)!=(bits>>5),"shot serial and radial flash on discharge")
 		var camera_fx=w.fps_view
 		var shake=camera_fx.shake_scale
 		camera_fx.shake_scale=1.
@@ -111,6 +119,7 @@ func _ready():
 		check(camera_fx._shot_offset(0.)==Vector3.ZERO,"pulse stops between shots")
 		check(c.rig.rotor.rotation.x>2.5 and c.fire(p) and c.reloading and c.ammo_in_mag==0,"drum indexes and begins empty reload")
 		await tick(3)
+		check(c.presentation(p)&16,"reload flag shared with character model")
 		check(c.rig.rounds.all(func(m):return !m.visible),"empty glass barrels hide payloads")
 		await tick(117)
 		check(!c.reloading and c.ammo_in_mag==6 and c.rig.rounds.all(func(m):return m.visible),"reload refills drum and chamber models")

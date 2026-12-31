@@ -628,9 +628,10 @@ func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 	p.update_pose()
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
-func send_input(axes:Vector2,angles:Vector2,sprint:bool):
+func send_input(axes:Vector2,angles:Vector2,sprint:bool,pose:int=0):
 	var id=multiplayer.get_remote_sender_id()
 	if multiplayer.is_server() and id in players:
+		players[id].visual_pose=pose&131071
 		input_state(players[id],axes,angles,sprint)
 
 @rpc("any_peer","call_remote","reliable")
@@ -758,6 +759,9 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action=="end_use" and expedition and expedition.active_run() and expedition.carried_id(p.peer)>=0:
+		expedition._drop_carry(p)
+		return
 	if action in ["exp_pick","exp_toss"]:
 		if expedition==null or !expedition.active_run() or expedition.phase!=expedition.COMBAT:return
 		if action=="exp_pick" and expedition.nearest_pickup(p.peer).get("id",-1)!=cell:return
@@ -1083,6 +1087,9 @@ func _unhandled_input(e):
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT:
+				if expedition and expedition.active_run() and expedition.carried_id(me.peer)>=0:
+					issue("exp_toss",expedition.carried_id(me.peer))
+					return
 				if combat!=null and combat.cannon_active:
 					combat.trigger(me)
 					return
@@ -1122,6 +1129,7 @@ func _physics_process(dt):
 		return
 	var me=players[id]
 	if !auto_test:
+		me.visual_pose=combat.presentation(me)
 		me.jump_held=Input.is_key_pressed(KEY_SPACE)
 	dodge_clock+=dt
 	dodge_local_cd=maxf(0.0,dodge_local_cd-dt)
@@ -1156,7 +1164,7 @@ func _physics_process(dt):
 				dodge_prev[key]=Input.is_key_pressed(key)
 	if !multiplayer.is_server():
 		if !auto_test:
-			send_input.rpc_id(1,axes,look,sprint)
+			send_input.rpc_id(1,axes,look,sprint,me.visual_pose)
 		return
 	if paused and !NetworkManager.online:
 		return
@@ -1434,7 +1442,9 @@ func _apply_land_shake(p) -> void:
 	camera.rotation.x+=sin(t*63.0)*0.0075*amp
 
 func _notification(what):
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:issue("stop_work",0)
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:
+		issue("stop_work",0)
+		if expedition and expedition.active_run():issue("end_use",0)
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:
 		if editor and editor.active:editor.close(true)
 		SaveSystem.save_station(grid,cargo)

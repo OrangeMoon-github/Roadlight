@@ -259,12 +259,22 @@ func _ready():
 		await press(KEY_E)
 		await tick(3)
 		check(e.carried_id(p.peer)==lvid and String(e.loot[lvid].state)=="carried","E lifts a large item into the hands")
-		check(!e.loot_nodes[lvid].visible,"carried large item is hidden from the world")
-		place_outside(e._ground(Vector2(0.,30.)))
+		check(e.loot_nodes[lvid].visible and e.movers.has(lvid) and p.hauling,"held prop has real swept volume")
+		# Teleport the player AND body together to an unobstructed test strip.
+		var clear=e._ground(Vector2(0.,30.))
+		place_outside(clear)
+		large.pos=clear+Vector3(0.,.74,-1.15)
+		large.vel=Vector3.ZERO
+		e.movers[lvid].global_position=large.pos
 		var before_n=e._cargo_count()
-		await press(KEY_Q)
+		var release=InputEventKey.new()
+		release.keycode=KEY_E
+		release.pressed=false
+		w._unhandled_input(release)
 		await tick(3)
-		check(String(e.loot[lvid].state)=="world" and e.loot_nodes[lvid].visible,"Q drops the carried large item")
+		check(!p.hauling and large.state=="loose" and large.vel.y<0.,"release E lets gravity take over")
+		await tick(44)
+		check(large.state=="world" and large.hp==100 and !e.movers.has(lvid),"normal drop settles without damage")
 		place_outside(e.loot[lvid].pos+Vector3(0.9,0.05,0))
 		await tick(3)
 		await press(KEY_E)
@@ -272,10 +282,16 @@ func _ready():
 		check(e.carried_id(p.peer)==lvid,"large item picked up again")
 		var near=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z)+.15),0.0)
 		place_outside(near)
+		large.pos=near+Vector3(0.,.74,-1.15)
+		large.vel=Vector3.ZERO
+		e.movers[lvid].global_position=large.pos
 		await tick(3)
-		await press(KEY_E)
+		var mouse=InputEventMouseButton.new()
+		mouse.button_index=MOUSE_BUTTON_LEFT
+		mouse.pressed=true
+		w._unhandled_input(mouse)
 		await tick(3)
-		check(String(e.loot[lvid].state)=="flying","E near the RV tosses the large item in a short arc")
+		check(String(e.loot[lvid].state)=="flying","left click near the RV tosses the large item in a short arc")
 		await tick(55)
 		check(String(e.loot[lvid].state)=="cargo" and e.loot_nodes[lvid].get_parent()==w.car,"tossed item lands inside the RV and becomes car cargo")
 		check(e._cargo_count()==before_n+1 and e._cargo_total()>=lv+int(preload("res://scripts/Inventory.gd").SMALL_VALUE[small_inv])-1 and e.banked==0,"thrown cargo adds to car total only (not settled yet)")
@@ -298,6 +314,23 @@ func _ready():
 	var base=Vector3(0.0,float(w.desert.height_at(0.0,34.0))+0.1,34.0)
 	place_outside(base)
 	await tick(3)
+	var falling=add_loot("medkit",base+Vector3(-1.,3.,0.),48)
+	e._pickup_large(p,falling)
+	e._drop_carry(p)
+	await tick(60)
+	check(falling.hp<100 and falling.state=="world","high drops incur durability loss")
+	var wall=preload("res://scripts/Geo.gd").wall(w,base+Vector3(.72,.72,-1.2),Vector3(.1,2.,2.))
+	var test_load=add_loot("heavy",base+Vector3(.3,.65,-1.2),200)
+	e._pickup_large(p,test_load)
+	test_load.vel=Vector3.RIGHT*8.
+	await tick(3)
+	check(test_load.hp<100 and test_load.value<200 and test_load.pos.x<.5,"swept load stops at wall and loses condition and price")
+	test_load.hp=1
+	test_load.hit_cd=0.
+	e._damage_cargo(test_load,10.,"test")
+	await tick(2)
+	check(!e.loot.has(test_load.id) and !p.hauling and !e.movers.has(test_load.id),"broken load releases carrier and collider")
+	wall.queue_free()
 	var med=add_loot("medkit",base+Vector3(1.5,0,0),50)
 	p.life.hp=40.0
 	e._pickup_large(p,med)
@@ -706,6 +739,15 @@ func _ready():
 	await tick(105)
 	check(e.phase==e.DOCK and e.last_settled==total_expected,"cargo unloaded into station ledger")
 	var priced=e.stock_value()
+	var lens=add_cargo("lens",82,Vector3(0,1,1))
+	var chip=add_cargo("chip",108,Vector3(0,1,2))
+	var extra=add_cargo("chip",108,Vector3(0,1,3))
+	var pair=e.bundle_quote()
+	check(pair.ids.size()==2 and pair.bonus>0 and e.stock_value()==priced+pair.subtotal+pair.bonus+e.quote(extra),"sets use each item once and keep demand bonus")
+	mouse_click(e.view,e.view._service_button(23).get_center())
+	await tick(3)
+	check(e.sales==pair.subtotal+pair.bonus and e._cargo_count()==3 and e.bundle_quote().bonus==0,"sell pairs alone, leave spare and unrelated cargo")
+	priced=e.sales+e.stock_value()
 	mouse_click(e.view,e.view._service_button(0).get_center())
 	await tick(3)
 	mouse_click(e.view,e.view._service_button(30).get_center())
