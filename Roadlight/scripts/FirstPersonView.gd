@@ -46,6 +46,10 @@ var prev_look:=Vector2.ZERO
 var sway:=Vector2.ZERO
 var recoil_pitch:=0.0
 var recoil_yaw:=0.0
+const SHOT_DURATION=.075
+var shot_age:=SHOT_DURATION
+var shot_strength:=0.
+var shot_side:=1.
 var wall_push:=0.0
 var drive_lean:=0.0
 var drive_pitch:=0.0
@@ -115,12 +119,27 @@ func reset_state(cam:Camera3D=null)->void:
 	drive_lean=0.0;drive_pitch=0.0;prev_car_speed=0.0
 	dodge_env=0.0;dodge_side_s=0.0;dodge_fwd_s=0.0;_dodge_serial=0
 	recoil_pitch=0.0;recoil_yaw=0.0
+	shot_age=SHOT_DURATION
 	_in_car=false;_car_eye_local=Vector3.ZERO
 	_gun_stow=gun_base_pos
 
 func kick(pitch:float,yaw:float)->void:
 	recoil_pitch=minf(recoil_pitch+pitch,0.11)
 	recoil_yaw=clampf(recoil_yaw+yaw,-0.07,0.07)
+
+# One small impulse per trigger event, separate from the slower recoil spring.
+func shot_pulse(power:float)->void:
+	shot_strength=clampf(power,.65,1.2)*lerpf(1.,.55,ads_blend)
+	shot_side=-shot_side
+	shot_age=0.
+
+func _shot_offset(dt:float)->Vector3:
+	if shot_age>=SHOT_DURATION:return Vector3.ZERO
+	# Sample first so a long frame cannot swallow the initial impact.
+	var t=shot_age/SHOT_DURATION
+	shot_age=minf(SHOT_DURATION,shot_age+dt)
+	var pulse:float=cos(TAU*t)*pow(1.-t,1.5)*shot_strength*shake_scale
+	return Vector3(.0023,.0017*shot_side,-.0026*shot_side)*pulse
 
 func snap_next()->void:
 	_snap=true
@@ -306,7 +325,7 @@ func update(dt:float,main_node,p,stow_pos:Vector3)->void:
 	# combat recoil spring (zero unless a weapon kicked the view)
 	recoil_pitch=lerpf(recoil_pitch,0.0,1.0-exp(-dt*14.0))
 	recoil_yaw=lerpf(recoil_yaw,0.0,1.0-exp(-dt*15.0))
-	camera.rotation=Vector3(raw_look.y+pitch_off+recoil_pitch,yaw+recoil_yaw,roll_off)
+	camera.rotation=Vector3(raw_look.y+pitch_off+recoil_pitch,yaw+recoil_yaw,roll_off)+_shot_offset(dt)
 	var dodge_pos:=camera.basis.x*(dodge_side_s*0.085*dodge_env)+Vector3(0.0,-0.032*dodge_env,0.0)-camera.basis.z*(dodge_fwd_s*0.055*dodge_env)
 	camera.position=eye_pos+camera.basis.x*bob_side+Vector3(0.0,bob_y+land_y+breath+drive_bob,0.0)+dodge_pos
 

@@ -24,6 +24,9 @@ func tick(n=1):
 	for i in n:await get_tree().physics_frame
 
 func _ready():
+	var base=Parts.assemble(Parts.DEFAULTS)
+	check(is_equal_approx(maxf(base.reload,base.fire_delay),.56),"single chamber cycle is 560 ms")
+	check(is_equal_approx(Parts.assemble({"body":"body_auto","mag":"mag_tube"}).fire_delay,.2),"automatic cycle is 200 ms")
 	enumerate_parts(0,{})
 	check(combinations==46080 and failed==0,"all 46080 builds resolve")
 	check(Parts.normalize({"body":"body_auto","finish":"unknown"}).body=="body_auto" and Parts.normalize({}).sight=="iron","old configs retain valid slots")
@@ -95,7 +98,17 @@ func _ready():
 	if c.arena_active:
 		var saved=c.parts.duplicate()
 		check(c.fire(p) and c.ammo_in_mag==3 and c.projectiles.size()==3,"triple launcher fires three rounds")
+		var camera_fx=w.fps_view
+		var shake=camera_fx.shake_scale
+		camera_fx.shake_scale=1.
+		var initial=camera_fx._shot_offset(.033)
+		var rebound=camera_fx._shot_offset(.033)
+		check(initial.length()>.001 and initial.length()<.006 and rebound.dot(initial)<0.,"one bounded impulse per volley with fast reversal")
+		var age=camera_fx.shot_age
+		check(!c.fire(p) and camera_fx.shot_age==age,"cooldown does not restart shake")
+		camera_fx.shake_scale=shake
 		await tick(24)
+		check(camera_fx._shot_offset(0.)==Vector3.ZERO,"pulse stops between shots")
 		check(c.rig.rotor.rotation.x>2.5 and c.fire(p) and c.reloading and c.ammo_in_mag==0,"drum indexes and begins empty reload")
 		await tick(3)
 		check(c.rig.rounds.all(func(m):return !m.visible),"empty glass barrels hide payloads")
@@ -112,6 +125,11 @@ func _ready():
 		var view=w.fps_view
 		check(absf(view.look_input(Vector2.ZERO,Vector2(100,0)).x)<view.sensitivity*100.,"aim scales mouse sensitivity")
 		check(c.fire(p) and c.ammo_in_mag==3 and !c.fire(p),"one shot debits ammo, cooldown prevents double fire")
+		check(view.shot_age==0. and view.shot_strength<=.75,"aimed shot triggers reduced shake")
+		var old_shake=view.shake_scale
+		view.shake_scale=0.
+		check(view._shot_offset(0.)==Vector3.ZERO,"camera shake preference respected")
+		view.shake_scale=old_shake
 		var enemy=c.enemies[0]
 		var shot=c.projectiles.back()
 		check(absf(w.camera.to_local(shot.global_position).x)<.002,"aimed shot starts on sight axis")

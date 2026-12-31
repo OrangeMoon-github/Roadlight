@@ -22,13 +22,13 @@ const PARTS={
 		{"id":"tide","name":"潮汐打捞泵","desc":"落点卷起 2.6 秒涡流，聚敌并将敌方抛罐反投给附近的机器人。","pellets":1,"vel":.96,"spread":.016,"cycle":1.85,"pump":false},
 	],
 	"body":[
-		{"id":"body_single","name":"单发机匣","desc":"每次点击发射一发（默认）","full_auto":false,"vel":1.00,"fire_delay":0.42,"spread":1.00},
-		{"id":"body_auto","name":"连发机匣","desc":"按住左键连续发射 · 间隔更短 · 散布 ×1.25","full_auto":true,"vel":1.00,"fire_delay":0.22,"spread":1.25},
-		{"id":"body_pressure","name":"增压机匣","desc":"初速 ×1.18 · 动能/伤害/射程更高 · 射速稍慢","full_auto":false,"vel":1.18,"fire_delay":0.52,"spread":0.95},
-		{"id":"bellows","name":"手风琴风箱","desc":"按住左键蓄压，松开发射 · 轻点近抛，蓄满提高初速与冲击。面板按满压计算。","full_auto":false,"vel":1.45,"fire_delay":.32,"spread":.90},
+		{"id":"body_single","name":"单发机匣","desc":"每次点击发射一发（默认）","full_auto":false,"vel":1.00,"fire_delay":0.38,"spread":1.00},
+		{"id":"body_auto","name":"连发机匣","desc":"按住左键连续发射 · 间隔更短 · 散布 ×1.25","full_auto":true,"vel":1.00,"fire_delay":0.20,"spread":1.25},
+		{"id":"body_pressure","name":"增压机匣","desc":"初速 ×1.18 · 动能/伤害/射程更高 · 射速稍慢","full_auto":false,"vel":1.18,"fire_delay":0.47,"spread":0.95},
+		{"id":"bellows","name":"手风琴风箱","desc":"按住左键蓄压，松开发射 · 轻点近抛，蓄满提高初速与冲击。面板按满压计算。","full_auto":false,"vel":1.45,"fire_delay":.29,"spread":.90},
 	],
 	"mag":[
-		{"id":"mag_single","name":"单发弹仓","desc":"弹容 1 · 换弹 0.62s（默认单发）","capacity":1,"reload":0.62},
+		{"id":"mag_single","name":"单发弹仓","desc":"弹容 1 · 换弹 0.56s（默认单发）","capacity":1,"reload":0.56},
 		{"id":"mag_tube","name":"管式弹仓","desc":"弹容 4 · 换弹 1.25s","capacity":4,"reload":1.25},
 		{"id":"mag_drum","name":"转轮弹仓","desc":"弹容 6 · 旋转供弹 · 换弹 1.85s","capacity":6,"reload":1.85},
 		{"id":"mag_cell","name":"蜂巢电仓","desc":"八格双排供弹 · 换弹较慢，最后一发提供 40% 额外动能伤害。","capacity":8,"reload":2.45},

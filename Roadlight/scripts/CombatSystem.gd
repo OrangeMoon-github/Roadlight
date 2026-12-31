@@ -481,7 +481,7 @@ func _sync_aim_ui(on:bool):
 
 func update(dt:float):
 	if w==null or (w.paused and !NetworkManager.online):return
-	cooldown=maxf(0.0,cooldown-dt)
+	cooldown=0. if cooldown<=dt+.000001 else cooldown-dt
 	# Exact damped slide response, stable across frame rates.
 	bash_age=minf(1.,bash_age+dt)
 	bash_impact*=exp(-dt*23.)
@@ -692,6 +692,7 @@ func fire(p,pressure:=1.0) -> bool:
 			else:
 				potato.angular_velocity=Vector3(rng.randf_range(-9,9),rng.randf_range(-6,6),rng.randf_range(-9,9))
 			projectiles.append(potato)
+	if w.fps_view:w.fps_view.shot_pulse(kick)
 	if w.audio and w.audio.has_method("cannon_fire"):w.audio.cannon_fire(clampf(1.0/sqrt(st.mass/.8),.75,1.23))
 	if w.ui and w.ui.has_method("cannon_fire_pulse"):w.ui.cannon_fire_pulse()
 	if p is CharacterBody3D and !p.inside:
