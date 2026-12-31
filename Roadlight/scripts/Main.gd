@@ -712,6 +712,10 @@ func act(p,action,cell):
 		if action=="exp_toss" and (cell<0 or expedition.carried_id(p.peer)!=cell):return
 		expedition.player_action(p,"use")
 		return
+	if action=="exp_gun":
+		if expedition!=null and !p.downed and !p.sleeping:
+			expedition.on_noise(p.global_position+Vector3.UP,46.,"gun")
+		return
 	if action=="exp_vote":
 		if expedition!=null:expedition.vote(p,cell)
 		return

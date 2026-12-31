@@ -258,7 +258,8 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3,part=null):
 		var drive=part!=null and part.has_meta("drive")
 		var headshot:bool=rel.y>.30 and (part==null or part==body.hull.rotor)
 		if headshot and precision:damage*=1.5
-		if body.get("invincible")==true:
+		# The tyrant has armour, but potato impacts still contribute to stagger.
+		if body.get("invincible")==true and !(body.get("tactics")!=null and body.tactics.kind=="tyrant"):
 			if world and world.combat:
 				world.combat.impact_fx(point,speed_now,false,normal)
 			if world and world.audio and world.audio.has_method("cannon_bounce"):world.audio.cannon_bounce(.7)
@@ -268,6 +269,12 @@ func _handle_impact(body:Object,point:Vector3,normal:Vector3,part=null):
 			var drive_id=String(part.get_meta("drive")) if drive else ""
 			if world and world.expedition!=null:
 				world.expedition.client_fire_hit(body,point,normal,dir,impulse,speed_now,damage,mass,headshot,head_id,platform,payload_id,drive_id)
+			_splat(point,true)
+			return
+		if body.get("invincible")==true:
+			body.take_hit(point,dir,impulse,speed_now,damage,mass,headshot)
+			world.combat.register_hit(body,point,damage,headshot,false,"body")
+			world.combat.impact_fx(point,speed_now,false,normal)
 			_splat(point,true)
 			return
 		var shattered=body.has_method("shatter") and body.frost>0.

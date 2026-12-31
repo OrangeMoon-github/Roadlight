@@ -46,12 +46,15 @@ var beam:MeshInstance3D
 var dial
 var steer_cd=0.
 var bypass=Vector3.ZERO
+var separation=Vector3.ZERO
+var separate_in=0.
 var patrol_points:Array=[]
 var patrol_idx:=0
 var patrol_wait:=0.0
 var patrol_anchor:=Vector3.ZERO
 var relentless:=false
 var damage_mult:=1.0
+var expedition_tier=-1
 var vision_cd:=0.0
 var sticky_cd:=0.0
 const FX=preload("res://scripts/FieldEffects.gd")
@@ -161,27 +164,34 @@ func _ally():
 	for other in e.world.combat.enemies:
 		if !is_instance_valid(other) or other==e or other.dead or other.frost>0.:continue
 		var lost=1.-other.hp/other.max_hp
+		if lost<=need or other.global_position.distance_squared_to(e.global_position)>=121.:continue
 		if e.world.combat.enemies.any(func(bot):return is_instance_valid(bot) and bot!=e and !bot.dead and bot.tactics.state==MEND and bot.tactics.patient==other):continue
-		if lost>need and other.global_position.distance_to(e.global_position)<11. and clear_path(other.global_position):
+		if clear_path(other.global_position):
 			need=lost
 			pick=other
 	return pick
 
 func _steer(dir:Vector3,dt,speed):
-	var avoid=Vector3.ZERO
-	for other in e.world.combat.enemies:
-		if !is_instance_valid(other) or other==e or other.dead:continue
-		var gap=e.global_position-other.global_position
-		gap.y=0.
-		if gap.length_squared()<2.56:avoid+=gap.normalized()*(1.6-gap.length())
-	dir=(dir+avoid*1.4).normalized()
+	# Stagger separation sampling for large patrols. Wall probes still run independently.
+	separate_in-=dt
+	if separate_in<=0.:
+		separate_in=.08 if expedition_tier>=0 else 0.
+		separation=Vector3.ZERO
+		var at=e.global_position
+		for other in e.world.combat.enemies:
+			if !is_instance_valid(other) or other==e or other.dead:continue
+			var gap=at-other.global_position
+			gap.y=0.
+			if gap.length_squared()<2.56:separation+=gap.normalized()*(1.6-gap.length())
+	dir=(dir+separation*1.4).normalized()
 	# Hold a detour across frames to avoid oscillating against the same corner.
 	steer_cd-=dt
 	if steer_cd<=0. or bypass.dot(dir)<-.55:
-		steer_cd=.14
+		steer_cd=.10 if expedition_tier>=0 else .14
 		var best=-INF
 		var chosen=Vector3.ZERO
 		var reach=2.35 if vehicle else 1.5
+		if expedition_tier>=0:reach+=.38
 		for angle in [0.,.74,-.74,1.48,-1.48,2.28,-2.28]:
 			var candidate=dir.rotated(Vector3.UP,angle*side)
 			var probe=e.global_position+candidate*reach
@@ -227,6 +237,7 @@ func _hurt(victim,damage,force,mode:="melee"):
 	e.world.combat.enemy_attacked(e,victim,damage)
 
 func _finish(delay):
+	if expedition_tier>=0:delay*=.88-.055*expedition_tier
 	e.attack_cd=delay
 	side=-side
 	_set(RECOVER,minf(.68,delay*.46))
@@ -303,6 +314,7 @@ func _resolve(dt):
 			e.world.combat.hazards.append(lob)
 			var origin=e.global_position+Vector3.UP*.58
 			if kind=="crawler":origin+=locked*.98+Vector3.UP*.16
+			lob.damage_scale=damage_mult
 			lob.launch(e.world,origin,destination)
 			e.attack_anim=e.ATTACK_TIME
 			_finish(2.85)
@@ -347,9 +359,14 @@ func _torch(dt):
 			p.life.burning=maxf(p.life.burning,1.85)
 	if timer<=0.:_finish(2.65)
 
+func _can_launch()->bool:
+	if cargo.is_empty():return false
+	var limit=e.world.expedition.enemy_limit() if expedition_tier>=0 else 8
+	return e.world.combat.alive_enemies()<limit
+
 func _unload():
 	var combat=e.world.combat
-	if cargo.is_empty() or combat.alive_enemies()>=8:return false
+	if !_can_launch():return false
 	var space=get_world_3d().direct_space_state
 	var catapult=kind=="crawler"
 	var start=e.global_position+Vector3.UP*(1.05 if catapult else .51)
@@ -411,6 +428,7 @@ func _sees(p)->bool:
 	var d=flat.length()
 	var aware=_valid(target) or memory>0.0
 	var reach=_vision_reach()*(1.18 if aware else 1.0)
+	if expedition_tier>=0:reach*=1.18+.09*expedition_tier
 	if d>reach:return false
 	if d>.05:
 		var fwd=Vector3.FORWARD.rotated(Vector3.UP,e.visual_yaw)
@@ -440,6 +458,7 @@ func _perceive(dt:float):
 	for pl in e.world.players.values():
 		if !_sees(pl):continue
 		var dd=pl.global_position.distance_squared_to(e.global_position)
+		if expedition_tier>=0:dd+=pressure(pl)*65.
 		if dd<best_d:
 			best_d=dd;best_p=pl
 	if best_p!=null:
@@ -530,15 +549,17 @@ func step(dt):
 	if !seen:
 		if d>1.:
 			var speed_scale=.8 if memory>0. else (.42 if patrol_here else .45)
+			if expedition_tier>=0:speed_scale=.97 if memory>0. else .58
 			_steer(dir,dt,speed_scale)
 		elif !radar.moving:e.visual_yaw+=dt*1.1*side
 		return
 	var tangent=dir.cross(Vector3.UP)*side
-	if vehicle and !cargo.is_empty() and deploy_cd<=0. and d<15. and e.attack_cd<=0.:
+	var can_launch=vehicle and d<15. and _can_launch()
+	if can_launch and deploy_cd<=0. and e.attack_cd<=0.:
 		locked=dir if d>.1 else Vector3.FORWARD
 		_set(DEPLOY,1.22 if kind=="crawler" else .92)
 		return
-	if kind=="carrier" and !cargo.is_empty() and d<12.:
+	if kind=="carrier" and can_launch and d<12.:
 		# Keep a clear unloading lane before accelerating into a ram.
 		if d<4.:_steer(-dir,dt,.64)
 		return
@@ -567,7 +588,7 @@ func step(dt):
 			hint.global_position=destination+Vector3.UP*.04
 			hint.look_at(hint.global_position+Vector3(0,0,-1.0))
 			return
-	if e.attack_cd<=0. and clear_path(goal+Vector3.UP*.85) and pressure(target)<2:
+	if e.attack_cd<=0. and clear_path(goal+Vector3.UP*.85) and pressure(target)<(3 if expedition_tier==2 else 2):
 		if kind=="prism" and d>3.:
 			_set(SNIPE,1.56)
 			_special(0.)
@@ -613,6 +634,10 @@ func step(dt):
 	elif kind=="burner" and d<4.:drive=tangent
 	elif kind=="runner" and d>2.6:
 		drive=dir+tangent*.68
+		if expedition_tier>=0:
+			# Intercept a sprint, split on opposite flanks, then commit in close.
+			var lead=Vector3(target.velocity.x,0,target.velocity.z).limit_length(6.)*minf(.48,d*.065)
+			drive=(delta+lead).normalized()+tangent*clampf((d-3.)*.065,.04,.44)
 	elif d<1.55:drive=tangent*.5
 	_steer(drive,dt,1.)
 

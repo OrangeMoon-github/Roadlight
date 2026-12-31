@@ -153,7 +153,7 @@ func _ready():
 	check(p.inside and p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"instance starts with RV at the entrance and host still driving")
 	check(!w.combat.cannon_active,"weapon stays stowed while driving")
 	check(e.exit_node!=null and is_instance_valid(e.exit_node),"exit zone beacon is created at the exit")
-	check(e.loot.size()==int(e.CHAPTER_LOOT[0]),"map scatters dozens of loot piles (%d)"%e.loot.size())
+	check(e.loot.size()==int(e.profile(0).loot),"map scatters dozens of loot piles (%d)"%e.loot.size())
 	var small_n=0;var large_n=0;var no_highlight=true;var models_ok=true;var kinds={}
 	for id in e.loot_order:
 		var l=e.loot[id]
@@ -166,10 +166,16 @@ func _ready():
 	check(small_n>0 and large_n>0,"loot includes both small backpack items and large hand-carried items (%d/%d)"%[small_n,large_n])
 	check(kinds.size()>=6,"loot spreads across many value/effect types")
 	check(no_highlight and models_ok,"loot has plain models with no highlight ring/beam/core markers")
-	var patrol_ok=e.enemy_ids.size()>=6
+	check(e.risk(0)==2 and e.risk(1)==0 and e.risk(2)==1 and e.profile(0).yield_pct==165,"area determines tier, reward, and largest map")
+	var patrol_ok=e.enemy_ids.size()>=33
+	var launch_ready=false
+	var flanker=false
 	for id in e.enemy_ids.keys():
 		var en=e.enemy_ids[id]
 		if !is_instance_valid(en) or en.tactics.patrol_points.is_empty():patrol_ok=false
+		if en.tactics.vehicle and en.tactics._can_launch():launch_ready=true
+		if en.tactics.kind=="runner":flanker=en.move_speed_max>6. and en.tactics.damage_mult>1.6 and en.max_hp<90.
+	check(launch_ready and flanker,"transport can deploy above eight enemies and runners hit harder without spongy HP")
 	check(patrol_ok,"patrol squads spawn on the map (%d enemies)"%e.enemy_ids.size())
 	await tick(20)
 	var idle_scan=false
@@ -180,6 +186,7 @@ func _ready():
 	# isolate functional tests from wandering squads
 	e._clear_host_world()
 	await tick(2)
+	await check_battle()
 	# ---------- small item: pick into backpack, drop from backpack, throw into RV ----------
 	var small=null
 	for id in e.loot_order:
@@ -409,6 +416,12 @@ func _ready():
 	var hunter=e.enemy_ids.get(e.hunter_id)
 	if hunter!=null:
 		var hh=hunter.max_hp
+		var shot=preload("res://scripts/PotatoProjectile.gd").new()
+		shot.setup(w)
+		w.add_child(shot)
+		shot.incoming=Vector3.FORWARD*35.
+		shot._handle_impact(hunter,hunter.global_position,Vector3.UP)
+		check(hunter.tyrant_stagger>0. and hunter.hp==hh,"physical potato impacts count towards tyrant stagger")
 		hunter.take_hit(hunter.global_position+Vector3(0,0,-1),Vector3(0,0,1),Vector3(0,0,-2),5.0,500.0,1.0,false)
 		e.host_client_hit(p.peer,int(hunter.get_meta("exp_id")),hunter.global_position,Vector3.FORWARD,Vector3.UP,5.0,500.0,1.0,false,"open","hand","plain","")
 		check(!hunter.dead and is_equal_approx(hunter.hp,hh),"hunter ignores direct and forwarded damage")
@@ -638,6 +651,7 @@ func _ready():
 	e.vote(p,1)
 	check(w.car.wheels.LF.tire.hp==57,"changing maps preserves tyre wear")
 	check_access()
+	check(e.enemy_ids.size()>=19 and e.enemy_ids.size()<=21,"smallest map patrol density")
 	check(e.stage==1 and e._cargo_total()==50 and w.car.position.distance_to(e._entry_pos())<2.,"Tussock keeps cargo at its own start")
 	e._settle_chapter()
 	e.coins=100
@@ -653,6 +667,7 @@ func _ready():
 	e.player_continue(p)
 	e.vote(p,2)
 	check_access()
+	check(e.enemy_ids.size()>=24 and e.enemy_ids.size()<=27,"mid-size map patrol density")
 	check(e.stage==2 and e.trip==3 and e.sales==first_sale and e._exit_pos().y<-10.,"Southfield retains sales below sea level")
 	e._settle_chapter()
 	e.service(p,30)
@@ -804,3 +819,34 @@ func check_access():
 	for pt in [e._entry_pos(),e._exit_pos()]:
 		q.transform=Transform3D(Basis.IDENTITY,pt+Vector3.UP*1.5)
 		check(!GameState.is_deep_water(pt) and w.car.get_world_3d().direct_space_state.intersect_shape(q,1).is_empty(),"RV access %s"%pt)
+
+func check_battle():
+	var at=e._ground(Vector2(0,25))
+	var seed_before=e.rng.state
+	e.rng.seed=93077
+	e.on_noise(at,46.,"gun")
+	check(e.response_in<=7. and !e._screened(p.position),"gunfire accelerates first response with a safe player radius")
+	e.response_in=0.
+	e._response_tick(.01)
+	var valid_wave=e.enemy_ids.size()==3
+	for bot in e.enemy_ids.values():
+		valid_wave=valid_wave and bot.tactics.memory>0. and bot.tactics.target==null and bot.global_position.distance_to(p.position)>24.
+	check(valid_wave and e.waves==1,"reinforcements investigate last shot without targeting hidden crew")
+	e._clear_host_world()
+	var target=e._spawn_host_enemy("ram",at+Vector3.RIGHT*2.,false,0,1,false)
+	var before=e.loot.size()
+	for i in 3:
+		var victim=e._spawn_host_enemy("runner",at+Vector3.FORWARD*i,false,0,1,false)
+		victim.take_hit(victim.global_position,Vector3.FORWARD,Vector3.ZERO,15.,200.,1.,false)
+	check(e.streak==3 and target.stagger>.7 and target.hp==target.max_hp and !e.pack_state().arc.is_empty(),"triple kill vents a non-lethal EMP")
+	check(e.loot.size()==before+1 and e.salvage_count==1,"kill salvage enters normal loot system")
+	if e.loot.size()>before:
+		var lid=e.loot_order.pop_back()
+		e.loot.erase(lid)
+		e._remove_loot_visual(lid)
+	e.response_in=INF
+	e._response_tick(7.1)
+	check(e.streak==0 and e.pack_state().arc.is_empty(),"streak expires and stale arcs are not retransmitted")
+	e._clear_host_world()
+	e.rng.state=seed_before
+	await tick(2)

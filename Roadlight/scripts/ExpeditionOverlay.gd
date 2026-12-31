@@ -208,6 +208,12 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 	if hint!="":
 		draw_style_box(UI.style(Color(UI.INK,.88),9,Color(col,.72)),Rect2(-107,-243,214,30))
 		text(0,-222,hint,16,col,208)
+	if run.streak>=2 and run.streak_left>5.35:
+		var arc=run.streak%3==0
+		var alpha=smoothstep(5.35,5.7,run.streak_left)
+		var flash=0. if !UI.motion else smoothstep(6.78,7.,run.streak_left)
+		var ink=Color(UI.MINT if arc else UI.GOLD,alpha)
+		text(0,59+flash*4.,("过载   " if arc else "")+"× %d"%run.streak,17+roundi(flash*4.),ink,160)
 	# ---- carried large item card ----
 	var carry_id=run.carried_id(local_peer)
 	if carry_id>=0 and run.loot.has(carry_id):
@@ -353,13 +359,13 @@ func _draw_briefing(age:float,scale_factor:float):
 	for i in 3:
 		var rect=_route_card(i)
 		var picked=run.votes.get(local_id,-1)==i
-		var hue=[UI.MINT,UI.GOLD,Color("ff876c")][i]
+		var hue=[UI.MINT,UI.GOLD,Color("ff876c")][run.risk(i)]
 		var x=rect.get_center().x
 		var lift=12.*(1.-smoothstep(.055*i,.32+.055*i,age)) if UI.motion else 0.
 		if UI.motion and (hot==i or picked):lift-=5.
 		rect.position.y+=lift
 		draw_style_box(UI.style(UI.TILE if hot==i else UI.INK,18,Color(hue,1. if picked or hot==i else .42),3 if picked else 2),rect)
-		text(x,-114+lift,"%02d    /    %s"%[i+1,run.RISK[i]],16,hue,260)
+		text(x,-114+lift,"%02d    /    %s"%[i+1,run.profile(i).name],16,hue,260)
 		# Lake beacon, grain silos and a windmill.
 		var o=Vector2(x,-60+lift)
 		draw_circle(o,36,Color(hue,.095))
@@ -380,8 +386,8 @@ func _draw_briefing(age:float,scale_factor:float):
 				draw_line(o,o+u*26.,hue,2.,true)
 				draw_line(o+u*13.,o+u*26.,hue,5.,true)
 		text(x,9+lift,run.CHAPTERS[i],28,UI.PAPER,264)
-		text(x,45+lift,"大件 ×%.2f   ·   巡逻 %d 队"%[run.YIELD_PCT[i]/100.,run.CHAPTER_SQUADS[i]],16,hue,268)
-		text(x,76+lift,"暴君苏醒于剩余 %s"%_fmt_time(run.HUNTER_SPAWN_TIMES[i]),14,UI.SUB,260)
+		text(x,45+lift,"大件 ×%.2f   ·   巡逻 %d 队"%[run.profile(i).yield_pct/100.,run.patrol_count(i)],16,hue,268)
+		text(x,76+lift,"暴君苏醒于剩余 %s"%_fmt_time(run.profile(i).wake),14,UI.SUB,260)
 		draw_line(Vector2(x-110,94+lift),Vector2(x+110,94+lift),Color(hue,.3))
 		text(x,128+lift,("已选   " if picked else "")+"%d 票"%run.votes.values().count(i),18,hue,240)
 	var hint="点击地图或按 1 / 2 / 3"

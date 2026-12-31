@@ -311,6 +311,9 @@ func observe(dt):
 	if logic._valid(logic.target):
 		logic.memory=4.5
 		logic.last_seen=logic.target.global_position
+		if scout and link_cd<=0. and logic.expedition_tier>=0:
+			share(logic.last_seen,true)
+			link_cd=.42
 		if moving:stop_wave()
 		hide()
 		return

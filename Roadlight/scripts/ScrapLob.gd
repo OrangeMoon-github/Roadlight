@@ -12,6 +12,7 @@ var duration=1.
 var shell:Node3D
 var marker:Node3D
 var spent=false
+var damage_scale=1.
 
 static func ring(root,r,color):
 	var mesh=TorusMesh.new()
@@ -53,6 +54,9 @@ func _physics_process(dt):
 	if hit or t>=1.:
 		detonate(hit.position+hit.normal*.06 if hit else pos)
 		return
+	pose(pos,t)
+
+func pose(pos:Vector3,t:float):
 	shell.global_position=pos
 	shell.rotation.x=t*TAU*1.5
 	shell.rotation.z=t*PI
@@ -68,8 +72,9 @@ func detonate(at):
 		if delta.length()>=RADIUS:continue
 		var ray=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.09,p.global_position+Vector3.UP*.85,SOLIDS)
 		if get_world_3d().direct_space_state.intersect_ray(ray):continue
-		var amount=lerpf(9.,3.,delta.length()/RADIUS)
+		var amount=lerpf(9.,3.,delta.length()/RADIUS)*damage_scale
 		p.life.hurt(amount)
+		if world.expedition and world.expedition.active_run():world.expedition.on_player_hurt(p,amount)
 		if p.has_method("hit_feedback"):p.hit_feedback(delta.normalized(),2.9,0.0,0.0)
 		else:p.velocity+=delta.normalized()*3.4+Vector3.UP*1.9
 		world.combat.enemy_attacked(null,p,amount)

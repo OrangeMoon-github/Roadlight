@@ -1,3 +1,4 @@
+const ScrapLob=preload("res://scripts/ScrapLob.gd")
 const FX=preload("res://scripts/FieldEffects.gd")
 const G=preload("res://scripts/Geo.gd")
 const EnemyBody=preload("res://scripts/EnemyBody.gd")
@@ -8,7 +9,6 @@ enum {OFF,ROUTE,COMBAT,REWARD,VICTORY,DEFEAT,DOCK}
 # stage selects an independent play area. trip counts departures within the contract.
 const TRIPS=3
 const CHAPTERS=["湖畔镇","金草镇","南岸牧场"]
-const RISK=["普通","危险","极危"]
 const CENTERS=[Vector2(-152,-52),Vector2(4075,1475),Vector2(3575,5350)]
 # Main street, waterfront and the lanes linking them.
 const LAKESIDE_HUBS=[Vector2(0,-38),Vector2(-341,-70),Vector2(-186,-89),Vector2(0,-38)]
@@ -16,10 +16,6 @@ const ENTRY_Z=82.
 const ENTRIES=[Vector2(0,ENTRY_Z),Vector2(4075,1597),Vector2(3579,5450)]
 const EXITS=[Vector2(0,-167.5),Vector2(4121,1355),Vector2(3577,5225)]
 const HALF=[Vector2(354,244),Vector2(252,221),Vector2(272,242)]
-const YIELD_PCT=[100,130,165]
-const CHAPTER_LOOT=[48,56,64]
-const CHAPTER_SQUADS=[4,5,6]
-const HUNTER_SPAWN_TIMES=[300.,420.,540.]
 const QUOTAS=[1500,2800,4600]
 const VOTE_SECONDS=15.
 const REQUESTS=["fragile","battery","beacon","heavy","siren","medkit"]
@@ -275,9 +271,9 @@ const LOOT_WEIGHTS=[
 	{"scrap":5,"coil":4,"lens":3,"chip":3,"spray":2,"flare":2,"fragile":3,"medkit":2,"siren":3,"beacon":3,"battery":4,"heavy":4}
 ]
 const SQUAD_TABLE=[
-	[["runner","chime"],["scout","runner"],["lobber","runner"],["ram","runner"]],
-	[["ram","runner","repair"],["burner","scout"],["lobber","chime","runner"],["scout","runner","ram"],["carrier","runner"]],
-	[["carrier","repair","scout"],["burner","ram","chime"],["carrier","runner"],["lobber","scout","runner"],["ram","repair","runner"],["burner","scout","ram"]]
+	[["runner","runner","chime"],["ram","runner","lobber"],["runner","burner","scout"],["repair","runner","ram"],["carrier","runner","chime"]],
+	[["runner","ram","prism"],["burner","scout","runner"],["carrier","runner","repair"],["chime","runner","lobber"],["burner","ram","prism"]],
+	[["runner","burner","ram"],["scout","prism","runner"],["crawler","repair","runner"],["ram","chime","burner"],["carrier","runner","prism"],["lobber","runner","scout"]]
 ]
 var c
 var w
@@ -1188,7 +1184,7 @@ func _safe_spot(center:Vector3,min_d:float,max_d:float,min_sep:float,taken:Array
 	return p2
 
 func _roll_loot_kind()->String:
-	var table:Dictionary=LOOT_WEIGHTS[clampi(stage,0,LOOT_WEIGHTS.size()-1)]
+	var table:Dictionary=LOOT_WEIGHTS[risk(stage)]
 	var total=0
 	for k in table.keys():total+=int(table[k])
 	var pick=rng.randi_range(1,total)
@@ -1198,7 +1194,7 @@ func _roll_loot_kind()->String:
 	return "scrap"
 
 func _spawn_loot():
-	var count=int(CHAPTER_LOOT[clampi(stage,0,CHAPTER_LOOT.size()-1)])
+	var count=profile(stage).loot
 	var center=_ground(CENTERS[stage])
 	var min_d=12.0
 	var max_d=184.0+float(stage)*12.0
@@ -1218,7 +1214,7 @@ func _spawn_loot():
 			if Vector2(pos.x-ex.x,pos.z-ex.z).length()<11.0 or Vector2(pos.x-en.x,pos.z-en.z).length()<12.0:continue
 			break
 		pos.y=float(w.desert.height_at(pos.x,pos.z))+.02
-		if String(def.size)=="large":value=roundi(value*YIELD_PCT[stage]*.01)
+		if String(def.size)=="large":value=roundi(value*profile(stage).yield_pct*.01)
 		var l=_make_loot(kind,pos,value,"world")
 		l.id=next_loot_id
 		next_loot_id+=1
@@ -1975,42 +1971,178 @@ func _emit_noise(origin:Vector3,radius:float,live:=false,at_override=null):
 			e.tactics.radar.hear(at_override if at_override!=null else origin,true)
 
 func on_noise(pos:Vector3,radius:float,kind:String=""):
-	if !is_server() or !active or phase!=COMBAT:return
+	if !active or phase!=COMBAT:return
+	if !is_server():
+		if kind=="gun":w.issue("exp_gun",0)
+		return
+	if kind=="gun":
+		last_shot=pos
+		shot_age=0.
+		if waves==0:response_in=minf(response_in,7.+(2-risk(stage))*2.)
 	_emit_noise(pos,radius,true)
 
+# Risk is a function of the playable footprint, independent of vote order.
+const BANDS=[
+	{"name":"普通","squads":7,"loot":48,"yield_pct":100,"wake":300.,"speed":1.32,"power":1.32,"interval":36.},
+	{"name":"危险","squads":9,"loot":56,"yield_pct":130,"wake":420.,"speed":1.47,"power":1.51,"interval":28.},
+	{"name":"极危","squads":12,"loot":64,"yield_pct":165,"wake":540.,"speed":1.62,"power":1.72,"interval":21.}
+]
+
+func risk(i:int)->int:
+	var area=4.*HALF[i].x*HALF[i].y
+	return 2 if area>=300000. else (1 if area>=240000. else 0)
+
+func profile(i:int)->Dictionary:
+	return BANDS[risk(i)]
+
+func patrol_count(i:int)->int:
+	return profile(i).squads+clampi(w.players.size()-1,0,3)
+
+func enemy_limit()->int:
+	# Last four places are reserved for troops launched by transports.
+	return patrol_count(stage)*3+12+clampi(w.players.size()-1,0,3)*2
+
+var response_in=0.
+var last_shot=Vector3.ZERO
+var shot_age=INF
+var waves=0
+var salvage_count=0
+var streak=0
+var streak_left=0.
+
+func _tune(e,crew:int):
+	var t=e.tactics
+	var tier=risk(stage)
+	if t.kind=="tyrant":
+		e.move_speed_max=5.1+tier*.35
+		return
+	var spec=profile(stage)
+	e.move_speed_max*=spec.speed
+	t.damage_mult=spec.power
+	t.expedition_tier=tier
+	t.radar.radio*=1.2+tier*.12
+	t.radar.reach*=1.1+tier*.08
+	t.radar.material_override.set_shader_parameter("limit",t.radar.reach)
+	# Let extra bodies carry most of the co-op scaling. Keep light bots fragile.
+	var crew_bonus=clampi(crew-1,0,3)*(.25 if t.vehicle else .13)
+	e.max_hp*=1.+crew_bonus+tier*(.09 if t.vehicle else .04)
+	e.hp=e.max_hp
+
 func _spawn_squads():
-	var center=_ground(CENTERS[stage])
-	var n=int(CHAPTER_SQUADS[clampi(stage,0,CHAPTER_SQUADS.size()-1)])
-	var groups:Array=SQUAD_TABLE[clampi(stage,0,SQUAD_TABLE.size()-1)]
-	var taken=[]
-	var pc=maxi(1,w.players.size())
-	for si in n:
-		if stage==0:center=_ground(LAKESIDE_HUBS[si%4])
-		var radius=96. if stage==0 else 166.0+float(stage)*11.0
-		var anchor=_safe_spot(center,28.0,radius,14.0,taken)
-		var group:Array=groups[si%groups.size()]
-		var anchor_pts=[]
-		for k in 3:
-			var ang=rng.randf_range(0.0,TAU)
-			var rad=rng.randf_range(3.5,7.0)
-			var px=anchor.x+cos(ang)*rad
-			var pz=anchor.z+sin(ang)*rad
-			var sp=c._safe_ground(px,pz)
-			if !sp.is_empty():anchor_pts.append(Vector3(px,float(sp.y)+.05,pz))
-		if anchor_pts.is_empty():anchor_pts=[anchor]
-		for j in group.size():
-			var kind=String(group[j])
-			var ang2=TAU*float(j)/float(maxi(1,group.size()))+rng.randf_range(-.4,.4)
-			var px2=anchor.x+cos(ang2)*rng.randf_range(1.2,2.6)
-			var pz2=anchor.z+sin(ang2)*rng.randf_range(1.2,2.6)
-			var spot=c._safe_ground(px2,pz2)
-			var feet=Vector3(px2,float(spot.y),pz2) if !spot.is_empty() else Vector3(px2,w.desert.height_at(px2,pz2)+.04,pz2)
-			var e=_spawn_host_enemy(kind,feet,false,j,pc,false)
-			if e!=null and e.tactics!=null:
-				var pts=anchor_pts.duplicate()
-				if pts.is_empty():pts=[anchor]
-				e.tactics.set_patrol(pts,anchor)
-				e.attack_cd=1.2+0.25*float(j)
+	response_in=profile(stage).interval
+	shot_age=INF
+	waves=0
+	salvage_count=0
+	streak=0
+	streak_left=0.
+	var taken=[_entry_pos(),_exit_pos()]
+	var groups=SQUAD_TABLE[risk(stage)]
+	for si in patrol_count(stage):
+		var hub=_ground(LAKESIDE_HUBS[si%4] if stage==0 else CENTERS[stage])
+		var radius=108. if stage==0 else 182.
+		# Seed the approach and the first junction. Leave the RV a safe start.
+		if si<2:
+			hub=_entry_pos().move_toward(_exit_pos(),50.+si*55.)
+			radius=15.
+		var anchor=_safe_spot(hub,4. if si<2 else 21.,radius,27.,taken)
+		_post_group(anchor,groups[si%groups.size()])
+
+func _post_group(anchor:Vector3,group:Array,investigate=false)->int:
+	var route=[anchor]
+	for k in 3:
+		var dir=Vector3.FORWARD.rotated(Vector3.UP,k*TAU/3.+rng.randf_range(-.5,.5))
+		var pos=anchor+dir*rng.randf_range(8.,17.)
+		if edge_info(pos,4.).x<0.:continue
+		var sp=c._safe_ground(pos.x,pos.z)
+		if !sp.is_empty():route.append(Vector3(pos.x,sp.y,pos.z))
+	var members=[]
+	for j in group.size():
+		var feet=anchor
+		if j>0:
+			for attempt in 16:
+				var pos=anchor+Vector3.FORWARD.rotated(Vector3.UP,rng.randf_range(0.,TAU))*rng.randf_range(2.2,4.5)
+				if edge_info(pos,3.).x<0. or members.any(func(v):return v.distance_squared_to(pos)<3.6):continue
+				var sp=c._safe_ground(pos.x,pos.z)
+				if sp.is_empty() or absf(sp.y-anchor.y)>1.:continue
+				feet=Vector3(pos.x,sp.y,pos.z)
+				break
+			if feet==anchor:continue
+		members.append(feet)
+		var bot=_spawn_host_enemy(group[j],feet,false,j,w.players.size(),false)
+		bot.tactics.set_patrol(route,anchor)
+		bot.tactics.patrol_idx=(j+1)%route.size()
+		bot.attack_cd=1.25+.23*j
+		if investigate:
+			bot.tactics.radar.receive(last_shot)
+			bot.tactics.memory=9.
+	return members.size()
+
+# Do not materialize a wave in view of any crew member, including split parties.
+func _screened(pos:Vector3)->bool:
+	if edge_info(pos,9.).x<0. or pos.distance_to(w.car.global_position)<24. or pos.distance_to(_exit_pos())<17.:return false
+	for p in w.players.values():
+		if !is_instance_valid(p):continue
+		var delta=pos-p.global_position
+		delta.y=0.
+		if delta.length()<29.:return false
+		if Vector3.FORWARD.rotated(Vector3.UP,p.yaw).dot(delta.normalized())<-.35:continue
+		var ray=PhysicsRayQueryParameters3D.create(p.global_position+Vector3.UP*1.65,pos+Vector3.UP*1.8,1|32)
+		var hit=w.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or hit.position.distance_to(pos)<6.:return false
+	for bot in enemy_ids.values():
+		if is_instance_valid(bot) and !bot.dead and bot.global_position.distance_squared_to(pos)<81.:return false
+	return true
+
+func _response_tick(dt:float):
+	arc_life=maxf(0.,arc_life-dt)
+	streak_left=maxf(0.,streak_left-dt)
+	if streak_left<=0.:streak=0
+	shot_age+=dt
+	response_in-=dt
+	if response_in>0. or extract_t>0. or time_left<=8.:return
+	response_in=4.
+	var crew=_waiting_players()
+	if crew.is_empty():return
+	var loud=shot_age<12.
+	var focus=last_shot if loud else crew[waves%crew.size()].global_position
+	var cap=6+risk(stage)*2+2*(crew.size()-1)
+	var local=0
+	var distant=[]
+	for bot in enemy_ids.values():
+		if !is_instance_valid(bot) or bot.dead:continue
+		if bot.global_position.distance_to(focus)<53.:local+=1
+		elif bot.tactics.memory<=0. and !bot.invincible:distant.append(bot)
+	if local>=cap-1:return
+	var room=enemy_limit()-4-_alive_enemies_count()
+	if room<3:
+		# Bring existing patrols across town instead of deleting live enemies.
+		distant.sort_custom(func(a,b):return a.global_position.distance_squared_to(focus)<b.global_position.distance_squared_to(focus))
+		for i in mini(3,distant.size()):
+			var t=distant[i].tactics
+			if loud:
+				t.radar.receive(last_shot)
+				t.memory=18.
+			else:
+				t.set_patrol([limit_point(focus+Vector3.RIGHT.rotated(Vector3.UP,waves*2.)*19.,6.),t.patrol_anchor],t.patrol_anchor)
+		response_in=profile(stage).interval
+		waves+=1
+		return
+	var groups=SQUAD_TABLE[risk(stage)]
+	for trial in 28:
+		var pos=focus+Vector3.FORWARD.rotated(Vector3.UP,rng.randf_range(0.,TAU))*rng.randf_range(34.,48.)
+		if edge_info(pos,9.).x<0.:continue
+		var sp=c._safe_ground(pos.x,pos.z)
+		if sp.is_empty() or absf(sp.y-w.desert.height_at(pos.x,pos.z))>.8:continue
+		pos.y=sp.y
+		if !_screened(pos):continue
+		var squad=groups[(waves+1)%groups.size()].duplicate()
+		if crew.size()>1 and room>=4:squad.append("runner")
+		var made=_post_group(pos,squad.slice(0,cap-local),loud)
+		if made==0:continue
+		waves+=1
+		# A breather after every third engagement. Quiet crews get roving patrols.
+		response_in=profile(stage).interval*(1. if loud else 1.45)+(12. if waves%3==0 else 0.)
+		return
 
 func _spawn_host_enemy(kind:String,feet:Vector3,is_boss:bool,index:int,player_count:int,alert:=true)->EnemyBody:
 	var e=c.spawn_enemy_at(feet,kind)
@@ -2019,10 +2151,7 @@ func _spawn_host_enemy(kind:String,feet:Vector3,is_boss:bool,index:int,player_co
 	e.set_meta("exp_id",id)
 	e.set_meta("exp_attacker",1)
 	enemy_ids[id]=e
-	if player_count>1:
-		var hm=(1.0+0.78*float(player_count-1)) if (kind=="crawler" or kind=="carrier") else (1.0+0.55*float(player_count-1))
-		e.max_hp*=hm
-		e.hp=e.max_hp
+	_tune(e,player_count)
 	if alert:_alert_to_nearest(e)
 	return e
 
@@ -2045,10 +2174,7 @@ func _adopt_stray_enemies():
 		e.set_meta("exp_id",id)
 		e.set_meta("exp_attacker",1)
 		enemy_ids[id]=e
-		if w.players.size()>1:
-			var hm=1.0+0.55*float(w.players.size()-1)
-			e.max_hp*=hm
-			e.hp=e.max_hp
+		_tune(e,w.players.size())
 		_alert_to_nearest(e)
 
 func _waiting_players()->Array:
@@ -2110,6 +2236,11 @@ func _sync_sticky_remote(rows):
 			remote_sticky.erase(id)
 
 func _clear_host_world():
+	response_in=INF
+	arc_life=0.
+	arc_event=[]
+	streak=0
+	streak_left=0.
 	for field in c.fields.values():
 		if is_instance_valid(field):field.queue_free()
 	c.fields.clear()
@@ -2133,6 +2264,8 @@ func _clear_exp_enemies():
 		c.enemies=c.enemies.filter(func(x):return is_instance_valid(x) and !x.is_queued_for_deletion() and !x.has_meta("exp_id"))
 
 func _clear_ghosts():
+	_sync_shells([])
+	remote_arc=-1
 	for id in ghosts.keys():
 		var g=ghosts[id]
 		if is_instance_valid(g):g.queue_free()
@@ -2145,7 +2278,7 @@ func _clear_ghosts():
 # Armoured stalker investigates a last known position and can lose the crew.
 # ---------------------------------------------------------------------------
 func hunter_spawn_time()->float:
-	return float(HUNTER_SPAWN_TIMES[clampi(stage,0,HUNTER_SPAWN_TIMES.size()-1)])
+	return profile(stage).wake
 
 func _spawn_hunter():
 	if hunter_active:return
@@ -2176,7 +2309,6 @@ func _spawn_hunter():
 	e.invincible=true
 	e.max_hp=999999.0
 	e.hp=e.max_hp
-	e.move_speed_max=4.4
 	e.attack_cd=.8
 	e.tactics.title=HUNTER_NAME
 	e.tactics.relentless=true
@@ -2240,6 +2372,7 @@ func tick(dt:float):
 	if !hunter_active and time_left<=hunter_spawn_time() and time_left>0.0:
 		_spawn_hunter()
 	_hunter_tick(dt)
+	_response_tick(dt)
 	var cot=.65 if "fur_cot" in furniture else 1.0
 	for p in w.players.values():
 		if !is_instance_valid(p):continue
@@ -2358,11 +2491,58 @@ func on_hit(enemy,damage:float,headshot:bool,attacker:int=1):
 func on_kill(enemy,attacker:int=1):
 	if !is_server() or !active or phase!=COMBAT:return
 	kills+=1
+	if !is_instance_valid(enemy) or !enemy.has_meta("exp_id"):return
+	streak+=1
+	streak_left=7.
+	if streak%3==0:_overload(enemy.global_position)
+	if enemy.tactics.vehicle or kills%3==0:_salvage(enemy.global_position,enemy.tactics.vehicle)
+
+# Salvage belongs to the physical loot pool. A team chain grants space to
+# reload, without damage recursion, wall penetration or disabling the Tyrant.
+var arc_seq=0
+var arc_event=[]
+var arc_life=0.
+var remote_arc=-1
+
+func _arc_visual(event:Array):
+	var source=event[1]
+	FX.pulse(w,source,6.5,"58dffc")
+	for end in event[2]:
+		FX.line(w,source,end,"a5ffff",.025,.21)
+
+func _overload(at:Vector3):
+	var ends=[]
+	for bot in enemy_ids.values():
+		if !is_instance_valid(bot) or bot.dead or bot.invincible:continue
+		var offset=bot.global_position-at
+		if offset.length()>6.5 or !FX.visible_from(w,at,bot.global_position):continue
+		bot.stagger=maxf(bot.stagger,.82)
+		bot.tactics.interrupt()
+		bot.apply_central_impulse((offset.normalized()*2.8+Vector3.UP*.8)*bot.mass)
+		ends.append(bot.global_position)
+	arc_seq+=1
+	arc_event=[arc_seq,at,ends]
+	arc_life=.45
+	_arc_visual(arc_event)
+
+func _salvage(at:Vector3,heavy:bool):
+	if salvage_count>=18:return
+	var pos=limit_point(at,.8)
+	var sp=c._safe_ground(pos.x,pos.z)
+	if sp.is_empty():return
+	pos.y=sp.y+.04
+	var kind="chip" if heavy else ["spray","coil","lens"][salvage_count%3]
+	var item=_make_loot(kind,pos,int(LOOT_DEFS[kind].value))
+	next_loot_id+=1
+	loot[item.id]=item
+	loot_order.append(item.id)
+	loot_nodes[item.id]=_spawn_loot_node(kind,pos)
+	salvage_count+=1
 
 func client_fire_hit(body,point:Vector3,normal:Vector3,dir:Vector3,impulse:Vector3,speed:float,damage:float,mass:float,headshot:bool,head_id:String,platform:String,payload_id:String,drive_id:String):
 	if is_server() or body==null:return
 	if !body.has_meta("exp_id"):return
-	if body.get("invincible")==true:
+	if body.get("invincible")==true and body.tactics.kind!="tyrant":
 		if w.combat!=null:w.combat.impact_fx(point,speed,false,normal)
 		if w.audio and w.audio.has_method("cannon_bounce"):w.audio.cannon_bounce(.7)
 		return
@@ -2438,13 +2618,64 @@ func _pack_sticky_rows()->Array:
 			rows.append([int(id),b.global_position,int(b.stage),float(b.radius)])
 	return rows
 
+# Only send an extra transform when there is a telegraph. Ghosts never run
+# attack logic; even a mid-attack join receives the current aiming line.
+func _attack_pose(t)->Array:
+	if !t.hint.visible:return []
+	var child=t.fire_mesh if t.fire_mesh!=null else (t.beam if t.beam!=null else t.dial)
+	return [t.state,t.hint.global_transform,child.scale if child!=null else Vector3.ONE,t.timer]
+
+func _show_attack(t,pose:Array):
+	t.hint.visible=!pose.is_empty()
+	if pose.is_empty():
+		t.state=t.SEEK
+		return
+	t.state=pose[0]
+	t.hint.global_transform=pose[1]
+	if t.fire_mesh!=null:
+		t.fire_mesh.visible=t.state==t.BURN
+		t.fire_mesh.scale=pose[2]
+	if t.dial!=null:t.dial.scale=pose[2]
+	if t.beam!=null:
+		t.beam.scale=pose[2]
+		if t.kind=="prism":t.beam.material_override.albedo_color=Color("62e9ff" if pose[3]>.58 else "ff6246")
+
+var remote_shells={}
+func _shell_rows():
+	var rows=[]
+	for lob in c.hazards:
+		if !is_instance_valid(lob) or !(lob is ScrapLob) or lob.spent:continue
+		rows.append([lob.get_instance_id(),lob.start,lob.landing,lob.elapsed,lob.shell.global_position])
+	return rows
+
+func _sync_shells(rows):
+	var live={}
+	for row in rows:
+		var key=row[0]
+		live[key]=true
+		var shell=remote_shells.get(key)
+		if !is_instance_valid(shell):
+			shell=ScrapLob.new()
+			w.add_child(shell)
+			shell.set_physics_process(false)
+			shell.launch(w,row[1],row[2])
+			remote_shells[key]=shell
+		shell.pose(row[4],clampf(row[3]/shell.duration,0.,1.))
+	for key in remote_shells.keys():
+		if live.has(key):continue
+		var shell=remote_shells[key]
+		if is_instance_valid(shell):
+			if phase==COMBAT:FX.pulse(w,shell.shell.global_position,2.05,"ff9449")
+			shell.queue_free()
+		remote_shells.erase(key)
+
 func pack_state()->Dictionary:
 	if !is_server():return {}
 	var rows=[]
 	for id in enemy_ids.keys():
 		var e=enemy_ids[id]
 		if !is_instance_valid(e) or e.dead:continue
-		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio()),e.tactics.radar.age if e.tactics.radar.moving else -1.])
+		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio()),e.tactics.radar.age if e.tactics.radar.moving else -1.,_attack_pose(e.tactics),e.attack_anim])
 	var loot_rows=[]
 	for id in loot_order:
 		var l=loot.get(id)
@@ -2469,7 +2700,8 @@ func pack_state()->Dictionary:
 		"hunter_active":hunter_active,"hunter_id":hunter_id,"hunter_age":hunter_age,
 		"extract":extract_t,
 		"events":events.duplicate(true),
-		"sticky":_pack_sticky_rows(),
+		"sticky":_pack_sticky_rows(),"shells":_shell_rows(),
+		"arc":arc_event if arc_life>0. else [],"streak":streak,"chain_t":streak_left,
 		"scan_marks":scan_marks.duplicate(),"scan_cds":scan_cds.duplicate(),
 		"scan_pulses":scan_pulses.duplicate(true),
 		"tod":w.desert.day_hour if w.desert!=null else 22.0,
@@ -2579,8 +2811,19 @@ func apply_state(st):
 			w.desert.set_day_cycle_enabled(false)
 			w.desert.set_time_of_day(tod)
 	_sync_loot_rows(st.get("loot",[]))
-	_sync_ghosts(st.get("enemies",[]))
+	if next_phase==COMBAT:
+		_sync_ghosts(st.get("enemies",[]))
+		_sync_shells(st.get("shells",[]))
+	elif prev_phase==COMBAT:
+		# Transition cleanup is not a simultaneous kill of every active bot.
+		_clear_ghosts()
 	_sync_sticky_remote(st.get("sticky",[]))
+	streak=int(st.get("streak",0))
+	streak_left=float(st.get("chain_t",0.))
+	var arc=st.get("arc",[])
+	if !arc.is_empty() and arc[0]>remote_arc:
+		remote_arc=arc[0]
+		_arc_visual(arc)
 	if next_phase!=prev_phase:
 		phase=next_phase
 		phase_age=0.0
@@ -2686,6 +2929,7 @@ func _sync_ghosts(rows):
 		if e==null or !is_instance_valid(e):
 			e=c.spawn_ghost_enemy(id,kind,pos,yaw,invinc)
 			ghosts[id]=e
+			if e!=null:_tune(e,w.players.size())
 		if e!=null:
 			e.invincible=invinc
 			e.ghost_target_pos=pos
@@ -2696,6 +2940,9 @@ func _sync_ghosts(rows):
 			e.tyrant_down_total=preload("res://scripts/EnemyBody.gd").TYRANT_DOWN_TIME if tdown>0.0 else e.tyrant_down_total
 			e.ghost_stagger_ratio=tstg
 			if row.size()>9:e.tactics.radar.remote_wave(float(row[9]))
+			if row.size()>11:
+				_show_attack(e.tactics,row[10])
+				e.attack_anim=row[11]
 	for id in ghosts.keys():
 		if seen.has(id):continue
 		var e=ghosts[id]
@@ -2706,7 +2953,9 @@ func _sync_ghosts(rows):
 			e.dead=true
 			e.death_timer=.42
 			ghost_dead[id]=true
-			FX.pulse(w,e.global_position,1.15,"ffd27a")
+			e.tactics.hint.hide()
+			if w.camera.global_position.distance_squared_to(e.global_position)<55.*55.:
+				FX.explode(c,e)
 			if e.bar_root!=null:e.bar_root.visible=false
 			if e.tactics!=null and e.tactics.radar!=null:e.tactics.radar.disable()
 

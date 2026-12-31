@@ -77,7 +77,7 @@ func run_host():
 	check(p1.life.items.size()==1 and p1.life.items[0][0]==p1.life.LAUNCHER and p2.life.items.size()==1 and p2.life.items[0][0]==p2.life.LAUNCHER,"both crew start with only the basic launcher")
 	w.issue("exp_vote",0)
 	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
-	check(e.phase==e.COMBAT and e.loot.size()==int(e.CHAPTER_LOOT[0]),"host starts instance with %d loot piles"%e.loot.size())
+	check(e.phase==e.COMBAT and e.loot.size()==int(e.profile(0).loot),"host starts instance with %d loot piles"%e.loot.size())
 	check(p1.driving() and p1.inside and p2.inside,"instance entry keeps host driving and client as passenger inside RV")
 	var entry_hold=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-entry_hold<650:
@@ -165,6 +165,8 @@ func run_host():
 		keep_calm(p2,scan_pos,false)
 		if is_instance_valid(hunter):hunter.attack_cd=.9
 		await tick(1)
+	await wait_until(func():return is_instance_valid(hunter) and hunter.tyrant_stagger>0.,5500)
+	check(is_instance_valid(hunter) and hunter.tyrant_stagger>0.,"client projectile builds stagger on authority")
 	# ---- host fills stagger threshold -> tyrant knocked down, synced to client ----
 	if is_instance_valid(hunter):
 		hunter.take_hit(hunter.global_position+Vector3(0,1,0),Vector3(0,0,-1),Vector3.ZERO,5.0,200.0,1.0,false)
@@ -175,18 +177,20 @@ func run_host():
 		if is_instance_valid(hunter):hunter.attack_cd=.9
 		await tick(1)
 	# ---- host sticky bomb lands by client, syncs puddle + slow debuff ----
+	# Keep the blast ray off random dock walls. Wait in simulation ticks so the
+	# trajectory is independent of the headless worker's wall-clock frame rate.
+	scan_pos=e._ground(Vector2(0.,22.))+Vector3.UP*.1
+	keep_calm(p2,scan_pos,false)
 	var sb=preload("res://scripts/StickyBomb.gd").new()
 	w.add_child(sb)
 	var sgy=float(w.desert.height_at(scan_pos.x+.6,scan_pos.z+.6))
 	sb.launch(w,p2.global_position+Vector3(0,2.0,0),Vector3(scan_pos.x+.6,sgy,scan_pos.z+.6))
 	var sticky_synced=false
-	t0=Time.get_ticks_msec()
-	while Time.get_ticks_msec()-t0<2600:
+	for frame in 95:
 		keep_calm(p2,scan_pos,false)
 		if is_instance_valid(hunter):hunter.attack_cd=.9
 		if p2.stick_t>0.0 and !e.sticky_bombs.is_empty():
-			var bomb=e.sticky_bombs.values()[0]
-			if is_instance_valid(bomb) and bomb.stage==1:sticky_synced=true;break
+			if is_instance_valid(sb) and sb.stage==1:sticky_synced=true;break
 		await tick(1)
 	check(sticky_synced and p2.stick_t>=3.0,"host sticky bomb lands near the client and applies slowing debuff")
 	t0=Time.get_ticks_msec()
@@ -275,7 +279,7 @@ func run_client():
 	check(!w.ui.clock_panel.visible and !w.desert.day_cycle_enabled,"client switches to expedition night UI")
 	w.issue("exp_vote",1)
 	await wait_until(func():return e.phase==e.COMBAT and !e.loot.is_empty() and !e.ghosts.is_empty(),12000)
-	check(e.phase==e.COMBAT and e.stage==0 and e.loot.size()==int(e.CHAPTER_LOOT[0]),"tie follows host vote, client spawns synced loot visuals (%d)"%e.loot.size())
+	check(e.phase==e.COMBAT and e.stage==0 and e.loot.size()==int(e.profile(0).loot),"tie follows host vote, client spawns synced loot visuals (%d)"%e.loot.size())
 	check(e.exit_node!=null and is_instance_valid(e.exit_node),"client builds the exit zone beacon")
 	check(p.inside and !p.driving() and !w.combat.cannon_active,"client stays inside the RV with weapon stowed at entry")
 	var no_hl=true
@@ -364,6 +368,9 @@ func run_client():
 		var g=e.ghosts[id]
 		if is_instance_valid(g) and g.invincible and g.tactics.kind=="tyrant":hg=true
 	check(e.hunter_active and hg,"client receives invincible tyrant ghost and warning state")
+	if hg:
+		var tyrant=e.ghosts[e.hunter_id]
+		e.client_fire_hit(tyrant,tyrant.global_position,Vector3.UP,Vector3.FORWARD,Vector3.ZERO,30.,30.,1.,false,"open","hand","plain","")
 	# synced tyrant knockdown state + collapsed pose
 	var down_sync=false
 	var down_deadline=Time.get_ticks_msec()+6500
@@ -378,7 +385,7 @@ func run_client():
 	check(down_sync,"client sees synced tyrant knockdown timer and collapsed pose")
 	# synced sticky puddle + slow debuff
 	var sticky_client=false
-	var sticky_deadline=Time.get_ticks_msec()+7000
+	var sticky_deadline=Time.get_ticks_msec()+12500
 	while Time.get_ticks_msec()<sticky_deadline:
 		if p.stick_t>0.0:
 			for sid in e.remote_sticky.keys():
