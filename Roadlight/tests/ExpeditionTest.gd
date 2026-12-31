@@ -16,7 +16,7 @@ func tick(n=1):
 		await get_tree().physics_frame
 		if keep_time and e!=null and e.active:
 			if e.phase==e.COMBAT and e.time_left<110.0 and (not e.hunter_active):
-				e.time_left=200.0
+				e.time_left=1200.0
 			elif e.phase!=e.COMBAT:
 				e.time_left=maxf(e.time_left,100.0)
 
@@ -103,7 +103,7 @@ func _ready():
 	p=w.players[1]
 	await tick(10)
 	check(e.active and e.phase==e.ROUTE,"expedition opens on the briefing screen")
-	check(e.quota==450 and is_equal_approx(e.time_limit,240.0) and e.lives==3,"chapter 1 sets quota $450, 240s and 3 lives")
+	check(e.quota==1500 and is_equal_approx(e.time_limit,1800.0) and e.lives==3,"cycle 1 sets quota $1500, 1800s and 3 lives")
 	check(absf(w.desert.day_hour-21.6)<.05 and !w.desert.day_cycle_enabled,"expedition switches to cold night")
 	check(!w.ui.left_panel.visible and !w.ui.stats_panel.visible and !w.ui.haul_label.visible and !w.ui.clock_panel.visible,"cluttered free-road HUD hidden during expedition")
 	# entry: one driver, everyone in RV; basic launcher only; basic weapon parts
@@ -115,6 +115,41 @@ func _ready():
 	await press(KEY_1)
 	await tick(6)
 	check(e.phase==e.COMBAT,"pressing 1 starts the scavenging run")
+	check(e.edge_info(Vector3(-445,0,-133),5.).x>26.,"harbour inside playable area")
+	check_access()
+	var map_key=InputEventKey.new()
+	map_key.keycode=KEY_M
+	map_key.pressed=true
+	Input.parse_input_event(map_key)
+	await tick(5)
+	check(e.view._chart().get_width()>100,"local map samples terrain")
+	map_key.pressed=false
+	Input.parse_input_event(map_key)
+	await tick(2)
+	var before=w.car.position
+	var pos=e.CENTERS[0]+e.HALF[0]
+	w.car.position=Vector3(pos.x+50.,0.,pos.y+20.)
+	w.car.speed=-10.
+	e.enforce_bounds()
+	check(e.edge_info(w.car.position,5.).x>=-.001 and w.car.speed==0.,"clamp vehicle at corner and stop outward speed")
+	w.car.speed=4.
+	e.enforce_bounds()
+	check(w.car.speed==4.,"inward motion remains possible")
+	w.car.speed=0.
+	w.car.position=before
+	p.inside=false
+	p.position=Vector3(pos.x+2.,0.,before.z)
+	p.velocity=Vector3(7.,1.,4.)
+	e.enforce_bounds()
+	e._boundary_frame()
+	check(e.edge_info(p.position,.48).x>=-.001 and p.velocity.is_equal_approx(Vector3(0.,1.,4.)) and is_instance_valid(e.boundary_node),"on foot the edge blocks only outward travel and shows markers")
+	p.inside=true
+	p.velocity=Vector3.ZERO
+	p.update_pose()
+	e._boundary_frame()
+	check(e.boundary_node==null,"edge markers disappear after returning")
+	var info=e.edge_info(before,5.)
+	check(info.x>30.,"no warning at entry")
 	check(p.inside and p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"instance starts with RV at the entrance and host still driving")
 	check(!w.combat.cannon_active,"weapon stays stowed while driving")
 	check(e.exit_node!=null and is_instance_valid(e.exit_node),"exit zone beacon is created at the exit")
@@ -228,7 +263,7 @@ func _ready():
 		check(int(cargo_l.value)==v_before,"high-friction floor keeps resting cargo from self-damaging")
 		# strong car impact causes real collision damage
 		keep_time=false
-		e.time_left=120.0
+		e.time_left=1200.0
 		e.on_car_impact(1.8)
 		await tick(125)
 		check(int(cargo_l.value)<v_before,"hard vehicle impact still causes cargo collision damage")
@@ -381,8 +416,16 @@ func _ready():
 		hunter.tactics._hurt(p,10.0,1.0)
 		check(p.life.hp<=65.0,"hunter hits for high damage")
 		await tick(4)
-		check(hunter.tactics.target==p or hunter.tactics.last_seen.distance_to(p.global_position)<2.5,"hunter relentlessly tracks the nearest player")
-	e.time_left=120.0
+		check(hunter.tactics.radar.reach>33. and hunter.tactics.radar.sweep_angle>PI*.4,"tyrant has longer wider search")
+		hunter.tactics.target=p
+		hunter.tactics.last_seen=p.global_position
+		var reported=hunter.tactics.last_seen
+		place_outside(hunter.global_position+Vector3(70,0,0))
+		hunter.tactics.vision_cd=0.
+		hunter.tactics._perceive(.12)
+		check(hunter.tactics.target==null and hunter.tactics.last_seen==reported,"escaping does not disclose new position")
+		place_outside(base)
+	e.time_left=1200.0
 	e._clear_host_world()
 	await tick(4)
 	e.hunter_active=false;e.hunter_id=-1
@@ -489,7 +532,7 @@ func _ready():
 	e._clear_host_world()
 	e.hunter_active=false;e.hunter_id=-1
 	await tick(3)
-	e.time_left=120.0
+	e.time_left=1200.0
 	keep_time=true
 	# ---------- invincible tyrant super armor + stagger knockdown ----------
 	e._clear_host_world()
@@ -563,7 +606,7 @@ func _ready():
 	e._clear_host_world()
 	e.hunter_active=false;e.hunter_id=-1
 	await tick(3)
-	e.time_left=120.0
+	e.time_left=1200.0
 	keep_time=true
 	# ---------- limited lives ----------
 	p.inside=false;place_outside(base);p.life.hp=0.0
@@ -586,7 +629,34 @@ func _ready():
 	w.car.global_position=e._exit_pos()
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.velocity=Vector3.ZERO;p.update_pose()
 	await tick(105)
-	check(e.phase==e.DEFEAT and "未达配额" in e.defeat_reason and e.last_settled==50,"extracting with cargo under quota fails settlement")
+	check(e.phase==e.DOCK and e.stock_value()>=50 and e.sales==0,"early return under quota retains inventory")
+	e.service(p,30)
+	e.player_choice(p,0)
+	e.player_continue(p)
+	check(e.trip==2 and e._cargo_total()==50,"untraded goods survive card draw and ballot")
+	w.car.wheels.LF.tire.hp=57
+	e.vote(p,1)
+	check(w.car.wheels.LF.tire.hp==57,"changing maps preserves tyre wear")
+	check_access()
+	check(e.stage==1 and e._cargo_total()==50 and w.car.position.distance_to(e._entry_pos())<2.,"Tussock keeps cargo at its own start")
+	e._settle_chapter()
+	e.coins=100
+	e.service(p,20)
+	check(w.car.wheels.LF.tire.hp==100 and e.coins==40,"repair charges once and restores tyre")
+	e.coins=0
+	e.service(p,0)
+	var first_sale=e.sales
+	e.service(p,0)
+	check(first_sale>=50 and e.sales==first_sale and e._cargo_count()==0,"selling is idempotent; proceeds go to quota")
+	e.service(p,30)
+	e.player_choice(p,0)
+	e.player_continue(p)
+	e.vote(p,2)
+	check_access()
+	check(e.stage==2 and e.trip==3 and e.sales==first_sale and e._exit_pos().y<-10.,"Southfield retains sales below sea level")
+	e._settle_chapter()
+	e.service(p,30)
+	check(e.phase==e.DEFEAT and "配额" in e.defeat_reason,"shortfall ends run only on third settlement")
 	await press(KEY_ENTER)
 	await tick(10)
 	await press(KEY_1)
@@ -603,7 +673,13 @@ func _ready():
 	w.car.global_position=e._exit_pos()
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.velocity=Vector3.ZERO;p.update_pose()
 	await tick(105)
-	check(e.phase==e.REWARD and e.last_settled==total_expected and e.coins==e.last_bonus and e.last_bonus==total_expected-e.quota,"exit-zone extraction settles cargo once and converts surplus into draw currency")
+	check(e.phase==e.DOCK and e.last_settled==total_expected,"cargo unloaded into station ledger")
+	var priced=e.stock_value()
+	mouse_click(e.view,e.view._service_button(0).get_center())
+	await tick(3)
+	mouse_click(e.view,e.view._service_button(30).get_center())
+	await tick(3)
+	check(e.phase==e.REWARD and e.sales==priced and e.coins==e.last_bonus and e.last_bonus==priced-e.quota,"exit-zone extraction settles cargo once and converts surplus into draw currency")
 	check(e.offer.size()==3 and e.reward_picked==-1,"settlement offers three gacha cards")
 	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"card draw releases the mouse cursor for selection")
 	await tick(24)
@@ -636,7 +712,7 @@ func _ready():
 	check(applied,"selected card applies its reward (%s · %s)"%[picked_card.get("cat_label"),picked_card.get("name")])
 	mouse_click(e.view,e.view._continue_rect().get_center())
 	await tick(8)
-	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and is_equal_approx(e.time_limit,270.0),"mouse continue advances to chapter 2 briefing")
+	check(e.phase==e.ROUTE and e.trip==2 and e.sales==priced and e.quota==1500 and is_equal_approx(e.time_limit,1800.0),"mouse continue advances to chapter 2 briefing")
 	check(w.car.driver==p.peer and p.inside and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"next chapter resets to entrance with host driving again")
 	# ---------- reward pool & functional effects ----------
 	var RR=preload("res://scripts/ExpeditionRewards.gd")
@@ -686,8 +762,7 @@ func _ready():
 	keep_time=true
 	await press(KEY_ENTER)
 	await tick(10)
-	e.stage=e.STAGE_COUNT-1
-	e.quota=int(e.CHAPTER_QUOTAS[e.STAGE_COUNT-1])
+	e.trip=e.TRIPS
 	e.time_left=e.time_limit
 	e._start_instance()
 	await tick(6)
@@ -695,14 +770,18 @@ func _ready():
 	w.car.global_position=e._exit_pos()
 	p.inside=true;p.offset=Vector3(.22,.72,-.18);p.update_pose()
 	await tick(105)
-	check(e.phase==e.REWARD and e.stage==e.STAGE_COUNT-1,"final chapter also goes to the card draw screen")
+	e.service(p,30)
+	check(e.phase==e.DOCK,"cannot end funded cycle with unpaid stock")
+	e.service(p,0)
+	e.service(p,30)
+	check(e.phase==e.REWARD and e.trip==3,"final chapter also goes to the card draw screen")
 	await tick(18)
 	mouse_click(e.view,e.view._card_rect(0).get_center())
 	await tick(6)
 	check(e.reward_picked==0,"final card draw can be selected with the mouse")
 	mouse_click(e.view,e.view._continue_rect().get_center())
 	await tick(8)
-	check(e.phase==e.VICTORY,"continuing after the final card draw enters the victory screen")
+	check(e.phase==e.ROUTE and e.cycle==2 and e.quota==2800 and e.sales==0 and e.trip==1 and e.coins>=80,"new cycle retains surplus and resets quota ledger")
 	await tick(12)
 	# leave & cleanup/restore
 	await press(KEY_P)
@@ -717,3 +796,11 @@ func _ready():
 	check(e.view.mouse_filter==Control.MOUSE_FILTER_IGNORE,"leaving releases modal mouse input")
 	print("EXPEDITION TEST ","FAIL" if failed else "PASS")
 	get_tree().quit(1 if failed else 0)
+
+func check_access():
+	var q=PhysicsShapeQueryParameters3D.new()
+	q.shape=w.car.obstacle_box
+	q.collision_mask=32
+	for pt in [e._entry_pos(),e._exit_pos()]:
+		q.transform=Transform3D(Basis.IDENTITY,pt+Vector3.UP*1.5)
+		check(!GameState.is_deep_water(pt) and w.car.get_world_3d().direct_space_state.intersect_shape(q,1).is_empty(),"RV access %s"%pt)

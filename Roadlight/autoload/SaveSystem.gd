@@ -10,6 +10,7 @@ func save_station(grid,cargo):
 	if NetworkManager.online and !NetworkManager.hosting:return
 	var car=grid.get_parent()
 	var world=car.get_parent()
+	if world.get("expedition_session")==true:return
 	if 1 not in world.players:return
 	var rig=car.rig
 	var cabin=car.cabin

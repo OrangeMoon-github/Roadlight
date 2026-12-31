@@ -6,6 +6,7 @@ const MASK=1|2|4|32
 const HALF_ANGLE=PI*.3
 const REPORT_TIME=.58
 var scout=false
+var sweep_angle=HALF_ANGLE
 var reach=14.
 var radio=12.
 var alert_cd=0.0
@@ -67,6 +68,7 @@ void fragment(){
 	eyes.append([lens,center,width,mat])
 
 func origin():
+	if !source.tyrant_eyes.is_empty():return source.tyrant_eyes[0].global_position
 	if eyes.is_empty():return source.global_position
 	return eyes[emitter][0].to_global(Vector3.FORWARD*.5)
 
@@ -103,6 +105,11 @@ func setup(tactics):
 		radio=34.
 		period=1.76
 		sweep_time=1.04
+	elif logic.kind=="tyrant":
+		reach=43.
+		period=1.8
+		sweep_time=1.23
+		sweep_angle=PI*.47
 	elif logic.kind=="crawler":reach=18.
 	elif logic.kind=="prism":reach=21.
 	signal_ring=preload("res://scripts/ScrapLob.gd").ring(source,.52,"ff6579" if !scout else "ff7add")
@@ -169,7 +176,7 @@ func _begin():
 func _geometry():
 	var space=get_world_3d().direct_space_state
 	var segments=48 if scout else 24
-	var arc=PI if scout else HALF_ANGLE
+	var arc=PI if scout else sweep_angle
 	var vertices=PackedVector3Array()
 	var uv=PackedVector2Array()
 	var kind=PackedVector2Array()
@@ -231,7 +238,7 @@ func accepts(p,at,yaw):
 	var y=clampf(off.y+.85,low,high)
 	off.y=0.
 	if off.length()>reach:return false
-	if !scout and off.length()>.05 and off.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw))<cos(HALF_ANGLE):return false
+	if !scout and off.length()>.05 and off.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw))<cos(sweep_angle):return false
 	var space=get_world_3d().direct_space_state
 	if space.intersect_ray(PhysicsRayQueryParameters3D.create(source.global_position,at,MASK)):return false
 	return space.intersect_ray(PhysicsRayQueryParameters3D.create(at,at+off+Vector3.UP*y,MASK)).is_empty()
@@ -272,7 +279,7 @@ func contact(p):
 	logic.target=p
 	logic.memory=4.5
 	logic.last_seen=p.global_position
-	reporting=REPORT_TIME
+	reporting=0. if logic.kind=="tyrant" else REPORT_TIME
 	received=0.
 	_broadcast()
 	stop_wave()
@@ -318,14 +325,7 @@ func observe(dt):
 		pause_left-=dt
 		if pause_left>0.:return
 		_begin()
-	start=origin()
-	bearing=source.visual_yaw
-	global_position=start
-	global_rotation=Vector3(0.,angle_difference(last_yaw,bearing),0.)
-	refresh-=dt
-	if refresh<=0. or last_origin.distance_squared_to(start)>.0625 or absf(global_rotation.y)>.085:
-		global_rotation=Vector3.ZERO
-		_geometry()
+	_render_sweep(dt)
 	var old=age/sweep_time*reach
 	age+=dt
 	var front=age/sweep_time*reach
@@ -357,3 +357,25 @@ func status():
 	if logic.memory>0. and !logic._valid(logic.target):return "搜寻"
 	if moving:return "扫描"
 	return ""
+
+
+# Remote ghosts project the authoritative wave without running contact logic.
+func remote_wave(seconds:float):
+	if seconds<0.:
+		if moving:stop_wave()
+		return
+	if !moving:_begin()
+	age=seconds
+	_render_sweep(.05)
+	material_override.set_shader_parameter("front",age/sweep_time*reach)
+	material_override.set_shader_parameter("fade",clampf((sweep_time-age)*9.,.18,1.))
+
+func _render_sweep(dt):
+	start=origin()
+	bearing=source.visual_yaw
+	global_position=start
+	global_rotation=Vector3(0.,angle_difference(last_yaw,bearing),0.)
+	refresh-=dt
+	if refresh<=0. or last_origin.distance_squared_to(start)>.0625 or absf(global_rotation.y)>.085:
+		global_rotation=Vector3.ZERO
+		_geometry()

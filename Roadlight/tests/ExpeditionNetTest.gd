@@ -35,7 +35,7 @@ func keep_calm(p2=null,pin_pos=null,keep_time:=true):
 		if !is_instance_valid(pp) or pp.downed:continue
 		pp.life.hp=90.0
 	if keep_time and e!=null and e.active and e.phase==e.COMBAT and !e.hunter_active and e.time_left<120.0:
-		e.time_left=200.0
+		e.time_left=1200.0
 	for en in w.combat.enemies:
 		if is_instance_valid(en) and !en.dead:en.attack_cd=maxf(en.attack_cd,.6)
 
@@ -75,7 +75,7 @@ func run_host():
 	check(p1!=null and p2!=null and p1.driving() and p1.inside and p2.inside and !p2.driving(),"briefing seats host as driver and client inside the RV at the entrance")
 	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5,"RV starts at the entrance road")
 	check(p1.life.items.size()==1 and p1.life.items[0][0]==p1.life.LAUNCHER and p2.life.items.size()==1 and p2.life.items[0][0]==p2.life.LAUNCHER,"both crew start with only the basic launcher")
-	w.issue("exp_choice",0)
+	w.issue("exp_vote",0)
 	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
 	check(e.phase==e.COMBAT and e.loot.size()==int(e.CHAPTER_LOOT[0]),"host starts instance with %d loot piles"%e.loot.size())
 	check(p1.driving() and p1.inside and p2.inside,"instance entry keeps host driving and client as passenger inside RV")
@@ -195,7 +195,7 @@ func run_host():
 		if is_instance_valid(hunter):hunter.attack_cd=.9
 		await tick(1)
 	e._clear_sticky_all()
-	e.time_left=120.0
+	e.time_left=1200.0
 	# ---- downed host, client proximity revive ----
 	p1.life.hp=0.0
 	await wait_until(func():return p1.downed,5000)
@@ -217,6 +217,13 @@ func run_host():
 	w.car.global_position=e._exit_pos()
 	for pp in [p1,p2]:
 		pp.inside=true;pp.roof=false;pp.climb=0.0;pp.offset=Vector3(.22,.72,-.18);pp.velocity=Vector3.ZERO;pp.update_pose()
+	await wait_until(func():return e.phase==e.DOCK,10000)
+	check(e.phase==e.DOCK and e._cargo_total()==expected_total,"server holds cargo until sale")
+	expected_bonus=e.stock_value()-e.quota
+	var hold=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-hold<1100:await tick()
+	w.issue("exp_service",0)
+	w.issue("exp_service",30)
 	await wait_until(func():return e.phase==e.REWARD,8000)
 	check(e.phase==e.REWARD and e.last_settled==expected_total and e.coins==expected_bonus and e.offer.size()==3,"exit extraction settles cargo and draws three cards on host")
 	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"host overlay switches to mouse selection during card draw")
@@ -241,8 +248,8 @@ func run_host():
 			applied=card.id in e.furniture
 	check(applied,"selected card reward applies on host (%s · %s)"%[card.get("cat_label"),card.get("name")])
 	await tick(24)
-	await wait_until(func():return e.phase==e.ROUTE and e.stage==1 and e.quota==750,12000)
-	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and p1.driving() and p2.inside,"client mouse continue advances host to chapter 2 briefing at the entrance")
+	await wait_until(func():return e.phase==e.ROUTE and e.trip==2 and e.quota==1500,12000)
+	check(e.phase==e.ROUTE and e.trip==2 and e.quota==1500 and p1.driving() and p2.inside,"client mouse continue advances host to chapter 2 briefing at the entrance")
 	t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<700:await tick(1)
 	w.issue("exp_leave",0)
@@ -262,12 +269,13 @@ func run_client():
 	e=w.expedition
 	await wait_until(func():return e.active and e.phase==e.ROUTE,12000)
 	var p=w.players.get(my_id)
-	check(e.active and e.phase==e.ROUTE and e.quota==450 and e.lives==3,"client receives briefing state and quota")
+	check(e.active and e.phase==e.ROUTE and e.quota==1500 and e.lives==3,"client receives briefing state and quota")
 	check(p.inside and !p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"client sits inside the RV at the entrance while host drives")
 	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"client backpack starts with only the basic launcher")
 	check(!w.ui.clock_panel.visible and !w.desert.day_cycle_enabled,"client switches to expedition night UI")
+	w.issue("exp_vote",1)
 	await wait_until(func():return e.phase==e.COMBAT and !e.loot.is_empty() and !e.ghosts.is_empty(),12000)
-	check(e.phase==e.COMBAT and e.loot.size()==int(e.CHAPTER_LOOT[0]),"client spawns synced loot visuals (%d)"%e.loot.size())
+	check(e.phase==e.COMBAT and e.stage==0 and e.loot.size()==int(e.CHAPTER_LOOT[0]),"tie follows host vote, client spawns synced loot visuals (%d)"%e.loot.size())
 	check(e.exit_node!=null and is_instance_valid(e.exit_node),"client builds the exit zone beacon")
 	check(p.inside and !p.driving() and !w.combat.cannon_active,"client stays inside the RV with weapon stowed at entry")
 	var no_hl=true
@@ -286,9 +294,9 @@ func run_client():
 				if int(row[0])>=31:small_inv=int(row[0])
 			if small_inv>0:
 				picked=true;break
-		if Time.get_ticks_msec()>=next_use:
+		if Time.get_ticks_msec()>=next_use and !e.nearest_pickup(my_id).is_empty():
 			w.issue("use",0)
-			next_use=Time.get_ticks_msec()+80
+			next_use=Time.get_ticks_msec()+300
 		await tick(1)
 	check(picked and small_inv>0 and e._cargo_count()==0 and e.coins==0,"client picks small item into backpack through host action queue")
 	# client discards it inside RV via inventory command
@@ -320,9 +328,10 @@ func run_client():
 	while Time.get_ticks_msec()-t0<16000:
 		if e.loot.has(large_id) and String(e.loot[large_id].state)=="carried" and int(e.loot[large_id].grabbed)==my_id:
 			carried=true;break
-		if Time.get_ticks_msec()>=next_use:
+		if Time.get_ticks_msec()>=next_use and e.nearest_pickup(my_id).get("id",-1)==large_id:
 			w.issue("use",0)
-			next_use=Time.get_ticks_msec()+80
+			w.issue("use",0) # duplicated pickup cannot throw on the next frame
+			next_use=Time.get_ticks_msec()+300
 		await tick(1)
 	check(carried and e.carried_id(my_id)==large_id,"client sees itself carrying the large item")
 	next_use=0
@@ -331,9 +340,9 @@ func run_client():
 	while Time.get_ticks_msec()-t0<16000:
 		if e.loot.has(large_id) and String(e.loot[large_id].state)=="cargo" and e.loot_nodes.has(large_id) and e.loot_nodes[large_id].get_parent()==w.car:
 			in_car=true;break
-		if Time.get_ticks_msec()>=next_use:
+		if Time.get_ticks_msec()>=next_use and e._near_rv(p):
 			w.issue("use",0)
-			next_use=Time.get_ticks_msec()+80
+			next_use=Time.get_ticks_msec()+300
 		await tick(1)
 	check(in_car and e._cargo_count()>=2,"client toss into RV syncs as car cargo attached under the RV")
 	# manual scan
@@ -387,8 +396,10 @@ func run_client():
 	await wait_until(func():return p1!=null and !p1.downed,12000)
 	check(p1!=null and !p1.downed,"client sees host revived by proximity")
 	# reward offer synced + mouse reroll / pick / continue
+	await wait_until(func():return e.phase==e.DOCK,14000)
+	check(e.phase==e.DOCK and e._cargo_count()>0 and e.sales==0,"client sees dock before sale")
 	await wait_until(func():return e.phase==e.REWARD and e.offer.size()==3,14000)
-	check(e.phase==e.REWARD and e.reward_picked==-1 and e.coins==e.last_bonus and e.last_settled-e.quota==e.last_bonus,"client receives settlement result, wallet and three-card offer")
+	check(e.phase==e.REWARD and e.reward_picked==-1 and e.coins==e.last_bonus and e.sales-e.quota==e.last_bonus,"client receives settlement result, wallet and three-card offer")
 	check(e.view.mouse_filter==Control.MOUSE_FILTER_STOP,"client card draw enables mouse selection layer")
 	await tick(20)
 	var sc=minf(e.view.size.x/1130.,e.view.size.y/650.)
@@ -432,8 +443,8 @@ func run_client():
 	var csp=e.view.size*.5+cont*sc
 	var mm3=InputEventMouseMotion.new();mm3.position=csp;e.view._gui_input(mm3)
 	var mb3=InputEventMouseButton.new();mb3.button_index=MOUSE_BUTTON_LEFT;mb3.pressed=true;mb3.position=csp;e.view._gui_input(mb3)
-	await wait_until(func():return e.phase==e.ROUTE and e.stage==1 and e.quota==750,12000)
-	check(e.phase==e.ROUTE and e.stage==1 and e.quota==750 and p.inside and !p.driving(),"client mouse continue enters chapter 2 briefing at the entrance")
+	await wait_until(func():return e.phase==e.ROUTE and e.trip==2 and e.quota==1500,12000)
+	check(e.phase==e.ROUTE and e.trip==2 and e.quota==1500 and p.inside and !p.driving(),"client mouse continue enters chapter 2 briefing at the entrance")
 	await wait_until(func():return !e.active,12000)
 	var settle=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-settle<180:await tick(1)

@@ -4,14 +4,236 @@ const EnemyBody=preload("res://scripts/EnemyBody.gd")
 const Rewards=preload("res://scripts/ExpeditionRewards.gd")
 const Parts=preload("res://scripts/WeaponParts.gd")
 const Inventory=preload("res://scripts/Inventory.gd")
-enum {OFF,ROUTE,COMBAT,REWARD,VICTORY,DEFEAT}
-const STAGE_COUNT:=3
-const CHAPTERS=["第一章 · 湖岸雾起","第二章 · 旧港夜潮","第三章 · 灯塔终夜"]
-const CHAPTER_TIMES=[240.0,270.0,300.0]
-const CHAPTER_QUOTAS=[450,750,1100]
-const CHAPTER_LOOT=[32,38,44]
+enum {OFF,ROUTE,COMBAT,REWARD,VICTORY,DEFEAT,DOCK}
+# stage selects an independent play area. trip counts departures within the contract.
+const TRIPS=3
+const CHAPTERS=["湖畔镇","金草镇","南岸牧场"]
+const RISK=["普通","危险","极危"]
+const CENTERS=[Vector2(-152,-52),Vector2(4075,1475),Vector2(3575,5350)]
+# Main street, waterfront and the lanes linking them.
+const LAKESIDE_HUBS=[Vector2(0,-38),Vector2(-341,-70),Vector2(-186,-89),Vector2(0,-38)]
+const ENTRY_Z=82.
+const ENTRIES=[Vector2(0,ENTRY_Z),Vector2(4075,1597),Vector2(3579,5450)]
+const EXITS=[Vector2(0,-167.5),Vector2(4121,1355),Vector2(3577,5225)]
+const HALF=[Vector2(354,244),Vector2(252,221),Vector2(272,242)]
+const YIELD_PCT=[100,130,165]
+const CHAPTER_LOOT=[48,56,64]
 const CHAPTER_SQUADS=[4,5,6]
-const HUNTER_SPAWN_TIMES=[60.0,75.0,90.0]
+const HUNTER_SPAWN_TIMES=[300.,420.,540.]
+const QUOTAS=[1500,2800,4600]
+const VOTE_SECONDS=15.
+const REQUESTS=["fragile","battery","beacon","heavy","siren","medkit"]
+var cycle=1
+var trip=1
+var sales=0
+var votes={}
+var vote_time=0.
+var demand=""
+var tires_due=false
+var boundary_node
+var boundary_key=""
+var road_pose:Transform3D
+var road_fuel=0.
+var road_wheels={}
+var road_saved=false
+
+func quota_for(period:int)->int:
+	return QUOTAS[mini(2,period-1)]+maxi(0,period-3)*1500
+
+func _road_snapshot():
+	if !road_saved:
+		road_pose=w.car.global_transform
+		road_fuel=GameState.fuel
+		for key in w.car.wheels:road_wheels[key]=w.car.wheels[key].tire.hp
+		road_saved=true
+	GameState.fuel=60.
+	for unit in w.car.wheels.values():unit.tire.hp=100
+
+func _return_road():
+	if !road_saved:return
+	road_saved=false
+	GameState.fuel=road_fuel
+	w.car.global_transform=road_pose
+	_reset_motion()
+	for key in road_wheels:w.car.wheels[key].tire.hp=road_wheels[key]
+	for p in w.players.values():
+		if !is_instance_valid(p):continue
+		if !p.inside:
+			p.inside=true
+			p.roof=false
+			p.offset=PASSENGER_SLOTS[p.peer%PASSENGER_SLOTS.size()]
+		p.update_pose()
+
+func vote(p,index:int):
+	if !is_server() or !active or phase!=ROUTE or index<0 or index>=CHAPTERS.size():return
+	if !is_instance_valid(p) or w.players.get(p.peer)!=p:return
+	if votes.is_empty():vote_time=VOTE_SECONDS
+	votes[p.peer]=index
+	_poll(0.)
+
+func _poll(dt:float):
+	for peer in votes.keys():
+		if !w.players.has(peer):votes.erase(peer)
+	if votes.is_empty():
+		vote_time=0.
+		return
+	vote_time=maxf(0.,vote_time-dt)
+	if votes.size()<w.players.size() and vote_time>0.:return
+	var result=int(votes.get(1,0))
+	for i in CHAPTERS.size():
+		if votes.values().count(i)>votes.values().count(result):result=i
+	stage=result
+	votes.clear()
+	vote_time=0.
+	_start_instance()
+
+func _store_only():
+	for id in loot_order.duplicate():
+		var l=loot.get(id)
+		if l!=null and l.state=="cargo":
+			l.vel=Vector3.ZERO
+			l.spin=0.
+			continue
+		_remove_loot_visual(id)
+		loot.erase(id)
+		loot_order.erase(id)
+
+func quote(l)->int:
+	return roundi(l.value*(1.35 if l.kind==demand else 1.))
+
+func stock_value()->int:
+	var amount=0
+	for id in _cargo_ids():amount+=quote(loot[id])
+	return amount
+
+func _wear()->bool:
+	for unit in w.car.wheels.values():
+		if unit.tire.hp<100:return true
+	return false
+
+# Only the host commits sales and spending. Quantity is always derived from live stock.
+func service(p,code:int):
+	if !active or !is_server() or phase!=DOCK or p.peer!=1:return
+	if code==20:
+		if coins>=60 and tires_due:
+			for unit in w.car.wheels.values():unit.tire.hp=100
+			tires_due=false
+			coins-=60
+		return
+	if code==21:
+		if coins>=40 and GameState.fuel<59.95:
+			GameState.fuel=60.
+			coins-=40
+		return
+	if code==22:
+		if coins>=90 and lives<LIVES_START+2:
+			lives+=1
+			coins-=90
+		return
+	if code==30:
+		if trip==TRIPS and sales<quota:
+			if sales+stock_value()>=quota:
+				_say("先出售货物补足配额","alert")
+				return
+			_defeat("周期配额不足 · 差 $%d"%(quota-sales))
+			return
+		phase=REWARD
+		last_bonus=maxi(0,sales-quota)
+		_generate_offer()
+		return
+	if code<0 or code>LOOT_DEFS.size():return
+	var target="" if code==0 else LOOT_DEFS.keys()[code-1]
+	var amount=0
+	for id in _cargo_ids():
+		var l=loot[id]
+		if target!="" and target!=l.kind:continue
+		amount+=quote(l)
+		_remove_loot_visual(id)
+		loot.erase(id)
+		loot_order.erase(id)
+	if amount==0:return
+	var due=maxi(0,quota-sales)
+	sales+=amount
+	total_banked+=amount
+	last_banked+=amount
+	coins+=maxi(0,amount-due)
+	last_bonus=maxi(0,sales-quota)
+
+func _ground(v:Vector2)->Vector3:
+	return Vector3(v.x,w.desert.height_at(v.x,v.y),v.y)
+
+func limit_point(pt:Vector3,pad:float)->Vector3:
+	var center=CENTERS[stage]
+	var bounds=HALF[stage]-Vector2.ONE*pad
+	return Vector3(clampf(pt.x,center.x-bounds.x,center.x+bounds.x),pt.y,clampf(pt.z,center.y-bounds.y,center.y+bounds.y))
+
+func edge_info(pt:Vector3,pad:float)->Vector2:
+	var d=Vector2(pt.x,pt.z)-CENTERS[stage]
+	var gap=HALF[stage]-d.abs()-Vector2.ONE*pad
+	if gap.x<gap.y:return Vector2(gap.x,0 if d.x>0 else 2)
+	return Vector2(gap.y,1 if d.y>0 else 3)
+
+func enforce_bounds():
+	var car=w.car
+	var at=car.global_position
+	var clamped=limit_point(at,5.0)
+	if !clamped.is_equal_approx(at):
+		var outward=(at-clamped).normalized()
+		if (-car.global_basis.z*car.speed).dot(outward)>0.:car.speed=0.
+		car.global_position=clamped
+	for p in w.players.values():
+		if !is_instance_valid(p):continue
+		if p.inside or p.roof or p.climb!=0.:
+			p.update_pose()
+			continue
+		var pos=p.global_position
+		var dest=limit_point(pos,.48)
+		if !dest.is_equal_approx(pos):
+			var dir=(pos-dest).normalized()
+			p.velocity-=dir*maxf(0.,p.velocity.dot(dir))
+			p.global_position=dest
+
+func _hide_boundary():
+	if is_instance_valid(boundary_node):boundary_node.queue_free()
+	boundary_node=null
+	boundary_key=""
+
+func _boundary_frame():
+	var p=c.local_player()
+	if phase!=COMBAT or !is_instance_valid(p):
+		_hide_boundary()
+		return
+	var at=w.car.global_position if p.inside else p.global_position
+	var edge=edge_info(at,5. if p.inside else .48)
+	if edge.x>32.:
+		_hide_boundary()
+		return
+	var side=int(edge.y)
+	var north_south=side%2==1
+	var segment=roundi((at.x if north_south else at.z)/12.)
+	var key="%d/%d/%d"%[stage,side,segment]
+	if key==boundary_key:return
+	_hide_boundary()
+	boundary_key=key
+	boundary_node=Node3D.new()
+	w.add_child(boundary_node)
+	var mat=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=Color("ffb854")
+	var axis=Vector2.RIGHT if north_south else Vector2.DOWN
+	var origin2=CENTERS[stage]+[Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP][side]*HALF[stage]
+	for j in range(-7,8):
+		var a=origin2+axis*(segment*12.+j*4.-origin2.dot(axis))
+		if absf((a-CENTERS[stage]).dot(axis))>HALF[stage].dot(axis):continue
+		var node=G.group(boundary_node,_ground(a))
+		node.rotation.y=0. if north_south else PI*.5
+		var post=G.cyl(node,Vector3.UP*.63,.057,1.26,"214052")
+		for y in [.94,1.14]:
+			G.cyl(post.get_parent(),Vector3.UP*y,.062,.078,"ffb854").material_override=mat
+		for s in [-1,1]:
+			G.box(node,Vector3(.11*s,1.45,0),Vector3(.34,.057,.055),"ffb854").material_override=mat
+			node.get_child(-1).rotation.z=s*.58
+
 const HUNTER_WARN_LEAD:=10.0
 const HUNTER_NAME:="暴君追猎者"
 const LIVES_START:=3
@@ -21,10 +243,7 @@ const EXTRACT_TIME:=1.5
 const REVIVE_TIME:=1.6
 const SOLO_REDEPLOY:=2.2
 const AUTO_RECALL:=18.0
-const ENTRY_Z:=58.0
-const EXIT_Z:=-58.0
 const EXIT_RADIUS:=9.0
-const MAP_CENTER=Vector3(0,0,-4)
 const CARGO_FLOOR_Y:=.70
 const CARGO_X:=.86
 const CARGO_Z_MIN:=-.9
@@ -69,9 +288,9 @@ var phase_age=0.0
 var seed_id=0
 var rng=RandomNumberGenerator.new()
 var stage=0
-var quota=450
-var time_limit=240.0
-var time_left=240.0
+var quota=1500
+var time_limit=1800.0
+var time_left=1800.0
 var banked=0
 var coins=0
 var lives=LIVES_START
@@ -364,17 +583,34 @@ func _sync_reward_visuals():
 				G.part(r,Vector3(0,.17,-.13),Vector3(.055,.18,.02),"d9483e","enamel",.01)
 
 func _entry_pos()->Vector3:
-	return Vector3(0,float(w.desert.height_at(0.0,ENTRY_Z)) if w.desert!=null else 0.0,ENTRY_Z)
+	return _ground(ENTRIES[stage])
 
 func _exit_pos()->Vector3:
-	return Vector3(0,float(w.desert.height_at(0.0,EXIT_Z)) if w.desert!=null else 0.0,EXIT_Z)
+	return _ground(EXITS[stage])
+
+func _reset_motion():
+	w.car.speed=0.
+	w.car.yaw_rate=0.
+	w.car.steer_phi=0.
+	w.car.heave=0.
+	w.car.pitch_speed=0.
+	w.car.roll_speed=0.
+	w.car.contacts=0
+	for unit in w.car.wheels.values():
+		unit.ground=-INF
+		unit.ground_speed=0.
+		unit.height=INF
+		unit.travel=0.
+		unit.vertical_speed=0.
+		unit.omega=0.
+		unit.contact=false
+		unit.peak_impact=0.
 
 func _place_at_entry():
 	if w.car==null:return
 	w.car.global_transform=Transform3D(Basis.IDENTITY,_entry_pos())
-	w.car.speed=0.0
+	_reset_motion()
 	w.car.driver=0
-	if w.car.get("steer_phi")!=null:w.car.steer_phi=0.0
 	var list=[]
 	for p in w.players.values():
 		if is_instance_valid(p):list.append(p)
@@ -412,6 +648,7 @@ func _place_at_entry():
 	if w.fps_view!=null and w.fps_view.has_method("snap_next"):w.fps_view.snap_next()
 
 func _clear_exit_zone():
+	_hide_boundary()
 	if exit_node!=null and is_instance_valid(exit_node):exit_node.queue_free()
 	exit_node=null
 
@@ -458,6 +695,7 @@ func _ensure_exit_zone():
 	exit_node=root
 
 func reset():
+	_return_road()
 	if c!=null:c.set_cannon(false)
 	_clear_sticky_all()
 	_clear_loot_all()
@@ -514,6 +752,11 @@ func begin_run(force_seed:int=-1):
 	seed_id=force_seed if force_seed>=0 else randi_range(1,999999)
 	rng.seed=seed_id
 	stage=0
+	_road_snapshot()
+	cycle=1
+	trip=1
+	sales=0
+	demand=""
 	lives=LIVES_START
 	coins=0
 	kills=0
@@ -548,7 +791,7 @@ func begin_run(force_seed:int=-1):
 func _prepare_briefing():
 	_clear_host_world()
 	_clear_ghosts()
-	_clear_loot_all()
+	_store_only()
 	_clear_exit_zone()
 	_reset_carry_visual()
 	revive.clear();solo_down.clear();revive_age.clear();dodge_seen.clear()
@@ -559,8 +802,10 @@ func _prepare_briefing():
 	last_cargo_count=0
 	last_banked=0
 	last_bonus=0
-	quota=int(CHAPTER_QUOTAS[clampi(stage,0,CHAPTER_QUOTAS.size()-1)])
-	time_limit=float(CHAPTER_TIMES[clampi(stage,0,CHAPTER_TIMES.size()-1)])
+	quota=quota_for(cycle)
+	votes.clear()
+	vote_time=0.
+	time_limit=1800.
 	time_left=time_limit
 	hunter_active=false;hunter_id=-1;hunter_age=0.0
 	events.clear();quota_hit=false
@@ -601,14 +846,13 @@ func _prepare_briefing():
 		c.set_cannon(false)
 		c.exp_manual_stow=false
 	_set_tod(21.6+float(stage)*0.4)
-	_ensure_exit_zone()
 	view.visible=true
 	view.queue_redraw()
 
 func _start_instance():
 	_clear_host_world()
 	_clear_ghosts()
-	_clear_loot_all()
+	_store_only()
 	_reset_carry_visual()
 	revive.clear();solo_down.clear();revive_age.clear();dodge_seen.clear()
 	banked=0
@@ -650,20 +894,17 @@ func _settle_chapter():
 	var total=_cargo_total()
 	last_cargo_count=count
 	last_settled=total
-	var alive=_waiting_players()
-	if total<quota:
-		_defeat("撤离结算 $%d · 未达配额 $%d"%[total,quota])
-		return
 	settled_total=total
-	total_banked+=total
-	last_banked=total
-	last_bonus=maxi(0,total-quota)
-	coins+=last_bonus
-	banked=0
+	last_banked=0
+	last_bonus=0
+	demand=REQUESTS[rng.randi_range(0,REQUESTS.size()-1)]
+	tires_due=_wear()
+	w.car.speed=0.
+	w.car.driver=0
 	if c!=null:c.set_cannon(false)
 	_clear_host_world()
 	_clear_ghosts()
-	_clear_loot_all()
+	_store_only()
 	_clear_exit_zone()
 	_reset_carry_visual()
 	revive.clear();solo_down.clear();revive_age.clear()
@@ -693,11 +934,10 @@ func _settle_chapter():
 		p.climb=0.0
 		p.offset=Vector3(.22,.72,-.18)
 		p.update_pose()
-	phase=REWARD
-	phase_age=0.0
+	phase=DOCK
+	phase_age=0.
+	events.clear()
 	reward_picked=-1
-	_generate_offer()
-	_say("结算 $%d / 配额 $%d · 超额 +$%d"%[total,quota,last_bonus],"mint" if last_bonus>0 else "gold")
 	view.visible=true
 	view.queue_redraw()
 
@@ -754,6 +994,7 @@ func restart():
 
 func stop_run():
 	if !is_server():return
+	_return_road()
 	if c!=null:c.set_cannon(false)
 	_clear_host_world()
 	_clear_ghosts()
@@ -817,11 +1058,13 @@ func handle_key(keycode:int)->bool:
 		w.issue("exp_leave",0)
 		return true
 	if phase==ROUTE:
-		if keycode in [KEY_1,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
-			w.issue("exp_choice",0)
-			return true
-		if keycode==KEY_ESCAPE:return false
-		return true
+		if keycode>=KEY_1 and keycode<=KEY_3:w.issue("exp_vote",keycode-KEY_1)
+		elif keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:w.issue("exp_vote",votes.get(w.multiplayer.get_unique_id(),0))
+		return keycode!=KEY_ESCAPE
+	if phase==DOCK:
+		if keycode==KEY_A:w.issue("exp_service",0)
+		if keycode in [KEY_ENTER,KEY_KP_ENTER] and (trip<TRIPS or sales>=quota):w.issue("exp_service",30)
+		return keycode!=KEY_ESCAPE
 	if phase==REWARD:
 		if keycode>=KEY_1 and keycode<=KEY_3:
 			w.issue("exp_choice",keycode-KEY_1)
@@ -851,9 +1094,7 @@ func _generate_offer():
 
 func player_choice(p,idx:int):
 	if !is_server() or !active:return
-	if phase==ROUTE:
-		_start_instance()
-	elif phase==REWARD:
+	if phase==REWARD:
 		if reward_picked>=0 or idx<0 or idx>=offer.size():return
 		if _apply_reward(idx,p):
 			reward_picked=idx
@@ -869,11 +1110,12 @@ func player_reroll(p):
 
 func player_continue(p):
 	if !is_server() or !active or phase!=REWARD or reward_picked<0:return
-	if stage>=STAGE_COUNT-1:
-		_victory()
-	else:
-		stage+=1
-		_prepare_briefing()
+	if trip==TRIPS:
+		cycle+=1
+		trip=1
+		sales=0
+	else:trip+=1
+	_prepare_briefing()
 
 func _apply_reward(idx:int,p)->bool:
 	if idx<0 or idx>=offer.size():return false
@@ -924,6 +1166,7 @@ func _safe_spot(center:Vector3,min_d:float,max_d:float,min_sep:float,taken:Array
 		var dist=rng.randf_range(min_d,max_d)
 		var px=center.x+cos(ang)*dist
 		var pz=center.z+sin(ang)*dist
+		if edge_info(Vector3(px,0,pz),5.).x<0.:continue
 		var spot=c._safe_ground(px,pz)
 		if spot.is_empty():continue
 		if absf(float(spot.y)-w.desert.height_at(px,pz))>0.8:continue
@@ -939,7 +1182,8 @@ func _safe_spot(center:Vector3,min_d:float,max_d:float,min_sep:float,taken:Array
 	var ang2=rng.randf_range(0.0,TAU)
 	var px2=center.x+cos(ang2)*(min_d+max_d)*.5
 	var pz2=center.z+sin(ang2)*(min_d+max_d)*.5
-	var p2=Vector3(px2,w.desert.height_at(px2,pz2)+.05,pz2)
+	var p2=limit_point(Vector3(px2,0,pz2),6.)
+	p2.y=w.desert.height_at(p2.x,p2.z)+.05
 	taken.append(p2)
 	return p2
 
@@ -955,13 +1199,16 @@ func _roll_loot_kind()->String:
 
 func _spawn_loot():
 	var count=int(CHAPTER_LOOT[clampi(stage,0,CHAPTER_LOOT.size()-1)])
-	var center=Vector3(MAP_CENTER.x,float(w.desert.height_at(MAP_CENTER.x,MAP_CENTER.z)),MAP_CENTER.z)
+	var center=_ground(CENTERS[stage])
 	var min_d=12.0
-	var max_d=68.0+float(stage)*20.0
+	var max_d=184.0+float(stage)*12.0
 	var taken=[]
 	var ex=_exit_pos()
 	var en=_entry_pos()
 	for i in count:
+		if stage==0:
+			center=_ground(LAKESIDE_HUBS[i%4])
+			max_d=117. if center.x==0. else 96.
 		var kind=_roll_loot_kind()
 		var def:Dictionary=LOOT_DEFS[kind]
 		var value=int(def.value) if String(def.size)=="small" else rng.randi_range(int(def.vmin),int(def.vmax))
@@ -971,6 +1218,7 @@ func _spawn_loot():
 			if Vector2(pos.x-ex.x,pos.z-ex.z).length()<11.0 or Vector2(pos.x-en.x,pos.z-en.z).length()<12.0:continue
 			break
 		pos.y=float(w.desert.height_at(pos.x,pos.z))+.02
+		if String(def.size)=="large":value=roundi(value*YIELD_PCT[stage]*.01)
 		var l=_make_loot(kind,pos,value,"world")
 		l.id=next_loot_id
 		next_loot_id+=1
@@ -1237,6 +1485,7 @@ func _drop_carry(p,scatter:=true):
 	if scatter:
 		var fwd=Vector3(-sin(p.yaw),0.0,-cos(p.yaw))
 		pos+=fwd*.55
+	pos=limit_point(pos,.5)
 	pos.y=float(w.desert.height_at(pos.x,pos.z))+.02
 	l.pos=pos
 	p.exp_speed_mult=1.0
@@ -1333,7 +1582,7 @@ func _land_cargo(l):
 	if loot_nodes.has(id):_apply_node_state(l,loot_nodes[id])
 	if cargo_feed_cd<=0.0:
 		cargo_feed_cd=.55
-		_say("货物已装车 · %d 件（撤离时统一结算）"%_cargo_count(),"gold")
+		_say("装车 · %d 件"%_cargo_count(),"gold")
 
 func _tick_flight(dt:float):
 	for id in loot_order:
@@ -1496,7 +1745,7 @@ func drop_backpack_item(p,index:int,inv)->bool:
 		if l.state=="cargo":_apply_node_state(l,loot_nodes[id])
 	else:
 		var fwd=Vector3(-sin(p.yaw),0.0,-cos(p.yaw))
-		var pt=p.global_position+fwd*.8
+		var pt=limit_point(p.global_position+fwd*.8,.5)
 		pt.y=float(w.desert.height_at(pt.x,pt.z))+.02
 		var l=_make_loot(lkind,pt,value,"world")
 		l.id=id
@@ -1714,13 +1963,14 @@ func _emit_noise(origin:Vector3,radius:float,live:=false,at_override=null):
 	if !is_server():return
 	var space=w.get_world_3d().direct_space_state
 	for e in enemy_ids.values():
-		if !is_instance_valid(e) or e.dead or e.tactics==null or e.tactics.kind=="tyrant":continue
+		if !is_instance_valid(e) or e.dead or e.tactics==null:continue
 		var d=e.global_position.distance_to(origin)
-		if d>radius:continue
-		var eff=radius
-		if d>radius*.55 and space!=null:
+		var hearing=radius*(1.65 if e.tactics.kind=="tyrant" else 1.)
+		if d>hearing:continue
+		var eff=hearing
+		if d>hearing*.55 and space!=null:
 			var hit=space.intersect_ray(PhysicsRayQueryParameters3D.create(e.global_position+Vector3.UP*.9,origin+Vector3.UP*.65,1|2|4|32))
-			if !hit.is_empty():eff=radius*.6
+			if !hit.is_empty():eff=hearing*.6
 		if d<=eff:
 			e.tactics.radar.hear(at_override if at_override!=null else origin,true)
 
@@ -1729,13 +1979,15 @@ func on_noise(pos:Vector3,radius:float,kind:String=""):
 	_emit_noise(pos,radius,true)
 
 func _spawn_squads():
-	var center=Vector3(MAP_CENTER.x,float(w.desert.height_at(MAP_CENTER.x,MAP_CENTER.z)),MAP_CENTER.z)
+	var center=_ground(CENTERS[stage])
 	var n=int(CHAPTER_SQUADS[clampi(stage,0,CHAPTER_SQUADS.size()-1)])
 	var groups:Array=SQUAD_TABLE[clampi(stage,0,SQUAD_TABLE.size()-1)]
 	var taken=[]
 	var pc=maxi(1,w.players.size())
 	for si in n:
-		var anchor=_safe_spot(center,28.0,84.0+float(stage)*14.0,14.0,taken)
+		if stage==0:center=_ground(LAKESIDE_HUBS[si%4])
+		var radius=96. if stage==0 else 166.0+float(stage)*11.0
+		var anchor=_safe_spot(center,28.0,radius,14.0,taken)
 		var group:Array=groups[si%groups.size()]
 		var anchor_pts=[]
 		for k in 3:
@@ -1858,6 +2110,9 @@ func _sync_sticky_remote(rows):
 			remote_sticky.erase(id)
 
 func _clear_host_world():
+	for field in c.fields.values():
+		if is_instance_valid(field):field.queue_free()
+	c.fields.clear()
 	_clear_sticky_all()
 	_clear_exp_enemies()
 	if c.hazards!=null:
@@ -1887,7 +2142,7 @@ func _clear_ghosts():
 		c.enemies=c.enemies.filter(func(x):return is_instance_valid(x) and !x.is_queued_for_deletion() and x.get("network_ghost")!=true)
 
 # ---------------------------------------------------------------------------
-# Invincible tyrant stalker: appears in the final minute(s), never dies, always tracks
+# Armoured stalker investigates a last known position and can lose the crew.
 # ---------------------------------------------------------------------------
 func hunter_spawn_time()->float:
 	return float(HUNTER_SPAWN_TIMES[clampi(stage,0,HUNTER_SPAWN_TIMES.size()-1)])
@@ -1901,6 +2156,7 @@ func _spawn_hunter():
 		var dist=rng.randf_range(32.0,52.0)
 		var px=center.x+cos(ang)*dist
 		var pz=center.z+sin(ang)*dist
+		if edge_info(Vector3(px,0,pz),5.).x<0.:continue
 		var spot=c._safe_ground(px,pz)
 		if spot.is_empty():continue
 		if absf(float(spot.y)-w.desert.height_at(px,pz))>0.8:continue
@@ -1924,6 +2180,7 @@ func _spawn_hunter():
 	e.attack_cd=.8
 	e.tactics.title=HUNTER_NAME
 	e.tactics.relentless=true
+	e.tactics.radar.hear(w.car.global_position,false)
 	e.tactics.damage_mult=3.4
 	if e.bar_bg!=null:e.bar_bg.visible=false
 	if e.bar_fill!=null:e.bar_fill.visible=false
@@ -1934,7 +2191,7 @@ func _spawn_hunter():
 	FX.pulse(w,e.global_position+Vector3.UP*.9,5.2,"ff3b30")
 	if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(false)
 	if w.audio and w.audio.has_method("cue"):w.audio.cue()
-	_say("暴君追猎者已苏醒 · 无敌追踪","alert")
+	_say("暴君已苏醒","alert")
 
 func _hunter_tick(dt:float):
 	if !hunter_active:return
@@ -1945,12 +2202,9 @@ func _hunter_tick(dt:float):
 		hunter_id=-1
 		return
 	h.invincible=true
-	if h.global_position.y<-12.0 or h.global_position.distance_to(w.car.global_position)>220.0:
-		# never lose the stalker to map holes or a runaway RV
-		var p=null
-		for q in _waiting_players():
-			p=q;break
-		var anchor=p.global_position if p!=null else w.car.global_position
+	if h.global_position.y<w.desert.height_at(h.position.x,h.position.z)-8.:
+		# Recover terrain falls without disclosing the crew's position.
+		var anchor=h.spawn_pos
 		var feet=_safe_spot(anchor,10.0,18.0,2.0,[])
 		h.global_position=feet
 		h.linear_velocity=Vector3.ZERO
@@ -1973,10 +2227,14 @@ func _all_at_exit()->bool:
 func tick(dt:float):
 	if !is_server() or !active:return
 	phase_age+=dt
+	if phase==ROUTE:
+		_poll(dt)
+		return
 	_adopt_stray_enemies()
 	for id in enemy_ids.keys():
 		if !is_instance_valid(enemy_ids[id]):enemy_ids.erase(id)
 	if phase!=COMBAT:return
+	enforce_bounds()
 	elapsed_total+=dt
 	time_left=maxf(0.0,time_left-dt)
 	if !hunter_active and time_left<=hunter_spawn_time() and time_left>0.0:
@@ -2186,7 +2444,7 @@ func pack_state()->Dictionary:
 	for id in enemy_ids.keys():
 		var e=enemy_ids[id]
 		if !is_instance_valid(e) or e.dead:continue
-		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio())])
+		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio()),e.tactics.radar.age if e.tactics.radar.moving else -1.])
 	var loot_rows=[]
 	for id in loot_order:
 		var l=loot.get(id)
@@ -2198,6 +2456,8 @@ func pack_state()->Dictionary:
 	for k in revive.keys():rev[int(k)]=float(revive[k])
 	return {
 		"active":active,"phase":int(phase),"seed":seed_id,"stage":stage,
+		"cycle":cycle,"trip":trip,"sales":sales,"votes":votes.duplicate(),"vote_time":vote_time,
+		"demand":demand,"tires_due":tires_due,
 		"quota":quota,"time_limit":time_limit,"time_left":time_left,
 		"coins":coins,"lives":lives,"kills":kills,
 		"total_banked":total_banked,"elapsed":elapsed_total,
@@ -2206,7 +2466,7 @@ func pack_state()->Dictionary:
 		"vehicles":vehicles.duplicate(),"furniture":furniture.duplicate(),
 		"offer":offer.duplicate(true),"reward_picked":reward_picked,
 		"parts":c.parts.duplicate(true) if (c!=null) else {},
-		"hunter_active":hunter_active,"hunter_age":hunter_age,
+		"hunter_active":hunter_active,"hunter_id":hunter_id,"hunter_age":hunter_age,
 		"extract":extract_t,
 		"events":events.duplicate(true),
 		"sticky":_pack_sticky_rows(),
@@ -2232,7 +2492,6 @@ func apply_state(st):
 		active=true
 		view.visible=true
 		_reset_carry_visual()
-		_ensure_exit_zone()
 		offer=[]
 		reward_picked=-1
 		events=Array(st.get("events",[])).duplicate(true)
@@ -2243,7 +2502,17 @@ func apply_state(st):
 	var prev_phase=phase
 	var next_phase=int(st.get("phase",OFF))
 	seed_id=int(st.get("seed",0))
+	var previous_stage=stage
 	stage=int(st.get("stage",0))
+	cycle=int(st.get("cycle",1))
+	trip=int(st.get("trip",1))
+	sales=int(st.get("sales",0))
+	votes=st.get("votes",{}).duplicate()
+	vote_time=float(st.get("vote_time",0.))
+	demand=String(st.get("demand",""))
+	tires_due=bool(st.get("tires_due",false))
+	if next_phase!=COMBAT or previous_stage!=stage:_clear_exit_zone()
+	if next_phase==COMBAT:_ensure_exit_zone()
 	quota=int(st.get("quota",450))
 	time_limit=float(st.get("time_limit",240.0))
 	time_left=float(st.get("time_left",0.0))
@@ -2281,6 +2550,7 @@ func apply_state(st):
 	if next_hunter and !hunter_active:
 		if w.audio and w.audio.has_method("cannon_hit"):w.audio.cannon_hit(false)
 		if w.audio and w.audio.has_method("cue"):w.audio.cue()
+	hunter_id=int(st.get("hunter_id",-1))
 	hunter_active=next_hunter
 	hunter_age=float(st.get("hunter_age",0.0))
 	extract_t=float(st.get("extract",0.0))
@@ -2425,6 +2695,7 @@ func _sync_ghosts(rows):
 			e.tyrant_down_t=tdown
 			e.tyrant_down_total=preload("res://scripts/EnemyBody.gd").TYRANT_DOWN_TIME if tdown>0.0 else e.tyrant_down_total
 			e.ghost_stagger_ratio=tstg
+			if row.size()>9:e.tactics.radar.remote_wave(float(row[9]))
 	for id in ghosts.keys():
 		if seen.has(id):continue
 		var e=ghosts[id]
@@ -2445,7 +2716,7 @@ func _sync_ghosts(rows):
 func _sync_mouse():
 	if w==null or view==null:return
 	var blocked=w.paused or (w.tablet!=null and w.tablet.opened) or (w.editor!=null and w.editor.active)
-	if active and phase==REWARD:
+	if active and phase in [REWARD,ROUTE,DOCK]:
 		view.mouse_filter=Control.MOUSE_FILTER_STOP
 		if !blocked:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	else:
@@ -2472,6 +2743,7 @@ func frame(dt:float):
 	if !is_server():
 		phase_age+=dt
 		_client_visual(dt)
+	_boundary_frame()
 	_frame_carry(dt)
 	_manage_local_cannon()
 	_sync_mouse()
@@ -2544,6 +2816,7 @@ func _client_visual(dt:float):
 			if e.visual!=null:e.visual.rotation=Vector3(0.0,e.visual_yaw-e.global_rotation.y,0.0)
 		else:
 			e._animate_visual()
+		e.tactics.radar.animate_eyes(dt)
 		if e.plume!=null:
 			e.plume.visible=e.frost<=0.0 and e.tactics.kind!="tyrant"
 		if e.bar_root!=null:

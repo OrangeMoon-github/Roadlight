@@ -396,6 +396,7 @@ func _unload():
 	return false
 
 func _vision_reach()->float:
+	if kind=="tyrant":return 33.
 	if kind=="scout":return 26.0
 	if kind in ["crawler","carrier"]:return 21.0
 	if kind=="ram":return 19.0
@@ -413,7 +414,7 @@ func _sees(p)->bool:
 	if d>reach:return false
 	if d>.05:
 		var fwd=Vector3.FORWARD.rotated(Vector3.UP,e.visual_yaw)
-		var half=PI*.62 if aware else PI*.42
+		var half=PI if relentless and (aware or d<3.) else (PI*.62 if aware else PI*.42)
 		if flat.normalized().dot(fwd)<cos(half):return false
 	if absf(delta.y)>3.8:return false
 	var space=e.get_world_3d().direct_space_state
@@ -422,7 +423,6 @@ func _sees(p)->bool:
 	return hit.is_empty()
 
 func _perceive(dt:float):
-	if relentless:return
 	vision_cd-=dt
 	if vision_cd>0.0:return
 	vision_cd=.11
@@ -432,7 +432,6 @@ func _perceive(dt:float):
 			memory=4.5
 			return
 		# Lost line of sight: remember the last spot and fall back to a radar search.
-		last_seen=target.global_position
 		target=null
 		memory=maxf(memory,3.2)
 		if state in [SWING,WIND_UP,RUSH,THROW,SNIPE,PULSE]:interrupt()
@@ -447,8 +446,6 @@ func _perceive(dt:float):
 		radar.contact(best_p)
 
 func _tyrant_radar_off():
-	# The stalker does not need radar sweeps: its red cone would fill the camera
-	# when it closes in and it already tracks relentlessly.
 	if radar.moving:radar.stop_wave()
 	radar.visible=false
 	radar.reporting=0.
@@ -484,43 +481,15 @@ func step(dt):
 			label.modulate=Color("ffd27a")
 		return
 	if !_valid(target):target=null
-	if !relentless:_perceive(dt)
-	if relentless:
-		var best_p=null
-		var best_d=INF
-		for pl in e.world.players.values():
-			if !_valid(pl):continue
-			var dd=pl.global_position.distance_squared_to(e.global_position)
-			if dd<best_d:
-				best_d=dd;best_p=pl
-		if best_p!=null:
-			target=best_p
-			last_seen=best_p.global_position
-			memory=4.5
-		else:
-			target=null
-			var near_any=null
-			var nd=INF
-			for pl in e.world.players.values():
-				if !is_instance_valid(pl) or pl.downed:continue
-				var d2=pl.global_position.distance_squared_to(e.global_position)
-				if d2<nd:
-					nd=d2;near_any=pl
-			if near_any!=null:
-				last_seen=near_any.global_position
-				memory=4.5
+	_perceive(dt)
 	if state!=SEEK:
-		if relentless:_tyrant_radar_off()
-		elif kind=="scout":radar.observe(dt)
+		if kind=="scout":radar.observe(dt)
 		_resolve(dt)
 		return
-	if relentless:
-		_tyrant_radar_off()
-	else:
-		radar.observe(dt)
-		var status=radar.status()
-		label.text=title+(" · "+status if status!="" else "")
-		label.modulate=Color("ff6954") if status!="" else Color(TYPES[kind][4])
+	radar.observe(dt)
+	var status=radar.status()
+	label.text=title+(" · "+status if status!="" else "")
+	label.modulate=Color("ff6954") if status!="" else Color(TYPES[kind][4])
 	sense-=dt
 	if sense<=0.:
 		sense=.15

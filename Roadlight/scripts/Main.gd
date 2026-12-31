@@ -55,6 +55,7 @@ var fps_view=FirstPersonView.new()
 var combat
 var expedition
 var expedition_requested=false
+var expedition_session=false
 var bench_id=-1
 var sleep_skip_active=false
 var sleep_skip_t=0.0
@@ -283,6 +284,7 @@ func menu(mode):
 	start(mode.begins_with("load"))
 
 func start(load_save=false):
+	expedition_session=expedition_requested
 	kit.service_open=false
 	GameState.reset()
 	car.reset_car()
@@ -704,14 +706,26 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action in ["exp_pick","exp_toss"]:
+		if expedition==null or !expedition.active_run() or expedition.phase!=expedition.COMBAT:return
+		if action=="exp_pick" and expedition.nearest_pickup(p.peer).get("id",-1)!=cell:return
+		if action=="exp_toss" and (cell<0 or expedition.carried_id(p.peer)!=cell):return
+		expedition.player_action(p,"use")
+		return
+	if action=="exp_vote":
+		if expedition!=null:expedition.vote(p,cell)
+		return
+	if action=="exp_service":
+		if expedition!=null:expedition.service(p,cell)
+		return
 	if action=="exp_choice":
 		if expedition!=null:expedition.player_choice(p,cell)
 		return
 	if action=="exp_restart":
-		if expedition!=null:expedition.restart()
+		if p.peer==1 and expedition!=null and expedition.phase in [expedition.DEFEAT,expedition.VICTORY]:expedition.restart()
 		return
 	if action=="exp_leave":
-		if expedition!=null:expedition.stop_run()
+		if p.peer==1 and expedition!=null:expedition.stop_run()
 		return
 	if action=="exp_continue":
 		if expedition!=null:expedition.player_continue(p)
@@ -719,6 +733,7 @@ func act(p,action,cell):
 	if action=="exp_reroll":
 		if expedition!=null:expedition.player_reroll(p)
 		return
+	if expedition!=null and expedition.active_run() and expedition.phase!=expedition.COMBAT:return
 	if action=="scan":
 		if expedition!=null and expedition.active_run():expedition.player_action(p,"scan",cell)
 		return
@@ -881,6 +896,19 @@ func act(p,action,cell):
 	SaveSystem.save_station(grid,cargo)
 
 func issue(action,cell):
+	# Preserve the intended E action across network delay. A second pickup sent
+	# before the first acknowledgement must not turn into a throw on arrival.
+	if action=="use" and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT:
+		var local_peer=multiplayer.get_unique_id()
+		var carried=expedition.carried_id(local_peer)
+		if carried>=0:
+			action="exp_toss"
+			cell=carried
+		else:
+			var near_item=expedition.nearest_pickup(local_peer)
+			if !near_item.is_empty():
+				action="exp_pick"
+				cell=near_item.id
 	if !multiplayer.is_server() and action=="slot" and cell in range(4):
 		var me=combat.local_player()
 		if me and !me.cook:utility.equip(me,me.life.favorites[cell])
@@ -1028,7 +1056,7 @@ func _physics_process(dt):
 		me.jump_held=Input.is_key_pressed(KEY_SPACE)
 	dodge_clock+=dt
 	dodge_local_cd=maxf(0.0,dodge_local_cd-dt)
-	var navigating=combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT
+	var navigating=(combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT) or (expedition.active_run() and expedition.phase!=expedition.COMBAT)
 	if navigating:me.jump_held=false
 	var move_input_ok=!navigating and !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
 	var axes=Vector2.ZERO
@@ -1069,6 +1097,13 @@ func _physics_process(dt):
 			input_state(p,p.axes,q[3],p.running)
 			act(p,q[1],q[2])
 	queued.clear()
+	if expedition.active_run() and expedition.phase!=expedition.COMBAT:
+		expedition.tick(dt)
+		send_timer+=dt
+		if NetworkManager.online and send_timer>=.05:
+			send_timer=0.
+			make_frame()
+		return
 	for p in players.values():
 		if p.peer!=1 and Time.get_ticks_msec()-p.last_input>360:
 			p.axes=Vector2.ZERO
@@ -1076,7 +1111,7 @@ func _physics_process(dt):
 	utility.tick(dt)
 	car.drive(dt,axes_driver)
 	car.cabin.advance_ladder(dt)
-	if !(editor and editor.active):check_station()
+	if !expedition.active_run() and !(editor and editor.active):check_station()
 	car.refinery.tick()
 	cargo.tick()
 	props.tick()

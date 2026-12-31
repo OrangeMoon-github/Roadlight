@@ -49,7 +49,9 @@ func _process(dt):
 	if run.w!=null and run.w.paused:
 		last_phase=run.phase
 		return
-	if run.phase==run.REWARD:
+	if run.phase in [run.DOCK,run.ROUTE]:
+		mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if _hot(_mouse())>=0 else Control.CURSOR_ARROW
+	elif run.phase==run.REWARD:
 		var scale_factor=minf(size.x/1130.,size.y/650.)
 		var p=(get_local_mouse_position()-size*.5)/scale_factor
 		if run.reward_picked>=0:
@@ -70,7 +72,15 @@ func _process(dt):
 
 func _gui_input(event):
 	if run==null or !run.active:return
-	if run.phase==run.REWARD and not run.w.paused:
+	if run.w.paused or !(event is InputEventMouse):return
+	if run.phase in [run.DOCK,run.ROUTE]:
+		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+			var at=(event.position-size*.5)/minf(size.x/1130.,size.y/650.)
+			var i=_hot(at)
+			if i>=0:run.w.issue("exp_vote" if run.phase==run.ROUTE else "exp_service",i)
+			accept_event()
+		return
+	if run.phase==run.REWARD:
 		var scale_factor=minf(size.x/1130.,size.y/650.)
 		var p=(event.position-size*.5)/scale_factor
 		if event is InputEventMouseMotion:
@@ -96,8 +106,10 @@ func _gui_input(event):
 			return
 
 func _push_feed(message:String,kind:String="info"):
-	feed.append({"text":message,"kind":kind,"t":3.2,"life":3.2})
-	while feed.size()>4:feed.pop_front()
+	if kind!="alert" or message.begins_with("暴君"):return
+	if !feed.is_empty() and feed.back().text==message:return
+	feed.append({"text":message,"kind":kind,"t":2.3,"life":2.3})
+	while feed.size()>2:feed.pop_front()
 
 func text(x,y,s,pt,col,width=900):
 	draw_string(UI.TYPE,Vector2(x-width*.5,y),s,HORIZONTAL_ALIGNMENT_CENTER,width,pt,col)
@@ -136,12 +148,17 @@ func _draw():
 		draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.18,.015,.01,pulse))
 	match run.phase:
 		run.ROUTE:_draw_briefing(age,scale_factor)
+		run.DOCK:_draw_dock(age,scale_factor)
 		run.COMBAT:_draw_scavenge(local_p,local_peer,age,intro,scale_factor)
 		run.REWARD:_draw_reward(age,scale_factor)
 		run.VICTORY,run.DEFEAT:_draw_result(age,scale_factor)
+	if run.phase==run.COMBAT and local_p!=null and !local_p.downed and Input.is_key_pressed(KEY_M):
+		_reset_xf(scale_factor)
+		_draw_chart(local_p)
+		return
 	_reset_xf(scale_factor)
 	_draw_scan_markers(local_peer,scale_factor)
-	_draw_feed()
+	if run.phase==run.COMBAT:_draw_feed()
 
 # ---------------------------------------------------------------------------
 # In-run minimal HUD
@@ -152,67 +169,53 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		var fade=1.0-smoothstep(0.,.58,age)
 		draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.012,.046,.062,.94*fade))
 	var urgent=run.time_left<=30.0 and run.time_left>0.0
-	var panel_border=Color(UI.ALERT,.75) if life_flash>0.0 and UI.motion else Color(UI.MINT,.30)
-	draw_style_box(UI.style(UI.INK,16,panel_border),Rect2(-236,-314,472,110))
-	var chapter=run.CHAPTERS[clampi(run.stage,0,run.CHAPTERS.size()-1)]
-	text(0,-291,"%s   ·   余命 %s"%[chapter,_pips(run.lives)],14,UI.GOLD,440)
-	var tcol=UI.ALERT if urgent else UI.PAPER
-	draw_string(UI.TYPE,Vector2(-206,-261),_fmt_time(run.time_left),HORIZONTAL_ALIGNMENT_LEFT,-1,28,tcol)
-	draw_string(UI.TYPE,Vector2(206-230,-261),"配额  $%d"%run.quota,HORIZONTAL_ALIGNMENT_RIGHT,230,21,UI.GOLD)
 	var ep=run._exit_pos()
-	var ed=Vector2(run.w.car.global_position.x-ep.x,run.w.car.global_position.z-ep.z).length()
-	text(0,-234,"车内货物 %d 件  ·  撤离点 %d m  ·  撤离时统一结算"%[run._cargo_count(),int(round(ed))],13,UI.SUB,440)
-	draw_rect(Rect2(-204,-224,408,5),Color("263b45"))
-	var tr=clampf(float(run.time_left)/maxf(float(run.time_limit),.01),0.0,1.0)
-	if tr>0.0:draw_rect(Rect2(-204,-224,408*tr,5),UI.ALERT if urgent else (UI.MINT if tr>.35 else UI.GOLD))
-	var hspawn=run.hunter_spawn_time()
-	if run.hunter_active:
-		if UI.motion:
-			var hpulse=.055+.03*(0.5+0.5*sin(age*3.2))
-			draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.72,.06,.03,hpulse))
-		var hblink=.62+.38*sin(age*5.2) if UI.motion else 1.0
-		draw_style_box(UI.style(Color(UI.INK,.88),9,Color(UI.ALERT,hblink)),Rect2(-210,-196,420,27))
-		text(0,-177,"暴君追猎者追猎中   ·   无敌   ·   持续追踪",15,Color(UI.ALERT,hblink),404)
+	var here=local_p.global_position if local_p!=null else run.w.car.global_position
+	var offset=ep-here
+	var d=Vector2(offset.x,offset.z).length()
+	var box=Rect2(-183,-313,366,62)
+	draw_style_box(UI.style(Color(UI.INK,.91),13,Color(UI.MINT,.36)),box)
+	text_left(-165,-284,_fmt_time(run.time_left),23,UI.ALERT if urgent else UI.PAPER)
+	text(0,-285,"货物   $%d"%run._cargo_total(),16,UI.GOLD,160)
+	text_right(164,-285,"%d m"%roundi(d),16,UI.MINT)
+	var cam=run.w.camera
+	var rel=offset.rotated(Vector3.UP,-cam.global_rotation.y)
+	var arrow=Vector2(rel.x,rel.z).normalized() if d>.05 else Vector2.UP
+	var center=Vector2(87,-290)
+	draw_colored_polygon(PackedVector2Array([center+arrow*9.,center-arrow*6.+arrow.orthogonal()*5.,center-arrow*6.-arrow.orthogonal()*5.]),UI.MINT)
+	text_left(-164,-261,"配额  %d / %d"%[run.sales,run.quota],13,UI.SUB)
+	text_right(164,-261,_pips(run.lives),13,UI.ALERT if life_flash>0 else UI.GOLD)
+	var aboard=local_p!=null and local_p.inside
+	var edge=run.edge_info(run.w.car.global_position if aboard else here,5. if aboard else .48)
+	var hint=""
+	var col=UI.MINT
+	if run.extract_t>0.:
+		hint="撤离  %d%%"%clampi(int(run.extract_t/run.EXTRACT_TIME*100.),0,100)
+	elif edge.x<26.:
+		hint=["东","南","西","北"][int(edge.y)]+"侧边界   "+("请折返" if edge.x<2. else "%d m"%ceili(edge.x))
+		col=UI.ALERT if edge.x<8. else UI.GOLD
+	elif !run.hunter_active and run.time_left<=run.hunter_spawn_time()+run.HUNTER_WARN_LEAD:
+		hint="暴君苏醒   %d s"%maxi(0,ceili(run.time_left-run.hunter_spawn_time()))
+		col=UI.ALERT
+	elif run.hunter_active:
 		var br=run.tyrant_break_info()
-		if float(br.get("down",0.0))>0.0:
-			draw_style_box(UI.style(Color(UI.INK,.92),9,Color(UI.GOLD,.88)),Rect2(-174,-164,348,26))
-			text(0,-146,"暴君失衡倒地  ·  %.1fs"%float(br.down),14,UI.GOLD,330)
-		elif float(br.get("ratio",0.0))>0.002:
-			var sr=clampf(float(br.ratio),0.0,1.0)
-			draw_rect(Rect2(-160,-166,320,5),Color("24343b"))
-			draw_rect(Rect2(-160,-166,320*sr,5),UI.GOLD)
-			text(0,-143,"失衡积累 %d%%  ·  集中命中可击倒暴君"%int(round(sr*100.0)),12,UI.SUB,370)
-	elif run.time_left<=hspawn+run.HUNTER_WARN_LEAD and run.time_left>0.0:
-		var rem=maxi(0,int(ceil(run.time_left-hspawn)))
-		var wpulse=.6+.4*(0.5+0.5*sin(age*6.0)) if UI.motion else 1.0
-		var wtxt=("警告 · %s将在 %d 秒后苏醒"%[run.HUNTER_NAME,rem]) if rem>0 else ("警告 · %s正在苏醒！"%run.HUNTER_NAME)
-		draw_style_box(UI.style(Color(UI.INK,.86),9,Color(UI.ALERT,wpulse*.9)),Rect2(-200,-196,400,27))
-		text(0,-177,wtxt,15,Color(UI.ALERT,wpulse),386)
-	elif run.extract_t>0.0:
-		var pct=clampf(run.extract_t/run.EXTRACT_TIME,0.0,1.0)
-		draw_style_box(UI.style(Color(UI.INK,.88),9,UI.MINT),Rect2(-186,-196,372,27))
-		text(0,-177,"撤离中… %d%% · 保持在撤离区内"%int(round(pct*100.)),15,UI.MINT,360)
-	elif life_flash>0.0 and UI.motion:
-		text(0,-176,"余命 -1",17,Color(UI.ALERT,clampf(life_flash,0.,1.)),300)
-	# ---- tyrant awakening alert banner ----
-	if hunter_alert>0.0 and UI.motion:
-		var elapsed=5.4-hunter_alert
-		var ba=smoothstep(0.0,.22,elapsed)*(1.0-smoothstep(4.4,5.4,elapsed))
-		if ba>0.003:
-			var hb=.72+.28*sin(age*18.)
-			draw_style_box(UI.style(Color(.10,.015,.01,.88*ba),14,Color(UI.ALERT,ba*.85)),Rect2(-258,-84,516,154))
-			text(0,-48,"警        报",20,Color(UI.ALERT,ba*hb),470)
-			text(0,-2,"暴 君 追 猎 者 已 苏 醒",40,Color(UI.PAPER,ba),490)
-			text(0,36,"无敌 · 持续追踪 · 高伤害 · 集火打失衡可击倒",17,Color(UI.ALERT,ba),480)
-			text(0,60,"不要恋战  ·  达成配额后把车开到撤离区",15,Color(UI.GOLD,ba),470)
+		col=UI.ALERT
+		if br.get("down",0.)>0.:
+			hint="暴君倒地   %.1f s"%br.down
+			col=UI.GOLD
+		elif hunter_alert>0.:hint="暴君已苏醒"
+		elif br.get("ratio",0.)>.005:hint="暴君失衡   %d%%"%roundi(br.ratio*100.)
+	if hint!="":
+		draw_style_box(UI.style(Color(UI.INK,.88),9,Color(col,.72)),Rect2(-107,-243,214,30))
+		text(0,-222,hint,16,col,208)
 	# ---- carried large item card ----
 	var carry_id=run.carried_id(local_peer)
 	if carry_id>=0 and run.loot.has(carry_id):
 		var l=run.loot[carry_id]
 		var def:Dictionary=run.LOOT_DEFS[l.kind]
-		var col=Color(String(def.color))
-		draw_style_box(UI.style(Color(UI.INK,.84),12,Color(col,.48)),Rect2(256,150,284,76))
-		text_left(270,177,"携带中 · %s"%String(def.name),17,col)
+		var carry_color=Color(String(def.color))
+		draw_style_box(UI.style(Color(UI.INK,.84),12,Color(carry_color,.48)),Rect2(256,150,284,76))
+		text_left(270,177,"%s"%String(def.name),17,carry_color)
 		text_right(526,177,"$ %d"%int(l.value),19,UI.GOLD)
 		text_left(270,202,String(def.desc),13,UI.SUB)
 	# ---- weapon status (compact top-right pill) ----
@@ -227,13 +230,10 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		draw_style_box(UI.style(Color(UI.INK,.88),10,Color(UI.GOLD,.55)),Rect2(-520,138,214,32))
 		draw_string(UI.TYPE,Vector2(-506,160),st_txt,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("ffe08a"))
 	# ---- scan cooldown pill bottom-left ----
-	if run.phase==run.COMBAT:
+	if run.phase==run.COMBAT and float(run.scan_cds.get(local_peer,0.))>0.:
 		var sc_cd=float(run.scan_cds.get(local_peer,0.0)) if local_peer>0 else 0.0
-		var radius=int(round(run.SCAN_RADIUS+(10.0 if "veh_scanner" in run.vehicles else 0.0)))
-		var sc_txt="F  扫描 %dm  ·  就绪"%radius if sc_cd<=0.0 else "F  扫描  ·  冷却 %.1fs"%sc_cd
-		var sc_on=sc_cd<=0.0
-		draw_style_box(UI.style(Color(UI.INK,.82),10,Color(UI.MINT if sc_on else UI.SUB,.38)),Rect2(-520,176,214,32))
-		draw_string(UI.TYPE,Vector2(-506,198),sc_txt,HORIZONTAL_ALIGNMENT_LEFT,-1,14,UI.MINT if sc_on else UI.SUB)
+		draw_style_box(UI.style(Color(UI.INK,.82),10,Color(UI.SUB,.38)),Rect2(-520,176,142,32))
+		text_left(-506,198,"F   扫描   %.1f s"%sc_cd,14,UI.SUB)
 	# ---- interaction / extraction prompt ----
 	var prompt=""
 	if local_p!=null and !local_p.downed:
@@ -242,7 +242,7 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 			if run._near_rv(local_p):
 				prompt=("E   扔进车厢 · $%d"%int(l.value)) if local_p.inside else ("E   扔进房车 · $%d"%int(l.value))
 			else:
-				prompt="搬回房车扔进车厢   ·   Q   放下"
+				prompt="Q   放下"
 		else:
 			var np=run.nearest_pickup(local_peer)
 			if !np.is_empty():
@@ -260,18 +260,6 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		var pw=clampf(160.+float(prompt.length())*12.0,270.,540.)
 		draw_style_box(UI.style(Color(UI.INK,.86),10,Color(UI.MINT,.32)),Rect2(-pw*.5,182,pw,32))
 		text(0,204,prompt,17,UI.PAPER,pw-12)
-	# ---- early tip ----
-	if age>=1.3 and age<6.5 and UI.motion and local_p!=null and !local_p.downed:
-		text(0,-98,"小物件 E 装包（Tab 可丢出） · 大物件 E 搬起、靠车 E 扔进车厢 · F 扫描",14,UI.GOLD,820)
-	# ---- opening banner ----
-	if UI.motion and age<2.35:
-		var ba=smoothstep(.04,.34,age)*(1.0-smoothstep(1.72,2.35,age))
-		if ba>0.002:
-			var slide=18.0*(1.0-smoothstep(0.0,.42,age))
-			draw_style_box(UI.style(Color(UI.INK,.86*ba),14,Color(UI.MINT,.42*ba)),Rect2(-270,-80+slide,540,146))
-			text(0,-38+slide,chapter,17,Color(UI.GOLD,ba),500)
-			text(0,8+slide,"驾驶房车入场 · 搜刮物资",36,Color(UI.PAPER,ba),520)
-			text(0,50+slide,"配额 $%d  ·  限时 %s  ·  倒计时结束前把车开到撤离点并结算"%[run.quota,_fmt_time(run.time_limit)],15,Color(UI.MINT,ba),520)
 	# ---- downed status ----
 	var messages=[]
 	for p in run.w.players.values():
@@ -325,54 +313,134 @@ func _draw_scan_markers(local_peer:int,scale_factor:float):
 # ---------------------------------------------------------------------------
 # Briefing
 # ---------------------------------------------------------------------------
-func _draw_briefing(age:float,scale_factor:float):
-	var intro=smoothstep(0.,.4,age) if UI.motion else 1.
-	draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.012,.046,.062,.80*intro))
-	var rise=14.0*(1.0-intro) if UI.motion else 0.0
-	text(0,-238,"R O A D L I G H T     /     N I G H T   T I D E   S A L V A G E",15,Color(UI.MINT,intro),920)
-	text(0,-200,run.CHAPTERS[clampi(run.stage,0,run.CHAPTERS.size()-1)],20,Color(UI.GOLD,intro))
-	text(0,-148+rise,"副 本 简 报",42,Color(UI.PAPER,intro))
-	var quota=int(run.quota)
-	var tlim=float(run.time_limit)
-	var tiles=[
-		["配额目标","$ %d"%quota,UI.GOLD],
-		["限时","%s"%_fmt_time(tlim),UI.MINT],
-		["全队余命","%d"%run.lives,Color("ff9b80")],
-		["可回收物","%d 件"%int(run.CHAPTER_LOOT[clampi(run.stage,0,run.CHAPTER_LOOT.size()-1)]),Color("9fc4ff")]
-	]
-	for i in tiles.size():
-		var x=(i-1.5)*206.
-		var prog=smoothstep(.05*i,.30+.05*i,age) if UI.motion else 1.0
-		draw_style_box(UI.style(UI.INK,13,tiles[i][2],3),Rect2(x-92,-100+18*(1.-prog),184,76))
-		text(x,-74+18*(1.-prog),tiles[i][0],13,UI.SUB,170)
-		text(x,-40+18*(1.-prog),tiles[i][1],25,tiles[i][2],170)
-	var hs=int(round(run.hunter_spawn_time()))
-	var lines=[
-		"· 驾驶员从入口开车入场，队友坐在房车里；按 E 离座/上车，直接开进湖区搜刮。",
-		"· E 拾取：小物件直接放入背包（背包内不计价，Tab 打开背包可丢出/使用）。",
-		"· 大物件按 E 搬起（影响移速），靠近或进入房车按 E 扔进车厢；Q 放下。",
-		"· 车厢货物在撤离时统一结算；颠簸碰撞会掉价，货舱已铺高摩擦地板。",
-		"· 倒计时结束前，全员与房车进入绿色撤离区停留 1.5 秒完成撤离结算。",
-		"· 撤离后鼠标三选一抽卡（可花 $50 刷新）：道具 / 武器配件 / 车辆配件 / 功能性家具。",
-		"· 敌人有视听并会向邻近同伴报信：奔跑/枪声/引擎会引来搜寻扫描；物资没有高光，按 F 发射探测波。",
-		"· 敌人近战会轻推、冲撞会把你撞倒（短暂失控后起身）；物资没有高光，按 F 发射探测波。",
-		"· 最后 %d 秒暴君苏醒：利爪/冲撞/黏弹；无敌霸体但集火打满失衡会倒地数秒，可趁机撤离。"%hs
-	]
-	var fade=smoothstep(.16,.5,age) if UI.motion else 1.0
-	for i in lines.size():
-		var lc=UI.ALERT if i>=6 else UI.PAPER
-		text(0,28+float(i)*20.5,lines[i],14,Color(lc,fade),900)
-	var foot=smoothstep(.22,.55,age) if UI.motion else 1.0
-	text(0,232,"按 1 / Enter 开始搜索     ·     P 结束远征",20,Color(UI.PAPER,foot),700)
-	var extra=[]
-	if run.coins>0:extra.append("余晖余额 $%d"%run.coins)
-	if !run.vehicles.is_empty() or !run.furniture.is_empty():extra.append("已改装：%d 车配 / %d 家具"%[run.vehicles.size(),run.furniture.size()])
-	extra.append("最后 %d 秒：暴君追猎者苏醒"%hs)
-	text(0,262,"   ·   ".join(extra),15,Color(UI.GOLD,foot),800)
+func _mouse():
+	return (get_local_mouse_position()-size*.5)/minf(size.x/1130.,size.y/650.)
 
-# ---------------------------------------------------------------------------
-# Gacha draw: three cards, flip/slide animation, mouse hover & selection
-# ---------------------------------------------------------------------------
+func _route_card(i):
+	return Rect2(-462+i*318,-149,288,302)
+
+func _service_button(i):
+	if i==0:return Rect2(-443,172,268,45)
+	if i==30:return Rect2(176,172,267,45)
+	if i>=20:return Rect2(173,-95+(i-20)*66,270,54)
+	return Rect2(-444+((i-1)%2)*270,-106+int((i-1)/2)*40,258,35)
+
+func _options():
+	var opts=range(1,run.LOOT_DEFS.size()+1)
+	opts.append_array([0,20,21,22,30])
+	return opts
+
+func _hot(pt):
+	if run.phase==run.ROUTE:
+		for i in 3:
+			if _route_card(i).has_point(pt):return i
+	elif run.phase==run.DOCK and run.is_server():
+		for i in _options():
+			if _service_button(i).has_point(pt):return i
+	return -1
+
+func _header(age,scale_factor,title,tag):
+	var a=smoothstep(0.,.21,age) if UI.motion else 1.
+	draw_rect(Rect2(-size*.5/scale_factor,size/scale_factor),Color(.012,.046,.062,.96*a))
+	text(0,-266,"夜 潮    /    %02d     •     %d  /  3"%[run.cycle,run.trip],15,UI.MINT)
+	text(0,-209+9*(1.-a),title,36,UI.PAPER)
+	text(0,-173,tag,17,UI.GOLD)
+
+func _draw_briefing(age:float,scale_factor:float):
+	_header(age,scale_factor,"选择目的地","周期配额   $%d / %d      ·      30 分钟"%[run.sales,run.quota])
+	var local_id=run.w.multiplayer.get_unique_id()
+	var hot=_hot(_mouse())
+	for i in 3:
+		var rect=_route_card(i)
+		var picked=run.votes.get(local_id,-1)==i
+		var hue=[UI.MINT,UI.GOLD,Color("ff876c")][i]
+		var x=rect.get_center().x
+		var lift=12.*(1.-smoothstep(.055*i,.32+.055*i,age)) if UI.motion else 0.
+		if UI.motion and (hot==i or picked):lift-=5.
+		rect.position.y+=lift
+		draw_style_box(UI.style(UI.TILE if hot==i else UI.INK,18,Color(hue,1. if picked or hot==i else .42),3 if picked else 2),rect)
+		text(x,-114+lift,"%02d    /    %s"%[i+1,run.RISK[i]],16,hue,260)
+		# Lake beacon, grain silos and a windmill.
+		var o=Vector2(x,-60+lift)
+		draw_circle(o,36,Color(hue,.095))
+		if i==0:
+			draw_polyline(PackedVector2Array([o+Vector2(-11,19),o+Vector2(-5,-9),o+Vector2(5,-9),o+Vector2(11,19)]),hue,3.,true)
+			draw_circle(o+Vector2(0,-15),5,hue)
+			for side in [-1,1]:draw_line(o+Vector2(10*side,-15),o+Vector2(29*side,-19),hue,2.,true)
+			draw_line(o+Vector2(-20,20),o+Vector2(20,20),hue,2.)
+		elif i==1:
+			for j in 3:
+				var v=o+Vector2((j-1)*16.,-8 if j!=1 else -17)
+				draw_rect(Rect2(v-Vector2(6,0),Vector2(12,20-(v.y-o.y))),hue,false,2.)
+				draw_polyline(PackedVector2Array([v-Vector2(6,0),v-Vector2(0,6),v+Vector2(6,0)]),hue,2.,true)
+		else:
+			draw_line(o,o+Vector2(0,26),hue,3.)
+			for k in 5:
+				var u=Vector2.UP.rotated(k*TAU/5.+.3)
+				draw_line(o,o+u*26.,hue,2.,true)
+				draw_line(o+u*13.,o+u*26.,hue,5.,true)
+		text(x,9+lift,run.CHAPTERS[i],28,UI.PAPER,264)
+		text(x,45+lift,"大件 ×%.2f   ·   巡逻 %d 队"%[run.YIELD_PCT[i]/100.,run.CHAPTER_SQUADS[i]],16,hue,268)
+		text(x,76+lift,"暴君苏醒于剩余 %s"%_fmt_time(run.HUNTER_SPAWN_TIMES[i]),14,UI.SUB,260)
+		draw_line(Vector2(x-110,94+lift),Vector2(x+110,94+lift),Color(hue,.3))
+		text(x,128+lift,("已选   " if picked else "")+"%d 票"%run.votes.values().count(i),18,hue,240)
+	var hint="点击地图或按 1 / 2 / 3"
+	if run.vote_time>0.:hint="%d / %d 已投票    ·    %d s"%[run.votes.size(),run.w.players.size(),ceili(run.vote_time)]
+	text(0,212,hint,18,UI.PAPER)
+
+func _draw_dock(age,scale_factor):
+	_header(age,scale_factor,"沿途服务站","周期配额   $%d / %d       余额   $%d"%[run.sales,run.quota,run.coins])
+	var hot=_hot(_mouse())
+	var stock={}
+	for id in run._cargo_ids():
+		var l=run.loot[id]
+		var row=stock.get(l.kind,Vector2i.ZERO)
+		stock[l.kind]=row+Vector2i(1,run.quote(l))
+	text_left(-440,-129,"车厢    /    %d 件"%run._cargo_count(),17,UI.PAPER)
+	text_right(79,-129,run.LOOT_DEFS.get(run.demand,{}).get("name","")+"   +35%",16,UI.GOLD)
+	text_left(176,-129,"补给",17,UI.PAPER)
+	var shortfall=run.quota-run.sales
+	var final_trip=run.trip==run.TRIPS
+	var blocked=final_trip and shortfall>0
+	for i in _options():
+		var rect=_service_button(i)
+		var title=""
+		var price=""
+		var enabled=true
+		var col=UI.PAPER
+		if i==0:
+			title="A   全部出售"
+			price="+$%d"%run.stock_value()
+			enabled=!stock.is_empty()
+			col=UI.GOLD
+		elif i==30:
+			title="结束远征" if blocked and shortfall>run.stock_value() else ("先补足配额" if blocked else "领取奖励    →")
+			col=UI.ALERT if blocked else UI.MINT
+			enabled=!blocked or shortfall>run.stock_value()
+		elif i>=20:
+			var cost=[60,40,90][i-20]
+			title=["修复轮胎","加满燃油","余命 +1"][i-20]
+			var needed=[run.tires_due,GameState.fuel<59.95,run.lives<run.LIVES_START+2][i-20]
+			enabled=needed and run.coins>=cost
+			price="−$%d"%cost if needed else "已满"
+		else:
+			var key=run.LOOT_DEFS.keys()[i-1]
+			var count=stock.get(key,Vector2i.ZERO)
+			title=run.LOOT_DEFS[key].name
+			if key==run.demand:col=UI.GOLD
+			if count.x>0:
+				title+=" ×%d"%count.x
+				price="$%d"%count.y
+			else:enabled=false
+		var over=hot==i and enabled
+		var tone=col if enabled else Color(UI.SUB,.45)
+		draw_style_box(UI.style(UI.TILE if over else UI.INK,9,Color(tone,.95 if over else .27),2 if over else 1),rect)
+		text_left(rect.position.x+13,rect.get_center().y+6,title,15,tone)
+		text_right(rect.end.x-12,rect.get_center().y+6,price,15,tone)
+	var hint="先缴配额，超额归队伍 · 未售随车保留" if run.is_server() else "等待房主结算"
+	if blocked:hint="最后一站    ·    尚差 $%d"%shortfall
+	text(0,264,hint,16,UI.ALERT if blocked else UI.SUB)
+
 func _card_w()->float:return 214.0
 func _card_h()->float:return 292.0
 func _card_rect(i:int)->Rect2:
@@ -414,10 +482,8 @@ func _draw_reward(age:float,scale_factor:float):
 			var a=TAU*float(i)/12.0+age*.12
 			var c1=Vector2(cos(a),sin(a))*.0
 			draw_line(Vector2(0,-30)+Vector2(cos(a),sin(a))*110.0,Vector2(0,-30)+Vector2(cos(a),sin(a))*(250.0+25.0*pulse),Color(UI.MINT,.035+.02*pulse),1.4,true)
-	text(0,-296,"R O A D L I G H T     /     N I G H T   T I D E   S A L V A G E",14,UI.MINT,920)
-	text(0,-264,run.CHAPTERS[clampi(run.stage,0,run.CHAPTERS.size()-1)]+"  ·  撤离结算",17,UI.GOLD)
-	text(0,-222,"余 晖 抽 卡",38,UI.PAPER)
-	text(0,-194,"本次结算 $%d / 配额 $%d   ·   超额 +$%d   ·   当前余额 $%d"%[run.last_settled,run.quota,run.last_bonus,run.coins],16,UI.GOLD,900)
+	text(0,-242,"余晖补给",34,UI.PAPER)
+	text(0,-201,"已售  $%d      余额  $%d"%[run.last_banked,run.coins],17,UI.GOLD)
 	var n=mini(3,run.offer.size())
 	for i in n:
 		_draw_card(i,run.offer[i],age,scale_factor)
@@ -429,23 +495,15 @@ func _draw_reward(age:float,scale_factor:float):
 	var rcol=(UI.GOLD if can_reroll else UI.SUB)
 	if hover_btn=="reroll" and can_reroll:draw_style_box(UI.style(Color("2b4b54"),12,UI.GOLD,3),rrect)
 	else:draw_style_box(UI.style(UI.INK,12,Color(rcol,.45),3),rrect)
-	text(rrect.position.x+rrect.size.x*.5,rrect.position.y+27,"刷新卡池  -$%d"%run.REROLL_COST if can_reroll else ("刷新卡池  -$%d"%run.REROLL_COST if picked else "余额不足 · 刷新 $%d"%run.REROLL_COST),16,rcol if can_reroll else Color(rcol,.5),200)
+	text(rrect.position.x+rrect.size.x*.5,rrect.position.y+27,"刷新卡池  -$%d"%run.REROLL_COST if can_reroll else ("刷新卡池  -$%d"%run.REROLL_COST if picked else "刷新  $%d"%run.REROLL_COST),16,rcol if can_reroll else Color(rcol,.5),200)
 	var crect=_continue_rect()
 	if picked:
 		var hov=hover_btn=="continue"
 		draw_style_box(UI.style(Color("2b4f48") if hov else UI.INK,12,UI.MINT,3),crect)
-		text(crect.position.x+crect.size.x*.5,crect.position.y+27,"继续下一副本  →" if run.stage<run.STAGE_COUNT-1 else "完成远征  →",17,UI.MINT,200)
+		text(crect.position.x+crect.size.x*.5,crect.position.y+27,"下一周期  →" if run.trip==run.TRIPS else "选择地图  →",17,UI.MINT,200)
 	else:
 		draw_style_box(UI.style(UI.INK,12,Color(UI.SUB,.35),3),crect)
 		text(crect.position.x+crect.size.x*.5,crect.position.y+27,"先选择一张卡牌",16,Color(UI.SUB,.7),200)
-	var foot="移动鼠标查看 · 左键点击卡牌选取"
-	if picked:foot="已获得 · 左键点击继续按钮或按 Enter"
-	text(0,224,foot,16,UI.PAPER,700)
-	if run.stage<run.STAGE_COUNT-1:
-		var ns=run.stage+1
-		text(0,252,"下一站：%s  ·  配额 $%d  ·  限时 %s"%[run.CHAPTERS[ns],int(run.CHAPTER_QUOTAS[ns]),_fmt_time(float(run.CHAPTER_TIMES[ns]))],14,UI.MINT,760)
-	else:
-		text(0,252,"最终副本 · 继续即进入黎明返航结算",14,UI.MINT,760)
 
 func _draw_card(i:int,card:Dictionary,age:float,scale_factor:float):
 	var rect=_card_rect(i)
@@ -600,15 +658,15 @@ func _draw_result(age:float,scale_factor:float):
 	var rise=10.0*(1.0-rv) if UI.motion else 0.0
 	text(0,-220,"R O A D L I G H T     /     N I G H T   T I D E   S A L V A G E",15,Color(UI.MINT,rv),920)
 	text(0,-168+rise,"黎 明 返 航" if win else "远 征 失 败",44,Color(UI.PAPER if win else UI.ALERT,rv))
-	text(0,-122+rise,("三处副本全部撤离 · 夜潮远征完成" if win else run.defeat_reason),19,Color(UI.GOLD if win else UI.ALERT,rv),820)
+	text(0,-122+rise,("配额达成" if win else run.defeat_reason),19,Color(UI.GOLD if win else UI.ALERT,rv),820)
 	text(0,-58+rise,"累计结算  $%d      /      击毁  %d 台"%[run.total_banked,run.kills],26,Color(UI.GOLD,rv),780)
-	text(0,-14+rise,"剩余余命  %d      /      用时  %s      /      种子  %06d"%[run.lives,_fmt_time(run.elapsed_total),run.seed_id],20,Color(UI.PAPER,rv),820)
+	text(0,-14+rise,"第 %d 周期    ·    %s"%[run.cycle,_fmt_time(run.elapsed_total)],20,Color(UI.PAPER,rv),820)
 	var owned=[]
 	for id in run.vehicles:owned.append(String(id))
 	for id in run.furniture:owned.append(String(id))
 	if !owned.is_empty():
 		text(0,38+rise,"本轮获得改装与家具：%d 件"%owned.size(),18,Color(UI.MINT,rv),800)
-	text(0,80+rise,"最后结算  $%d  /  配额  $%d"%[run.last_settled,run.quota],16,Color(UI.GOLD,rv),700)
+	text(0,80+rise,"周期配额  $%d / %d"%[run.sales,run.quota],16,Color(UI.GOLD,rv),700)
 	text(0,142+rise,"Enter / R   再来一局（新种子）       /       P   返回公路",21,Color(UI.PAPER,rv),900)
 	if !run.is_server():
 		text(0,178+rise,"等待房主重新开始车队远征",15,Color(UI.SUB,rv))
@@ -638,3 +696,60 @@ func _draw_feed():
 		draw_style_box(UI.style(Color(UI.INK,.86*al),9,Color(accent,.45*al)),Rect2(x,y,268,28))
 		draw_rect(Rect2(x+6,y+6,3,16),Color(accent,al))
 		draw_string(UI.TYPE,Vector2(x+15,y+19),String(ent.text),HORIZONTAL_ALIGNMENT_LEFT,244,13,Color(UI.PAPER,al))
+
+# North is -Z. Cache terrain only, never enemy positions or unscanned loot.
+var charts={}
+func _chart():
+	var stage=run.stage
+	if charts.has(stage):return charts[stage]
+	var terrain=run.w.desert
+	var half=run.HALF[stage]
+	var origin=run.CENTERS[stage]-half
+	var dims=Vector2i((half*.32).round())
+	var step=half*2./Vector2(dims)
+	var img=Image.create(dims.x,dims.y,false,Image.FORMAT_RGB8)
+	var land=Color("203f40")
+	var water=Color("0a283f")
+	var blocks=Color("48605b")
+	for y in dims.y:
+		for x in dims.x:
+			var pt=origin+(Vector2(x,y)+Vector2(.5,.5))*step
+			var tone=water if terrain.is_water_any(pt.x,pt.y) else land
+			if stage==0 and terrain.is_paved_ground(pt.x,pt.y):tone=blocks
+			img.set_pixel(x,y,tone)
+	var road=Color("87968a")
+	for rec in terrain.road_points:
+		var cell=Vector2i(((Vector2(rec[0].x,rec[0].z)-origin)/step).floor())
+		if Rect2i(Vector2i.ZERO,dims).has_point(cell):img.set_pixelv(cell,road)
+	charts[stage]=ImageTexture.create_from_image(img)
+	return charts[stage]
+
+func _draw_chart(p):
+	var mid=run.CENTERS[run.stage]
+	var half=run.HALF[run.stage]
+	var zoom=minf(324./half.x,208./half.y)
+	var rect=Rect2(-half*zoom,half*2.*zoom)
+	var place=func(v):return (Vector2(v.x,v.z)-mid)*zoom
+	draw_style_box(UI.style(Color(UI.INK,.97),15,Color(UI.MINT,.5)),rect.grow_individual(18,46,18,42))
+	draw_texture_rect(_chart(),rect,false)
+	for i in range(1,8):
+		var t=i/8.
+		draw_line(rect.position+Vector2(rect.size.x*t,0),rect.end-Vector2(rect.size.x*(1.-t),0),Color(UI.PAPER,.09))
+		draw_line(rect.position+Vector2(0,rect.size.y*t),rect.end-Vector2(0,rect.size.y*(1.-t)),Color(UI.PAPER,.09))
+	draw_rect(rect,Color(UI.GOLD,.85),false,2.)
+	text_left(rect.position.x,rect.position.y-16,run.CHAPTERS[run.stage],19,UI.PAPER)
+	text_right(rect.end.x,rect.position.y-16,"↑ 北",15,UI.SUB)
+	var gate=place.call(run._exit_pos())
+	draw_arc(gate,10.,0.,TAU,32,UI.MINT,3.,true)
+	text(gate.x,gate.y-16,"撤离",14,UI.MINT,64)
+	var rv=place.call(run.w.car.global_position)
+	draw_rect(Rect2(rv-Vector2(9,9),Vector2(18,18)),UI.GOLD,false,3.)
+	for other in run.w.players.values():
+		if other==p or !is_instance_valid(other):continue
+		draw_circle(place.call(other.global_position),4.,UI.ALERT if other.downed else Color("78c9ff"))
+	var here=place.call(p.global_position)
+	var dir=Vector2.UP.rotated(-run.w.camera.global_rotation.y)
+	draw_colored_polygon(PackedVector2Array([here+dir*10.,here-dir*6.+dir.orthogonal()*6.,here-dir*6.-dir.orthogonal()*6.]),UI.PAPER)
+	text_left(rect.position.x,rect.end.y+28,"□ 房车",15,UI.GOLD)
+	text(0,rect.end.y+28,"● 队友",15,Color("78c9ff"),110)
+	text_right(rect.end.x,rect.end.y+28,"▲ 自己",15,UI.PAPER)
