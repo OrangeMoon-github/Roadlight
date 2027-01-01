@@ -40,6 +40,7 @@ static func pipe(parent,z,r,h,color,offset=Vector2.ZERO):
 	return m
 
 static func build(root,id,mod,ammo):
+	attachment(root,id,mod)
 	if id in [37,38]:return preload("res://scripts/Tern.gd").build(root,TINT[ammo],id==38,mod)
 	var f=Frames[id]
 	var paint=f[8]
@@ -145,6 +146,53 @@ static func build(root,id,mod,ammo):
 		G.part(root,Vector3(-.092,.014,.07-i*.026),Vector3(.017,.036,.011),brass if mod&(1<<i) else dark,"alloy",.005)
 	return rig
 
+# Physical valve packs sit under the fore-end, clear of the offset hopper.
+# The two optical / flow collars wrap the original end, retaining its tip.
+static func attachment(root,id,mod):
+	if !mod:return
+	var mount=G.group(root)
+	mount.name="ValvePack"
+	var end=[.763,.633,.59,.92,.77][id-37]
+	var dark="24333d"
+	var brass="cf934d"
+	var rim="50646b"
+	if mod in [4,7]:
+		var radius=[.022,.022,.045,.04,.088][id-37]
+		var y=0. if id<=38 else .028
+		for x in ([-.049,.049] if id==39 else [0.]):
+			var axis=Vector2(x,y-.028)
+			pipe(mount,-end+.056,radius+.004,.099,dark,axis)
+			for i in 3:pipe(mount,-end+.019+i*.037,radius+.006,.009,brass if i==1 else rim,axis)
+			if mod==7:
+				for i in 6:pipe(mount,-end+.024+.011*i,radius+.005,.004,"7dcfc6",axis)
+			else:
+				for i in 8:
+					var rib=G.group(mount,Vector3(x,y,-end+.056))
+					rib.rotation.z=TAU*i/8.
+					G.part(rib,Vector3(0,radius+.005,0),Vector3(.009,.009,.058),brass,"alloy",.003).rotation.y=.21
+		return
+	mount.position=Vector3(0,[-.048,-.048,-.091,-.091,-.062][id-37],[-.405,-.368,-.396,-.441,-.39][id-37])
+	G.part(mount,Vector3.ZERO,Vector3(.052,.019,.127),dark,"alloy",.005)
+	if mod==3:
+		G.part(mount,Vector3.DOWN*.023,Vector3(.064,.038,.128),rim,"enamel",.008)
+		for j in 6:
+			G.part(mount,Vector3(0,-.023,.044-j*.017),Vector3(.067,.042,.008),brass if j==0 else dark,"alloy",.003).rotation.x=-.18
+	else:
+		var twin=mod==2 or mod==5
+		var r=.015 if twin else (.031 if mod==6 else .02)
+		for s in ([-1,1] if twin else [0]):
+			var off=Vector2(s*.017,-.035-r)
+			var dye=("34b5ae" if s<0 else "f28248") if mod==5 else ("aa5638" if mod==6 else "347472")
+			pipe(mount,0.,r,.136,dye,off)
+			for signum in [-1,1]:
+				pipe(mount,signum*.053,r+.003,.008,brass,off)
+				pipe(mount,signum*.068,r*.96,.01,dark,off)
+				pipe(mount,signum*.077,r*.52,.009,brass,off)
+			if mod==1:
+				for j in 6:pipe(mount,-.036+j*.014,r+.002,.006,rim,off)
+			if mod==5:
+				for j in 4:pipe(mount,-.024+j*.016,r+.001,.003,"ffdfaa",off)
+
 static func icon(id):
 	var f=Frames[id]
 	var img=Image.new()
@@ -165,9 +213,10 @@ static func icon(id):
 		<path d="M107 112H178L203 94H294L341 127L343 150L314 155L342 229L303 238L275 160H117Z" fill="#41444c"/>
 		<path d="M192 156Q190 196 171 %dL196 %dQ214 206 216 156Z" fill="#525660"/>
 		<path d="M226 157V181H284L268 156M219 86V105M274 86V105" fill="none"/>
-		<rect x="193" y="56" rx="14" width="118" height="34" fill="#41444c"/>
-		<path d="M204 68H300M113 130H147M154 130H172M303 237L330 232M254 159L260 173" stroke="#ff712d"/>
-		<path d="M201 117H237M364 132H425" stroke="#a5a7af" stroke-width="12"/>
+		<rect x="193" y="61" rx="14" width="118" height="34" fill="#427976"/>
+		<path d="M204 77H300M113 130H147M154 130H172M303 237L330 232M254 159L260 173" stroke="#ff712d"/>
+		<path fill="#386b69" stroke="none" d="M178 119L205 96H294L322 120Z"/><circle cx="235" cy="109" r="6" stroke="none" fill="#e8d6ac"/>
+		<path d="M364 132H425" stroke="#a5a7af" stroke-width="12"/>
 		<path d="M204 177L194 211" stroke="#%s" stroke-width="5" stroke-dasharray="5 5"/>
 		</g></svg>"""%[232 if id==37 else 213,245 if id==37 else 226,f[8]]
 	if img.load_svg_from_string(svg)==OK:return ImageTexture.create_from_image(img)

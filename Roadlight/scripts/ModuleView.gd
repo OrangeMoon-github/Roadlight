@@ -118,7 +118,7 @@ func draw_beam(w,p,hit,dt):
 		light.global_position=end
 		light.light_energy=1.1+absf(sin(beam.clock*74.))*2.
 		beam.beam(torch.global_position,end)
-	elif !arc and p.gear:beam.beam(w.gun.to_global(Vector3(0,.02,-.34)),end)
+	elif !arc and p.gear:beam.strands(w.gun,end)
 
 func update(w,p,dt):
 	clear()
@@ -149,14 +149,14 @@ func update(w,p,dt):
 		if p.welding>0.:draw_beam(w,p,{"at":part.pos},dt)
 		return
 	board.show()
-	w.gun.visible=k!=rig.WELD
+	w.gun.visible=k!=rig.WELD and p.life.has_kind(5) and !w.combat.cannon_active
 	welder.visible=k==rig.WELD
 	hud.inspector.clear()
 	var hit=rig.target(p)
 	var info=rig.plan(p,hit)
 	var id=hit.get("id",-1)
 	var alt=k==rig.WELD or k==0
-	head.text="维修工具    /    ARC   01" if k==rig.WELD else "重力枪    /    车辆装配"
+	head.text="维修工具    /    ARC   01" if k==rig.WELD else "牵引手套    /    车辆装配"
 	title.text=rig.title(id) if alt and id>=0 else rig.TOOL[k]
 	bar.visible=alt and id>=0
 	if bar.visible:

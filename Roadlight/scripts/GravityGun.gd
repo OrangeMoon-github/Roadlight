@@ -152,19 +152,6 @@ static func release(player,goods,launch):
 	player.occluded=0.
 
 static func view_model(camera):
-	var n=G.group(camera,Vector3(.294,-.244,-.508))
-	n.rotation.y=.187
-	n.rotation.x=.117
-	G.part(n,Vector3(0,-.02,.03),Vector3(.149,.17,.41),"284351","alloy",.024)
-	G.part(n,Vector3(0,.085,.125),Vector3(.107,.04,.1),"1f3340","rubber")
-	for i in 3:
-		G.part(n,Vector3((i-1)*.026,.107,.125),Vector3(.014,.006,.05),"80ffde","enamel")
-	for j in 5:
-		G.cyl(n,Vector3(0,0,.085-j*.064),.103,.048,"e7943d" if j%2==0 else "33ffce").rotation.x=PI/2
-	for j in 3:
-		var t=G.group(n)
-		t.rotation.z=j*TAU/3
-		G.part(t,Vector3(0,.131,-.17),Vector3(.067,.053,.26),"223a49")
-		G.part(t,Vector3(0,.13,-.28),Vector3(.078,.069,.083),"fdb74f")
-		G.part(t,Vector3(0,.124,-.337),Vector3(.047,.043,.036),"72ffda")
-	return n
+	var hand=preload("res://scripts/FieldHand.gd").new()
+	camera.add_child(hand)
+	return hand.build(preload("res://scripts/Courier.gd").new(),true)

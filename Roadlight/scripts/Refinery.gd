@@ -98,7 +98,7 @@ func describe(p,ui,goods):
 	ui.detail.text="压油口   /   %.1f L  ·  %d L"%[GameState.fuel,roundi(cap)]
 	if !GameState.parked:ui.bottom.text="停车后可加油"
 	elif !opened:ui.bottom.text="E 打开油箱盖" if p.held<0 else "先放下货物，打开油箱盖"
-	elif p.held not in goods:ui.bottom.text="E 关闭油箱盖    /    用重力枪投入货物"
+	elif p.held not in goods:ui.bottom.text="E 关闭油箱盖    /    用牵引手套投入货物"
 	elif GameState.fuel>=cap-.01:ui.bottom.text="油箱已满"
 	else:
 		var liters=world.cargo.TYPES[goods[p.held].get_meta("kind")].liters

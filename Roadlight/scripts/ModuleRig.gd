@@ -529,7 +529,7 @@ func interact(id):
 		parts[id]=next
 		rebuild(racks())
 		return "平台已收起" if next.fold else "平台已展开"
-	return "使用重力枪搬运货物"
+	return "使用牵引手套搬运货物"
 
 func action(p,key):
 	if key in ["rig","weld"]:

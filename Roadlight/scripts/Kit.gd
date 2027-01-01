@@ -126,7 +126,6 @@ func update(p,dt):
 	w.welder.rotation.z=blend*.35
 	w.hammer.rotation.x-=blend*.78
 	w.welder.rotation.x=.13-blend*.64
-	w.gun.rotation.x=.117-blend*.58
 	if !leaving:queue_redraw()
 	if w.paused or w.tablet.opened:return
 	var hud=w.ui
@@ -148,7 +147,7 @@ func update(p,dt):
 	elif p.gear<0 and !p.hammer:
 		if u.hood_aim(p):
 			hud.detail.text="%s  ·  %d kg 载重  /  %.1f °C  /  耐久 %d%%"%["旅行引擎" if u.engine_type==1 else "重载引擎",u.rated,u.engine_temp,u.wear[u.engine_type-1]]
-			hud.bottom.text="E 开关检修盖   ·   打开后用重力枪携带引擎按 E 更换"
+			hud.bottom.text="E 开关检修盖   ·   打开后用牵引手套携带引擎按 E 更换"
 		if p.inside and u.aim_box(p,u.BANK,Vector3(.22,.45,.41)):
 			hud.detail.text="生活电源   %d / 1200 Wh   ·   发电 %d W    消耗 %d W"%[u.charge,u.production,u.demand]
 			hud.bottom.text="E 调节发电机  %d / 3 档    C 接线    动力电池 + E 补充"%u.alternator

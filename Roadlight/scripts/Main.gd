@@ -38,7 +38,8 @@ var active=false
 var pending=false
 var paused=false
 var look=Vector2.ZERO
-var syncer
+const MOTION_BLOCK=1024
+var inflight={}
 # Commands are reliable. Only the host publishes the 20 Hz simulation snapshot.
 var order=0
 var snapshot_id=-1
@@ -137,17 +138,6 @@ func _ready():
 	NetworkManager.lost.connect(finish)
 	NetworkManager.joined.connect(func(): client_ready.rpc_id(1))
 	multiplayer.peer_disconnected.connect(peer_left)
-	# Fully rearranged depots and scattered inventory may exceed the default MTU.
-	if multiplayer is SceneMultiplayer:multiplayer.max_sync_packet_size=8192
-	syncer=MultiplayerSynchronizer.new()
-	syncer.name="Snapshots"
-	var config=SceneReplicationConfig.new()
-	config.add_property(NodePath(".:frame"))
-	config.property_set_replication_mode(NodePath(".:frame"),SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
-	syncer.replication_config=config
-	syncer.replication_interval=.05
-	syncer.synchronized.connect(received)
-	add_child(syncer)
 	if grid and rig:rig.reweigh()
 	show_title()
 
@@ -407,6 +397,7 @@ func finish(reason):
 	supplies.sync_drops([])
 	frame=PackedByteArray()
 	snapshot_id=-1
+	inflight.clear()
 	ground_stock=[]
 	stock_revision=-1
 	queued.clear()
@@ -499,6 +490,13 @@ func exp_equip_rpc():
 		combat.start_loadout()
 
 @rpc("authority","call_remote","reliable")
+func wreck_confirm(damage:float,killed:bool,point:Vector3):
+	if combat==null or !active:return
+	combat.impact_fx(point,18.,false,Vector3.UP,Color("ffc572"))
+	ui.combat_hit(killed,false,damage,"body")
+	audio.cannon_hit(killed)
+
+@rpc("authority","call_remote","reliable")
 func bash_confirm(damage:float,killed:bool,point:Vector3):
 	if combat==null or !active:return
 	combat.impact_fx(point,14.,false,Vector3.UP,Color("ffc572"))
@@ -552,7 +550,7 @@ func make_frame():
 		car.driver,rows,cargo.pack(),grid.pack(),rig.thermal.degrees,car.opened,car.opening,
 		car.headlights,car.horn_serial,car.wheel_snapshot(),supplies.taken,0.,
 		car.refinery.opened,utility.production-utility.demand,supplies.dropped,props.pack(),
-		[false,false],rig.thermal.degrees,_motion_state()]
+		[false,false],rig.thermal.degrees,_motion_state(),Gun.Wreck.pack_rows(combat)]
 	var assembly=rig.pack()
 	var build_state=utility.state()
 	for i in [2,4]:build_state[i]=roundf(build_state[i])
@@ -564,9 +562,36 @@ func make_frame():
 		last_build=build
 		if players.size()>1:apply_build.rpc(build)
 	frame=var_to_bytes(packet).compress(FileAccess.COMPRESSION_DEFLATE)
+	if players.size()>1:
+		var count=ceili(frame.size()/float(MOTION_BLOCK))
+		for i in count:
+			receive_motion.rpc(order,i,count,frame.slice(i*MOTION_BLOCK,(i+1)*MOTION_BLOCK))
 
-func received():
-	if active and !multiplayer.is_server() and !frame.is_empty():apply_frame(frame)
+# Unreliable, unordered fragments. Only complete snapshots advance the clock.
+# Keep two older ticks in case their last fragment is still in flight.
+func _join_motion(seq:int,index:int,count:int,part:PackedByteArray)->PackedByteArray:
+	if seq<=snapshot_id or count<1 or count>128 or index<0 or index>=count:return PackedByteArray()
+	if part.is_empty() or part.size()>MOTION_BLOCK or (index<count-1 and part.size()!=MOTION_BLOCK):return PackedByteArray()
+	if !inflight.has(seq):
+		for old in inflight.keys():
+			if old>seq+2:return PackedByteArray()
+			if old<seq-2:inflight.erase(old)
+		inflight[seq]={"count":count,"blocks":{}}
+	var row=inflight[seq]
+	if row.count!=count or row.blocks.has(index):return PackedByteArray()
+	row.blocks[index]=part
+	var bytes=PackedByteArray()
+	if row.blocks.size()==count:
+		for i in count:bytes.append_array(row.blocks[i])
+		for old in inflight.keys():
+			if old<=seq:inflight.erase(old)
+	return bytes
+
+@rpc("authority","call_remote","unreliable")
+func receive_motion(seq:int,index:int,count:int,part:PackedByteArray):
+	if !active or multiplayer.is_server():return
+	var bytes=_join_motion(seq,index,count,part)
+	if !bytes.is_empty():apply_frame(bytes)
 
 func apply_frame(bytes):
 	var data=bytes_to_var(bytes.decompress_dynamic(131072,FileAccess.COMPRESSION_DEFLATE))
@@ -618,6 +643,7 @@ func apply_frame(bytes):
 				# Keep the previous items until a matching motion frame arrives.
 				state.erase("loot")
 		expedition.apply_state(state)
+	if data.size()>25:Gun.Wreck.sync_rows(combat,data[25])
 
 func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 	if !axes.is_finite() or !angles.is_finite():
@@ -761,6 +787,9 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action=="fit_gravity":
+		combat.ink.equip_tool(combat,p)
+		return
 	if action=="fit_paint":
 		combat.ink.fit(combat,p,cell)
 		return
@@ -963,11 +992,14 @@ func act(p,action,cell):
 	if !GameState.in_service_zone(car.position):return
 	match action:
 		"sell":note(p,"出售货舱物资  + $%d"%rig.sell())
-		"upgrade":note(p,"使用重力枪把引擎送到打开的车头检修口")
+		"upgrade":note(p,"使用牵引手套把引擎送到打开的车头检修口")
 		_:return
 	SaveSystem.save_station(grid,cargo)
 
 func issue(action,cell):
+	if gun.visible:
+		var owner_player=players.get(multiplayer.get_unique_id())
+		if owner_player:gun.intent(action,owner_player.held>=0)
 	# Preserve the intended E action across network delay. A second pickup sent
 	# before the first acknowledgement must not turn into a throw on arrival.
 	if action=="use" and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT:
@@ -1275,11 +1307,11 @@ func _process(dt):
 	if transition:
 		fps_view.snap_next()
 		transition=false
-	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and (!p.inside or p.held>=0) and !combat.cannon_active
+	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and !combat.cannon_active and !combat.ink.opened() and p.gear!=rig.WELD and !p.hauling and !p.sleeping and !p.downed and p.climb==0. and !kit.radial and !kit.service_open and !p.cook
 	hammer.visible=p.hammer and !tablet.opened and !combat.cannon_active
 	welder.visible=p.gear==rig.WELD and !tablet.opened and !combat.cannon_active
 	var rack=rig.active_grid(p)
-	var stow=Vector3(.453,-.386,-.508) if rack.area.visible else Vector3(.294,-.244,-.508)
+	var stow=Vector3(-.062,-.054,0.) if rack.area.visible else Vector3.ZERO
 	fps_view.update(dt,self,p,stow)
 	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	grid.preview(p,cargo.goods)
@@ -1305,7 +1337,9 @@ func _process(dt):
 		ui.bottom.text="H 收锤   ·   ← → 选择家具   ·   E 拆包   长按左键安装"
 	car.refinery.describe(p,ui,cargo.goods)
 	if p.gear<0:flux.update(self,p,dt)
-	else:flux.hide()
+	else:
+		flux.hide()
+		if gun.visible:gun.pose(dt,true,true,.6)
 	tablet.update(p,dt)
 	utility.animate(dt)
 	kit.update(p,dt)

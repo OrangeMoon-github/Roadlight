@@ -52,11 +52,42 @@ func beam(start,end):
 			segment(pos,side*w*(1.+t*1.4),color)
 		mesh.surface_end()
 
+# Short wisps peel off each fingertip and dissolve before reaching the grip.
+# Fine orbiting arcs carry the other half of the effect at the contact point.
+func strands(hand,point):
+	if !hand.visible:return
+	var axis=(point-hand.palm.global_position).normalized()
+	var side=axis.cross(camera.global_basis.y).normalized()
+	var up=axis.cross(side)
+	for i in 5:
+		var tip=hand.tips[i].global_position
+		var run=minf(tip.distance_to(point)*.69,.35+.07*sin(clock*3.+i))
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,ink)
+		for j in 17:
+			var t=j/16.
+			var phase=clock*3.+i*1.74+t*3.
+			var bend=(side*sin(phase)+up*cos(phase))*.024*sin(PI*t)
+			var pos=tip.lerp(point,t*run/maxf(.001,tip.distance_to(point)))+bend
+			var color=Color(tint,(.5+.32*sin(11.*t-clock*8.+i))*(1.-t))
+			var tangent=(point-tip).normalized()
+			var cross_axis=tangent.cross(camera.global_position-pos).normalized()
+			segment(pos,cross_axis*.00195*(1.-t*.7),color)
+		mesh.surface_end()
+	var d=camera.global_position.distance_to(point)
+	for i in 3:
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,ink)
+		for j in 19:
+			var t=j/18.
+			var a=TAU*i/3.+clock*1.63+t*1.35
+			var normal=side*cos(a)+up*sin(a)
+			segment(point+normal*d*(.028+.002*sin(3.*clock+i)),normal*d*.0014*sin(t*PI),Color(tint,.8))
+		mesh.surface_end()
+
 func update(world,p,dt):
 	clock+=dt
 	mesh.clear_surfaces()
 	hide()
-	if world.tablet.opened or world.paused or p.hammer or p.driving() or p.sleeping:return
+	if !world.gun.visible or world.paused:return
 	camera=world.camera
 	var ui=world.ui
 	var id=p.held
@@ -68,8 +99,15 @@ func update(world,p,dt):
 		if !body:return
 		point=body.to_global(p.pin)
 	else:
-		if p.car.target(p)!="" or world.grid.pointed_load(p)>=0:return
-		var hit=Gun.pick(p)
+		var hit={} if p.car.target(p)!="" or world.grid.pointed_load(p)>=0 else Gun.pick(p)
+		world.gun.pose(dt,false,!hit.is_empty(),0.)
+		if world.gun.launch<1.:
+			var progress=world.gun.launch
+			var center=world.gun.palm.to_global(Vector3(.019,.082,0.))
+			var dir=-camera.global_basis.z
+			tint=Color("93ffdf",.79*(1.-progress))
+			show()
+			ring(center+dir*(.08+progress*.87)+camera.global_basis.x*.27*progress,.034+.185*progress,.0024*(1.-progress))
 		if !hit:return
 		body=hit.body
 		point=hit.point
@@ -82,7 +120,8 @@ func update(world,p,dt):
 	show()
 	ring(tip,dist*.021,dist*.0019)
 	if held:
-		beam(world.gun.to_global(Vector3(0,.02,-.34)),tip)
+		world.gun.pose(dt,true,true,clampf(.51+(12. if door else body.mass)*.009+float(blocked)*.24,.5,1.))
+		strands(world.gun,tip)
 		ring(tip,dist*.012,dist*.001)
 	if id<Gun.DOOR:return
 	ui.inspector.control_tip={}

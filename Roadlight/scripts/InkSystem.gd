@@ -58,6 +58,13 @@ func at_rack(c,p):
 	if k<0 or k>=cabin.pieces.size() or cabin.def_of(k).id!="launcher_bench":return false
 	return cabin.pieces[k].placed and cabin.pieces[k].hp>0 and c.w.car.target(p)==""
 
+func equip_tool(c,p):
+	if !at_rack(c,p):return
+	if p.life.has_kind(5) or p.life.add(5):
+		c.w.utility.equip(p,5)
+		c.w.note(p,"牵引手套 · 左键牵引残件，右键投掷")
+	else:c.w.note(p,"牵引手套需要 2 × 2 空位")
+
 func fit(c,p,code):
 	if !at_rack(c,p) or code not in range(40):return
 	var id=37+int(code/8)
@@ -81,38 +88,18 @@ func fit(c,p,code):
 	c.w.note(p,"%d · %s   %s"%[slot+1,life.NAMES[id],Rig.MODS[mod]])
 
 func opened():
-	return is_instance_valid(menu) and menu.visible
+	return is_instance_valid(menu) and menu.visible and !menu.get_meta("exiting",false)
 
 func show_menu(c):
 	if !is_instance_valid(menu):
-		menu=Label.new()
-		menu.add_theme_font_override("font",preload("res://assets/Roadlight.otf"))
-		menu.add_theme_font_size_override("font_size",19)
-		menu.add_theme_color_override("font_color",Color("ffe9bd"))
-		menu.add_theme_constant_override("line_spacing",9)
-		menu.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		var box=StyleBoxFlat.new()
-		box.bg_color=Color("102937f5")
-		box.set_corner_radius_all(14)
-		box.border_color=Color("66d1bf")
-		box.set_border_width_all(2)
-		box.set_content_margin_all(22.)
-		menu.add_theme_stylebox_override("normal",box)
+		menu=preload("res://scripts/MarkerRack.gd").new()
 		c.w.ui.add_child(menu)
-		menu.set_anchors_preset(Control.PRESET_CENTER)
-		menu.z_index=90
-		menu.offset_left=-264.
-		menu.offset_top=-135.
-		menu.offset_right=264.
-		menu.offset_bottom=135.
-	var f=Rig.Frames[frame]
-	menu.text="整备架    /    %02d    ·    05\n‹    %s    ›\n%d 发   ·   %d RPM   ·   %d × %d 格\n↑    %s    ↓\n%s\n← → 选枪    ↑ ↓ 改装    Enter 领取并收藏    J 关闭"%[frame-36,f[0],f[1],f[2],c.local_player().life.SIZES[frame].x,2,Rig.MODS[valve],Rig.DETAILS[valve]]
-	if !NetworkManager.online:menu.text+="\nG  领取重力枪 · 可投掷机器人残件"
-	menu.show()
+	var life=c.local_player().life
+	menu.choose(frame,valve,ammo,life.valves[frame-37] if life.has_kind(frame) else -1)
 
 func input(c,p,e):
 	if c.w.kit.radial or c.w.kit.service_open:return false
-	if opened() and e is InputEventMouseButton:return true
+	if opened() and (e is InputEventMouseButton or e is InputEventMouseMotion):return true
 	if !(e is InputEventKey) or !e.pressed or e.echo:return false
 	if opened():
 		match e.keycode:
@@ -120,23 +107,24 @@ func input(c,p,e):
 				frame=37+posmod(frame-37+(1 if e.keycode==KEY_RIGHT else -1),5)
 				valve=p.life.valves[frame-37]
 			KEY_UP,KEY_DOWN:valve=posmod(valve+(1 if e.keycode==KEY_DOWN else -1),8)
+			KEY_Q,KEY_E:return true
 			KEY_G:
-				if !NetworkManager.online and at_rack(c,p):
-					if p.life.has_kind(5) or p.life.add(5):
-						c.w.utility.equip(p,5)
-						c.w.note(p,"重力枪 · 左键牵引残件，右键投掷")
-					else:c.w.note(p,"重力枪需要 2 × 2 空位")
-				menu.hide()
+				if c.w.multiplayer.is_server():equip_tool(c,p)
+				else:
+					c.w.issue("fit_gravity",0)
+					pending=5
+					pending_time=1.8
+				menu.dismiss()
 				return true
 			KEY_ENTER,KEY_KP_ENTER:
 				c.w.issue("fit_paint",(frame-37)*8+valve)
 				if !c.w.multiplayer.is_server():
 					pending=frame
 					pending_time=1.8
-				menu.hide()
+				menu.dismiss()
 				return true
 			_:
-				menu.hide()
+				menu.dismiss()
 				return true
 		show_menu(c)
 		return true
@@ -169,7 +157,10 @@ func step(c,dt):
 	if opened() and (!at_rack(c,p) or c.w.tablet.opened):menu.hide()
 	if pending>=0 and p:
 		pending_time-=dt
-		if p.life.launcher_ready(pending) and p.life.valves[pending-37]==valve:
+		if pending==5 and p.life.has_kind(5) and at_rack(c,p):
+			c.w.utility.equip(p,5)
+			pending=-1
+		elif pending>=37 and p.life.launcher_ready(pending) and p.life.valves[pending-37]==valve:
 			c.switch_to(pending,true)
 			c.set_cannon(true)
 			pending=-1
@@ -181,7 +172,7 @@ func step(c,dt):
 	streak_left=maxf(0.,streak_left-dt)
 	if streak_left<=0.:chain=0
 	if c.weapon_id>=37 and c.cannon_active:
-		c.rig.bolt.position.z=c.recoil*.037
+		if c.rig.has("bolt"):c.rig.bolt.position.z=c.recoil*.037
 		if c.rig.has("fan"):c.rig.fan.rotation.z+=dt*(2.+heat*27.)
 		c.rig.spinner.rotation.z=c.drum_phase*.8
 		c.rig.fluid.scale.z=.05+.95*c.ammo_in_mag/float(c.stats().capacity)

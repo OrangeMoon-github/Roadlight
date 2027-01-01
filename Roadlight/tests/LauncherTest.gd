@@ -268,7 +268,9 @@ func throw_test(c,p):
 	key.pressed=true
 	key.keycode=KEY_G
 	c.ink.input(c,p,key)
-	check(!c.cannon_active and p.life.has_kind(5),"rack equips a physical gravity tool offline")
+	check(!c.cannon_active and p.life.has_kind(5),"rack equips the field glove")
+	check(w.gun.tips.size()==5 and w.gun.digits.all(func(d):return d.size()==3),"five independently articulated digits")
+	check(preload("res://scripts/Tablet.gd").read_icon("",5)!=null,"field glove has its own inventory icon")
 	var victim=c.enemies[0]
 	victim.freeze=true
 	victim.set_physics_process(false)
@@ -283,6 +285,10 @@ func throw_test(c,p):
 	victim.global_position=p.eye()+forward*4.4+Vector3.UP*.18
 	await tick(2)
 	check(gun.grab(p) and gun.resolve(p,w.cargo.goods)==part,"gravity ray picks up detached robot arm")
+	w.gun.pose(.07,true,true,.85)
+	check(w.gun.extend>.5 and w.gun.tension>.2 and w.gun.halos[0].modulate.a>.5,"fingers extend and brighten on grip")
+	w.gun.intent("throw",true)
+	check(w.gun.launch==0.,"forward gesture on throw")
 	gun.release(p,w.cargo.goods,true)
 	await tick(24)
 	check(victim.hp<previous and part.thrower==0 and p.held<0,"throw deals one physical impact then disarms")

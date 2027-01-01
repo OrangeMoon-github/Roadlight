@@ -32,6 +32,7 @@ func item_icon(kind):
 # Loose patches can be opened before Godot has built its local .ctex cache.
 # Exported games use the imported resource, where the source PNG may be absent.
 static func read_icon(path:String,kind:int) -> Texture2D:
+	if kind==5:return preload("res://scripts/FieldHand.gd").icon()
 	if kind in range(37,42):return preload("res://scripts/PaintRig.gd").icon(kind)
 	if FileAccess.file_exists(path) and kind==S.LAUNCHER:
 		var image=Image.new()

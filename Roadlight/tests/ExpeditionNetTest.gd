@@ -84,9 +84,10 @@ func run_host():
 	var full=var_to_bytes(e.pack_state()).compress(FileAccess.COMPRESSION_DEFLATE).size()
 	check(w.ground_stock.size()==88 and motion.loot.is_empty() and size<full,"ground stock split off motion stream (%d vs %d bytes)"%[size,full])
 	var entry_hold=Time.get_ticks_msec()
-	while Time.get_ticks_msec()-entry_hold<650:
+	while Time.get_ticks_msec()-entry_hold<650 or (!p2.life.has_kind(5) and Time.get_ticks_msec()-entry_hold<15000):
 		keep_calm(p2,null)
 		await tick(1)
+	check(p2.life.has_kind(5),"host authorizes remote field glove at RV")
 	# Client sends intent. The host finds the victim and resolves the strike.
 	var practice=e._ground(Vector2(0.,22.))
 	var dummy=e._spawn_host_enemy("ram",practice+Vector3.FORWARD*1.45,false,0,2,false)
@@ -103,6 +104,28 @@ func run_host():
 		await tick(1)
 	check(dummy.sticky>0. and dummy.max_hp-dummy.hp>32.,"host resolves remote gel paint on the same target")
 	check(e.district.packets.size()==5,"lakeside starts with five side contracts")
+	dummy.global_position=p2.eye()+Vector3.FORWARD*4.4+Vector3.UP*.1
+	dummy.break_side(false,Vector3.FORWARD)
+	await tick(3)
+	var body=w.combat.debris.back()
+	body.freeze=true
+	body.global_position=p2.eye()+p2.aim()*1.7
+	until=Time.get_ticks_msec()+7000
+	while Time.get_ticks_msec()<until and p2.held<0:
+		keep_calm(p2,practice+Vector3.UP*.04)
+		await tick(1)
+	check(p2.held==body.get_meta("pid") and body.get_meta("holder")==p2.peer,"host locks detached part to client")
+	body.freeze=false
+	await tick(3)
+	var hand=p2.courier.field_hand
+	check(is_instance_valid(hand) and hand.visible and hand.tips.size()==5,"teammate sees five-finger glove holding the wreck")
+	var hp=dummy.hp
+	until=Time.get_ticks_msec()+4500
+	while Time.get_ticks_msec()<until and dummy.hp==hp:
+		keep_calm(p2,practice+Vector3.UP*.04)
+		await tick(1)
+	check(dummy.hp<hp and body.thrower==0 and dummy.get_meta("exp_attacker")==p2.peer and p2.held<0,"remote wreck throw deals host-authoritative damage")
+	if p2.life.has_kind(5):p2.life.erase_item(p2.life.items.find_custom(func(row):return row[0]==5))
 	dummy.queue_free()
 	# ---- small item pickup via client action queue ----
 	var small=null
@@ -313,8 +336,18 @@ func run_client():
 		var n=e.loot_nodes[id]
 		if n.has_meta("ring") or n.has_meta("beam") or n.has_meta("core"):no_hl=false
 	check(no_hl,"client loot models have no highlight markers")
+	var input=InputEventKey.new()
+	input.pressed=true
+	input.keycode=KEY_J
+	w.combat.ink.input(w.combat,p,input)
+	check(w.combat.ink.opened(),"client opens rack in parked RV")
+	input.keycode=KEY_G
+	w.combat.ink.input(w.combat,p,input)
+	await wait_until(func():return p.life.has_kind(5),8000)
+	check(p.life.has_kind(5),"client gets field glove from rack")
 	await wait_until(func():return !p.inside,6000)
 	w.look=Vector2(0.,-.03)
+	w.combat.set_cannon(true)
 	await wait_until(func():return w.combat.cannon_active,2500)
 	check(w.combat.bash(p),"client starts predicted stock animation")
 	await wait_until(func():return w.combat.bash_impact>0.,4000)
@@ -323,6 +356,18 @@ func run_client():
 	await wait_until(func():return !w.combat.ink.surface.stamps.is_empty(),3000)
 	check(!w.combat.ink.surface.stamps.is_empty(),"client sees paint confirmed by host")
 	check(e.district.packets.size()==5,"client receives five lakeside contracts")
+	await wait_until(func():return !w.combat.debris.is_empty(),4000)
+	w.utility.equip(p,5)
+	await tick(12)
+	w.issue("grab",0)
+	await wait_until(func():return p.held>=1000000,5000)
+	check(p.held>=1000000 and w.combat.debris.any(func(b):return b.get_meta("pid")==p.held and b.get_meta("holder")==p.peer and b.freeze),"client sees own grab of frozen replica")
+	await tick(12)
+	check(w.gun.visible and w.gun.tension>.25 and w.flux.visible,"replica grip drives the local hand and trails")
+	w.issue("throw",0)
+	await wait_until(func():return p.held<0 and !p.life.has_kind(5),6000)
+	check(p.held<0,"client releases wreck")
+	w.combat.set_cannon(true)
 	w.issue("crouch",0)
 	await wait_until(func():return p.crouched and p.duck>.9,5000)
 	check(p.crouched and p.eye().y-p.global_position.y<1.2,"client receives lowered camera and capsule")

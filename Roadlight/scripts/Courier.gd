@@ -19,12 +19,14 @@ var limbs=[]
 var weapon
 var gun_pivot
 var model_code=-1
+var model_valve=-1
 var walk=0.
 var pace=0.
 var previous=Vector3.INF
 var shot=0.
 var serial=0
 var swing=0.
+var field_hand
 var last_swing=0
 var glove
 var trigger
@@ -284,15 +286,16 @@ func build(root,is_local,id):
 	if local:_layer(hips,false,true)
 	gun_pivot=G.group(root)
 
-func _weapon(code):
-	if model_code==code:return
+func _weapon(code,valve=0):
+	if model_code==code and model_valve==valve:return
+	model_valve=valve
 	model_code=code
 	if is_instance_valid(weapon):weapon.queue_free()
 	weapon=G.group(gun_pivot)
 	var parts=preload("res://scripts/WeaponParts.gd")
 	var kit=parts.DEFAULTS.duplicate()
 	kit.barrel=parts.PARTS.barrel[mini(code,4)].id
-	if code in range(37,42):preload("res://scripts/PaintRig.gd").build(weapon,code,0,0)
+	if code in range(37,42):preload("res://scripts/PaintRig.gd").build(weapon,code,valve,0)
 	else:preload("res://scripts/WeaponModel.gd").build(weapon,kit.barrel,kit.body,kit.mag,kit)
 	weapon.scale=Vector3.ONE*.69
 	_layer(weapon,false,local)
@@ -329,8 +332,16 @@ func animate(p,dt):
 	serial=current
 	last_swing=melee
 	var attack=sin(PI*swing)
+	var pulling=p.held>=0 and !armed and !seated and !p.downed and !p.sleeping
+	if pulling and !field_hand:
+		field_hand=preload("res://scripts/FieldHand.gd").new()
+		hips.get_parent().add_child(field_hand)
+		field_hand.build(self,false)
+		if local:_layer(field_hand,false,true)
+	if field_hand:field_hand.visible=pulling
 	if armed:
-		_weapon(36+(bits>>17) if bits>>17 else ((bits>>1)&7))
+		var weapon_code=36+(bits>>17) if bits>>17 else ((bits>>1)&7)
+		_weapon(weapon_code,p.life.valves[weapon_code-37] if weapon_code in range(37,42) else 0)
 		var reload_dip=.26 if bits&16 else 0.
 		gun_pivot.position=hips.position+Vector3(.106-.13*attack,.42,-.16)
 		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.085*shot-reload_dip,.72*attack,.07+.52*attack)
@@ -351,6 +362,14 @@ func animate(p,dt):
 		if armed:hand=gun_pivot.transform*weapon.transform*(Vector3(.038,-.174,.15) if s>0 else Vector3(-.052,-.095,-.336))
 		elif seated:hand=shoulder+Vector3(-.056*s,-.103,-.49)
 		elif p.hauling:hand=shoulder+Vector3(.046*s,-.15,-.51)
+		if s<0:
+			limb[6].visible=!pulling
+			if pulling:
+				var pitch=clampf(p.pitch,-1.22,1.22)
+				hand=shoulder+Vector3(.043,0.,-.56).rotated(Vector3.RIGHT,pitch)
+				field_hand.position=hand
+				field_hand.rotation=Vector3(pitch-.28,-.16,-.19)
+				field_hand.pose(dt,true,true,.67)
 		var reach=hand-shoulder
 		var out=Vector3(.66*s,-1.,.33).slide(reach.normalized()).normalized()
 		var elbow=shoulder+reach*.5+out*sqrt(maxf(.001,.325*.325-reach.length_squared()*.25))

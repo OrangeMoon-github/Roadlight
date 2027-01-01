@@ -94,6 +94,16 @@ func _ready():
 	w=preload("res://scenes/Main.tscn").instantiate()
 	add_child(w)
 	w.auto_test=true
+	var block=PackedByteArray()
+	block.resize(w.MOTION_BLOCK)
+	block.fill(17)
+	var tail=PackedByteArray([2,4])
+	check(w._join_motion(3,1,2,tail).is_empty() and w._join_motion(3,1,2,tail).is_empty(),"a duplicate fragment cannot complete a tick")
+	w._join_motion(2,0,2,block)
+	check(w._join_motion(3,0,2,block)==block+tail and w.inflight.is_empty(),"reverse assembly drops older incomplete ticks")
+	w.snapshot_id=3
+	check(w._join_motion(3,0,1,tail).is_empty(),"stale snapshot ignored")
+	w.snapshot_id=-1
 	await get_tree().process_frame
 	check(w.ui.exp_options.size()==2,"title exposes solo/host night-tide expedition buttons")
 	var before_tod=w.desert.day_hour
@@ -1011,6 +1021,8 @@ func check_paint():
 	check(c.weapon_id==37 and c.stats().capacity==32 and c.stats().full_auto,"32-round automatic paint frame")
 	ink.show_menu(c)
 	check(ink.opened(),"rack opens")
+	ink.menu.choose(37,5,0,0)
+	check(ink.menu.sample.has_node("ValvePack") and ink.menu.stage.own_world_3d,"turntable uses equipped geometry and independent lighting")
 	await tick(1)
 	check(ink.menu.get_global_rect().has_point(w.get_viewport().get_visible_rect().get_center()),"rack centered on display")
 	ink.menu.hide()
@@ -1047,6 +1059,7 @@ func check_paint():
 			var shell=c.rig.mag.get_node("MagazineShell")
 			check(shell.get_aabb().size.x<=.041 and !c.rig.has("needle"),"slim cassette and gauge-free paint frame %d"%id)
 			var mount=c.rig.pod
+			check(!c.rig.has("bolt") and mount.get_child(0).position.y<=.099,"sealed receiver and close-mounted hopper %d"%id)
 			var clear=true
 			for piece in mount.find_children("*","MeshInstance3D",true,false):
 				var xform=c.cannon.global_transform.affine_inverse()*piece.global_transform

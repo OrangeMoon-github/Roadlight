@@ -839,7 +839,7 @@ func break_side(right:bool,impact:Vector3):
 		chunk.hide()
 		return
 	var outward=visual.global_basis.x*(2. if right else -2.)
-	preload("res://scripts/FieldEffects.gd").detach(world.combat,chunk,outward+impact)
+	preload("res://scripts/FieldEffects.gd").detach(world.combat,chunk,outward+impact,self,index)
 	world.combat.ink.surface.short_circuit(world,chunk.global_position,-impact,true)
 	world.combat.ink.audio.cue(world,"fault",chunk.global_position,.86,2,-3.)
 

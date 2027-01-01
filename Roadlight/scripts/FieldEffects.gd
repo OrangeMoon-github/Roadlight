@@ -78,22 +78,16 @@ static func pull(c,at,strength):
 		bot.sleeping=false
 		bot.stagger=maxf(bot.stagger,.42*strength)
 
-static func detach(c,part,outward):
+static func detach(c,part,outward,source,index):
 	if !is_instance_valid(part) or !part.visible:return
 	var pose=part.global_transform
-	var copy=part.duplicate(0)
 	part.hide()
-	for flow in copy.find_children("Exhaust","Node3D",true,false):flow.hide()
-	for mesh in copy.find_children("*","MeshInstance3D",true,false):mesh.material_overlay=null
-	var chunk=RigidBody3D.new() if NetworkManager.online else preload("res://scripts/WreckPart.gd").new()
-	chunk.collision_layer=0
+	if !c.w.multiplayer.is_server():return
+	var chunk=preload("res://scripts/WreckPart.gd").new()
+	chunk.source_id=source.get_meta("exp_id",-1)
+	chunk.piece_index=index
 	chunk.collision_mask=Lob.SOLIDS
-	var hull=CollisionShape3D.new()
-	hull.shape=SphereShape3D.new()
-	hull.shape.radius=.18
-	chunk.add_child(hull)
-	chunk.add_child(copy)
-	copy.transform=Transform3D.IDENTITY
+	chunk.build(part)
 	chunk.transform=c.w.global_transform.affine_inverse()*pose
 	chunk.linear_velocity=outward+Vector3.UP*3.45
 	chunk.angular_velocity=Vector3(7.,-4.,3.)+outward*2.
@@ -106,11 +100,6 @@ static func detach(c,part,outward):
 			c.debris.erase(old)
 			old.queue_free()
 			break
-	if NetworkManager.online:
-		var fade=c.w.get_tree().create_tween().bind_node(chunk)
-		fade.tween_interval(2.81)
-		fade.tween_property(copy,"scale",Vector3.ONE*.001,.39).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		fade.tween_callback(chunk.queue_free)
 	c.impact_fx(pose.origin,22.,false,outward)
 
 static func explode(c,e):
@@ -132,5 +121,5 @@ static func explode(c,e):
 	var pieces=e.kit.wheels if e.tactics.vehicle else e.arm_roots
 	for i in pieces.size():
 		if e.tactics.vehicle and i%2:continue
-		detach(c,pieces[i],(pieces[i].global_position-at).normalized()*3.1)
+		detach(c,pieces[i],(pieces[i].global_position-at).normalized()*3.1,e,i)
 	if e.jet_light:e.jet_light.hide()
