@@ -16,14 +16,16 @@ func _ready():
 		sfx_players.append(pl)
 	sfx_streams["swing"]=sfx_wave("swing")
 	sfx_streams["bash"]=sfx_wave("bash")
-	for i in 3:sfx_streams["fire%d"%i]=_discharge(i)
+	for i in 3:
+		sfx_streams["fire%d"%i]=_discharge(i)
+		sfx_streams["paint%d"%i]=_discharge(i,true)
 	sfx_streams["hit"]=sfx_wave("hit")
 	sfx_streams["bounce"]=sfx_wave("bounce")
 
 # Air valve crack, decaying pressure and a delayed brass latch. Local RNG
 # avoids changing projectile dispersion or loot when building these sounds.
 var report=0
-func _discharge(variant):
+func _discharge(variant,marker=false):
 	var wavelet=AudioStreamWAV.new()
 	wavelet.mix_rate=44100
 	wavelet.format=AudioStreamWAV.FORMAT_16_BITS
@@ -47,6 +49,19 @@ func _discharge(variant):
 		var latch=0.
 		if dt>0.:
 			latch=(.23*sin(TAU*2350.*dt)+.14*sin(TAU*3721.*dt)+.54*(high-mid))*exp(-dt*155.)
+		if marker:
+			# A short air pop, the piston hitting its stop and a much quieter
+			# return clack. Keep the low body when playing repeated shots.
+			var seal=sin(TAU*(161.*t+.86*(1.-exp(-354.*t))))
+			pressure=.83*pressure+.47*seal*exp(-87.*t)
+			crack*=1.18
+			air=.74*air+.67*(mid-bass)*exp(-absf(t-.022)*65.)
+			var slide=t-.008
+			if slide>0.:
+				pressure+=.53*sin(TAU*(75.*slide+.43*(1.-exp(-182.*slide))))*exp(-30.*slide)
+			var back=t-.079-variant*.002
+			if back>0.:
+				latch+=(.22*sin(TAU*638.*back)+.39*high)*exp(-back*140.)
 		var sample=tanh(crack+pressure+air+latch)*minf(1.,t*6600.)*(1.-smoothstep(.17,.22,t))
 		raw.encode_s16(i*2,int(30200.*sample))
 	wavelet.data=raw
@@ -102,6 +117,11 @@ func bash_hit():
 func cannon_fire(tone:=1.):
 	report=(report+1)%3
 	_play_sfx("fire%d"%report,tone*randf_range(.985,1.015),1.5)
+
+func marker_fire(id):
+	report=(report+1)%3
+	var pitch=[1.07,1.32,.84,.97,1.19][id-37]
+	_play_sfx("paint%d"%report,pitch*randf_range(.982,1.018),.35 if id==41 else 1.5)
 
 func cannon_hit(kill:=false,pitch:=1.0):
 	_play_sfx("hit",(.72 if kill else 1.0)*pitch,2.0)

@@ -954,6 +954,7 @@ func check_bash():
 	await press(KEY_V)
 	check(c.bash_age<.1 and !c.fire(p) and !c.bash(p) and front.hp==hp,"V winds up with shot and repeat lock")
 	await tick(9)
+	check(c.handling.catch_at>=0.,"confirmed melee catches on contact")
 	check(front.hp==hp-32. and front.stagger>0. and behind.hp==behind.max_hp and c.ammo_in_mag==rounds,"stock hits only forward target without ammo cost")
 	c.aim_test=false
 	await tick(32)
@@ -965,6 +966,7 @@ func check_bash():
 	await press(KEY_V)
 	check(!c.reloading and c.resume_reload,"melee interrupts reload")
 	await tick(25)
+	check(c.handling.catch_at<0.,"blocked swing follows through")
 	check(front.hp==hp-32. and c.reloading and c.ammo_in_mag==0,"no strike through wall, no instant ammo")
 	wall.queue_free()
 	await tick(16)
@@ -1077,8 +1079,30 @@ func check_paint():
 					if pt.x<.040 and pt.y>c.rig.sight_y-.028:clear=false
 			check(is_equal_approx(mount.rotation.z,-PI*.25) and clear,"45 degree pod clears sight aperture %d"%id)
 			check(c.hands.sport_mag==c.rig.mag and c.rig.mag.has_meta("palm"),"reload follows curved cassette %d"%id)
+		# Measure the weapon relative to a locked camera so head shake cannot
+		# satisfy these tests. Let the draw pose settle before sampling.
+		c.draw_progress=1.
+		c.update(0.)
+		var resting=c.cannon.transform
+		var view=w.camera.global_transform
 		check(c.fire(p) and !c.fire(p) and c.ammo_in_mag==rounds-1,"one charge per trigger + cadence %d"%id)
 		check(c.handling.climb>0. and c.recoil_speed>0.,"shot kicks and lifts muzzle %d"%id)
+		c.queue_time=0.
+		c.update(1./30.)
+		c.jets.step(w.camera,1./60.)
+		var slide=c.cannon.position.z-resting.origin.z
+		var pitch=c.cannon.rotation.x-resting.basis.orthonormalized().get_euler().x
+		print("MARKER ",id," travel_mm=",roundi(slide*1000.)," pitch_deg=",snappedf(rad_to_deg(pitch),.1))
+		check(w.camera.global_transform.is_equal_approx(view) and slide>.044 and pitch>.068,"marker physically moves in camera space %d"%id)
+		check(c.jets.shots.size()==(2 if id==39 else 1) and c.jets.mesh.get_surface_count()==1,"paint vent and liquid share a single surface %d"%id)
+		if id in [37,38]:
+			check(c.rig.valve.position.z>.016,"relief sleeve opens %d"%id)
+			if !c.jets.shots.is_empty():
+				check(c.jets.shots.front().start.distance_to(c.cannon.to_global(Vector3(0.,0.,c.muzzle_z)))<.001,"flash follows visible bore %d"%id)
+		c.update(.32)
+		c.jets.step(w.camera,.32)
+		c.jets.step(w.camera,.016)
+		check(absf(c.cannon.position.z-resting.origin.z)<.004 and !c.jets.visible and c.jets.shots.is_empty(),"marker settles and pressure dissipates %d"%id)
 		if id in [37,39]:
 			c.queue_time=0.
 			c.start_reload()

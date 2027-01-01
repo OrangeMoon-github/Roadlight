@@ -93,7 +93,7 @@ static func build(root,tint,compact,mod):
 	var fore=G.group(root)
 	shoulder(stock,compact)
 	grip(root)
-	shroud(fore,compact)
+	var valve=shroud(fore,compact)
 	receiver(root,mod)
 	var pod=hopper(root,compact)
 	var indicator=magazine(mag,tint,compact)
@@ -102,7 +102,7 @@ static func build(root,tint,compact,mod):
 		"mag":mag,"rotor":G.group(mag),"stock":stock,
 		"muzzle_z":-.633 if compact else -.763,"pump_node":null,"sight_y":.104,
 		"spinner":G.group(root),"fluid":indicator[0],"leds":indicator[1],
-		"pod":pod,"muzzle_y":0.}
+		"pod":pod,"valve":valve,"muzzle_y":0.}
 
 static func shoulder(node,compact):
 	if compact:
@@ -147,7 +147,15 @@ static func shroud(node,compact):
 	G.part(node,Vector3(0,-.011,-.267),Vector3(.052,.061,.052),INK,"alloy",.006)
 	# Upper and lower silhouettes separate beyond the fore-end.
 	M._cyl(node,Vector3(0,0,-.553),.014,.314,"gunmetal_dark")
-	M._cyl(node,Vector3(0,.034,-.495),.015,.094,"gunmetal_dark")
+	# Sliding relief collar over the air return. The guide and front block
+	# stay fixed; the bronze seal is exposed as the collar cycles.
+	M._cyl(node,Vector3(0,.034,-.495),.0125,.094,"gunmetal_dark")
+	M._ring(node,Vector3(0,.034,-.502),.0126,.015,"brass")
+	var valve=G.group(node)
+	valve.name="PressureSleeve"
+	M._cyl(valve,Vector3(0,.034,-.493),.016,.042,"gunmetal_dark")
+	for z in [-.511,-.48,-.474]:
+		M._ring(valve,Vector3(0,.034,z),.016,.017,"bore")
 	M._cyl(node,Vector3(0,.034,-.53),.017,.033,"bore")
 	M._cyl(node,Vector3(0,0,-.529),.022,.045,"bore")
 	G.part(node,Vector3(0,.012,-.532),Vector3(.038,.065,.024),DARK,"steel",.004)
@@ -179,6 +187,7 @@ static func shroud(node,compact):
 			G.part(node,Vector3(s*.034,0,v[0]),Vector3(.006,.009,v[1]),ORANGE,"enamel",.004)
 		G.part(node,Vector3(s*.019,.019,-.361),Vector3(.009,.006,.031),ORANGE,"enamel",.002)
 		G.part(node,Vector3(s*.019,.019,-.419),Vector3(.009,.006,.016),ORANGE,"enamel",.002)
+	return valve
 
 static func receiver(root,mod):
 	panel(root,[594,506,669,483,716,439,1190,430,1265,443,1265,493,1185,496,1169,583,961,587,930,602,678,602,640,579,594,579],0,.060,DARK,.007)

@@ -1017,7 +1017,7 @@ func act(p,action,cell):
 
 func issue(action,cell):
 	if direct_field and action in ["throw","exp_toss"]:
-		release_delay=.29
+		release_delay=.365
 	if gun.visible:
 		var owner_player=players.get(multiplayer.get_unique_id())
 		if owner_player:gun.intent("throw" if action=="exp_toss" else action,owner_player.held>=0 or owner_player.hauling)
@@ -1071,7 +1071,10 @@ func _reach(p):
 	grip_confirmed=false
 	grip_timeout=1.25
 	release_delay=0.
-	if return_weapon:combat.set_cannon(false)
+	if return_weapon:
+		combat.set_cannon(false)
+		combat.handling.lower(combat.cannon)
+	gun.enter_field(return_weapon)
 	gun.intent("grab",false)
 	if large>=0:issue("field_lift",large)
 	elif secured>=0:issue("field_rack",secured)
@@ -1082,7 +1085,7 @@ func _let_go():
 	if !direct_field:return
 	issue("field_end",0)
 	grip_confirmed=true
-	release_delay=maxf(release_delay,.12)
+	release_delay=maxf(release_delay,.146)
 
 func _follow_hand(p,dt):
 	if !direct_field:return
@@ -1094,8 +1097,11 @@ func _follow_hand(p,dt):
 	if !grip_confirmed:
 		_let_go()
 		return
+	if release_delay<=0.:release_delay=.146
 	release_delay-=dt
+	gun.withdraw=1.-smoothstep(0.,.146,release_delay)
 	if release_delay>0.:return
+	gun.withdraw=0.
 	direct_field=false
 	if return_weapon and !p.downed and !p.hammer and !p.wire_tool and p.gear<0 and !p.sleeping:
 		combat.set_cannon(true)
@@ -1409,6 +1415,7 @@ func _process(dt):
 	var rack=rig.active_grid(p)
 	var stow=Vector3(-.062,-.054,0.) if rack.area.visible else Vector3.ZERO
 	fps_view.update(dt,self,p,stow)
+	if combat.jets:combat.jets.step(camera,dt)
 	car.mirrors.update_feeds(dt,camera,p.inside and !p.roof)
 	grid.preview(p,cargo.goods)
 	for extra in rig.grids.values():extra.preview(p,cargo.goods)

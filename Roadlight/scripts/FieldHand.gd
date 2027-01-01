@@ -90,6 +90,20 @@ func build(suit,first_person):
 	pose(0.,false,false,0.)
 	return self
 
+var enter_time=1.
+var withdraw=0.
+
+func enter_field(armed):
+	# The previous support hand has to clear the frame before the wrist rises.
+	enter_time=-.048 if armed else 0.
+	withdraw=0.
+	launch=1.
+	was_holding=false
+	tension=0.
+	extend=0.
+	twist=0.
+	sweep=0.
+
 func intent(action,holding):
 	if action=="throw" and holding:launch=0.
 	elif action=="grab" and !holding:grab=0.
@@ -98,14 +112,17 @@ func intent(action,holding):
 
 func pose(dt,holding,focus,load_factor):
 	phase+=dt
-	if holding and !was_holding:grab=0.
+	enter_time=minf(1.,enter_time+dt)
+	if holding and !was_holding and grab>.55:grab=0.
 	was_holding=holding
 	grab=minf(1.,grab+dt*2.65)
 	launch=minf(1.,launch+dt*2.5)
 	twist=move_toward(twist,0.,dt*3.3)
 	sweep=lerpf(sweep,0.,1.-exp(-dt*8.))
-	var push=sin(PI*pow(launch,.65))
-	var reach=sin(PI*grab)
+	var push=smoothstep(.014,.195,launch)*(1.-smoothstep(.24,.81,launch))
+	var brake=sin(PI*smoothstep(.218,.478,launch))
+	var reach=sin(PI*smoothstep(.1,.69,grab))
+	var catch_load=sin(PI*smoothstep(.426,.915,grab))*tension
 	var opening=1. if holding or grab<.55 or launch<.65 else (.58 if focus else 0.)
 	extend=lerpf(extend,opening,1.-exp(-dt*(17. if opening>extend else 8.)))
 	tension=lerpf(tension,load_factor if holding else 0.,1.-exp(-dt*9.))
@@ -113,10 +130,13 @@ func pose(dt,holding,focus,load_factor):
 	light.emission_energy_multiplier=.08+extend*.36+tension*1.15+reach*1.15+push*2.2+.09*extend*sin(phase*5.)
 	if first:
 		var wrist=Vector3(-.237,-.316,-.367).lerp(Vector3(-.199,-.185,-.477),extend)
-		wrist+=Vector3(.023*push,.018*push-.01*tension,-.094*push-.035*reach-.034*sweep+.018*tension)
+		wrist+=Vector3(.023*push,.018*push-.01*tension,-.149*push+.034*brake-.072*reach+.094*catch_load-.034*sweep+.018*tension)
 		wrist+=Vector3(.003*sin(phase*1.8),.005*sin(phase*2.5),.004*cos(phase*2.1))
+		var lowered=maxf(withdraw,1.-smoothstep(0.,.14,enter_time))
+		wrist+=Vector3(-.052,-.313,.064)*lowered+Vector3(.018,-.025,.008)*catch_load
 		palm.position=wrist
 		palm.rotation=Vector3(-1.08+.78*extend+.16*push-.075*tension,-.47+.255*extend,-.12-.13*extend-.31*flick+.025*sin(phase*2.4))
+		palm.rotation+=Vector3(-.63*lowered-.105*brake-.136*catch_load,.085*push,-.137*push+.097*brake)
 		var arm=Vector3(-.335,-.42,-.135)-wrist
 		var y=arm.normalized()
 		var x=Vector3.RIGHT.slide(y).normalized()

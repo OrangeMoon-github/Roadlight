@@ -149,7 +149,7 @@ func recolor(c):
 	c.rig.fluid.material_override.albedo_color=color
 	c.rig.fluid.material_override.emission=color
 	c.muzzle_light.light_color=color
-	c.muzzle_flash.get_child(0).material_override.emission=color
+	if c.muzzle_flash:c.muzzle_flash.get_child(0).material_override.emission=color
 
 func step(c,dt):
 	clock+=dt
@@ -202,7 +202,7 @@ func shoot(c,p,origin,axis,ads):
 		if !reserve:
 			ammo=0
 			recolor(c)
-	if w.audio:w.audio.cannon_fire([1.47,1.78,.83,1.13,1.29][id-37])
+	if w.audio:w.audio.marker_fire(id)
 	if c.ammo_in_mag<=0:c.start_reload()
 
 # The client sends aim and intent only. Host owns geometry, rate, ammunition
@@ -342,6 +342,7 @@ func trace(c,p,origin,axis,id,dye,ads,serial):
 		if bot:surface.burst(pos,n,Color("ffc57d"),4)
 		marks.append([pos,n,key,size])
 	if w.expedition.active_run():w.expedition.on_noise(origin,30. if id==38 else 46.,"gun")
+	if p!=c.local_player():_peer_report(w,p,id,dye,axis,marks)
 	if NetworkManager.online:w.paint_result.rpc(p.peer,id,dye,axis,marks,total,crit,kills)
 	if p.peer==1:feedback(c,total,crit,kills,id,mod)
 	elif kills:reward(c,p.peer,kills,id,mod)
@@ -361,12 +362,17 @@ func feedback(c,total,crit,kills,id,mod):
 	c.w.audio.cannon_hit(kills>0,1.34 if crit else 1.)
 	if kills:reward(c,1,kills,id,mod)
 
+func _peer_report(w,p,id,dye,axis,marks):
+	audio.cue(w,"launch",p.eye(),1.25)
+	var point=marks[0][0] if !marks.is_empty() else p.eye()+axis*10.
+	p.courier.peer_discharge(w.camera,id,Color(Rig.TINT[dye]),point)
+
 func receive(c,peer,id,dye,axis,marks,total,crit,kills):
 	var w=c.w
 	var p=w.players.get(peer)
 	if !p:return
 	if p==c.local_player():feedback(c,total,crit,kills,id,p.life.valves[id-37])
-	else:audio.cue(w,"launch",p.eye(),1.25)
+	else:_peer_report(w,p,id,dye,axis,marks)
 	for m in marks:
 		var anchor=w
 		if m[2]>0:

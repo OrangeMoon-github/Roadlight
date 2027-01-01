@@ -17,6 +17,9 @@ var head
 var hips
 var limbs=[]
 var weapon
+var peer_rig={}
+var peer_jet
+var peer_eye
 var gun_pivot
 var model_code=-1
 var model_valve=-1
@@ -194,7 +197,7 @@ func pose_hands(root,kick,rack,reload_arc,eject,seat,handling=null):
 	if handling:
 		var fingers=handling.relax
 		if handling.hand_target!=null:cradle.transform=handling.hand_target
-		cradle.position.z+=.021*handling.brace-.013*kick
+		cradle.position.z+=.011*handling.brace-.007*kick
 		cradle.rotation.x+=.16*handling.brace-.04*kick
 		trigger.rotation.y-=.38*reload_arc+.21*handling.brace
 		for i in support_digits.size():
@@ -212,8 +215,13 @@ func pose_hands(root,kick,rack,reload_arc,eject,seat,handling=null):
 	# The elbows are camera-relative, so a canted barrel doesn't rotate
 	# the entire arm rigidly. Keep the proximal ends below the frustum.
 	var inv=root.transform.affine_inverse()
-	_span(sleeves[0],left,inv*Vector3(-.31,-.392,-.19),.3)
-	_span(sleeves[1],right,inv*Vector3(.402,-.414,-.11),.3)
+	var elbow_l=Vector3(-.31,-.392,-.19)
+	var elbow_r=Vector3(.402,-.414,-.11)
+	if handling:
+		elbow_l+=handling.left_elbow
+		elbow_r+=handling.right_elbow
+	_span(sleeves[0],left,inv*elbow_l,.3)
+	_span(sleeves[1],right,inv*elbow_r,.3)
 
 func build(root,is_local,id):
 	local=is_local
@@ -308,10 +316,25 @@ func _weapon(code,valve=0):
 	var parts=preload("res://scripts/WeaponParts.gd")
 	var kit=parts.DEFAULTS.duplicate()
 	kit.barrel=parts.PARTS.barrel[mini(code,4)].id
-	if code in range(37,42):preload("res://scripts/PaintRig.gd").build(weapon,code,valve,0)
+	peer_rig={}
+	peer_jet=null
+	if code in range(37,42):peer_rig=preload("res://scripts/PaintRig.gd").build(weapon,code,valve,0)
 	else:preload("res://scripts/WeaponModel.gd").build(weapon,kit.barrel,kit.body,kit.mag,kit)
 	weapon.scale=Vector3.ONE*.69
 	_layer(weapon,false,local)
+
+# Use the existing confirmed paint event for remote actors. Pose serials
+# alone carry no information about the current dye or point of impact.
+func peer_discharge(view,id,color,point):
+	if local or id!=model_code or !is_instance_valid(weapon) or !gun_pivot.visible or peer_rig.is_empty():return
+	if view.global_position.distance_squared_to(weapon.global_position)>1600.:return
+	if !peer_jet:
+		peer_jet=preload("res://scripts/MarkerBurst.gd").new()
+		weapon.add_child(peer_jet)
+		peer_jet.layers=1
+	peer_eye=view
+	var bore=Vector3(0.,peer_rig.get("muzzle_y",.028),peer_rig.muzzle_z)
+	peer_jet.emit(weapon,bore,peer_rig.spinner,id,color,point,false,serial)
 
 func animate(p,dt):
 	var pos=p.offset if p.inside else p.position
@@ -339,12 +362,12 @@ func animate(p,dt):
 	var current=(bits>>5)&255
 	var melee=(bits>>13)&15
 	shot=maxf(0.,shot-dt*7.)
-	swing=maxf(0.,swing-dt*3.)
+	swing=maxf(0.,swing-dt/.34)
 	if current!=serial and armed:shot=1.
 	if melee!=last_swing and armed:swing=1.
 	serial=current
 	last_swing=melee
-	var attack=sin(PI*swing)
+	var attack=preload("res://scripts/Handling.gd").drive((1.-swing)*.34,.117,.34)
 	var pulling=(p.held>=0 or p.hauling) and !armed and !seated and !p.downed and !p.sleeping
 	if pulling and !field_hand:
 		field_hand=preload("res://scripts/FieldHand.gd").new()
@@ -360,9 +383,12 @@ func animate(p,dt):
 		var u=clampf(reload_elapsed/duration,0.,1.)
 		mag_cycle=smoothstep(0.,.22,u)*(1.-smoothstep(.61,.85,u))
 		var reload_dip=.24*mag_cycle
-		gun_pivot.position=hips.position+Vector3(.106-.13*attack,.42,-.16)
-		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.085*shot-reload_dip,.95*attack+.24*mag_cycle,.07+.75*attack-.48*mag_cycle)
-		weapon.position=Vector3(0,0,-.24+.045*shot-.12*attack)
+		gun_pivot.position=hips.position+Vector3(.106-.13*attack,.42+.058*attack,-.16-.098*attack)
+		var kick=shot*shot
+		if peer_rig.has("valve"):peer_rig.valve.position.z=.018*preload("res://scripts/Handling.gd").beat((1.-shot)/7.,0.,.033,.096)
+		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.147*kick-reload_dip,.95*attack+.24*mag_cycle,.07+.75*attack-.48*mag_cycle)
+		weapon.position=Vector3(0,.021*kick,-.24+.092*kick-.12*attack)
+	if peer_jet and is_instance_valid(peer_eye):peer_jet.step(peer_eye,dt)
 	for limb in limbs:
 		var s=limb[0]
 		var phase=walk+PI if s<0 else walk

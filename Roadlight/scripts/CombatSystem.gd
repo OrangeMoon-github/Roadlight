@@ -30,6 +30,7 @@ var flash_t=0.0
 var bob_t=0.0
 var muzzle_light:OmniLight3D
 var muzzle_flash:Node3D
+var jets
 var muzzle_z=-.64
 var pump_node:Node3D
 var pump_base_z=0.0
@@ -221,28 +222,34 @@ func _build_cannon():
 	ads_pos=Vector3(0.0,-sy*CANNON_SCALE,-0.39)
 	# muzzle flash + light
 	var muzzle_y=info.get("muzzle_y",.028)
-	muzzle_flash=G.group(cannon,Vector3(0,muzzle_y,muzzle_z))
-	var fm=StandardMaterial3D.new()
-	fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color=Color("aefbff" if parts.barrel=="arc" else "ffd27a")
-	fm.emission_enabled=true
-	fm.emission=Color("4fd5ff" if parts.barrel=="arc" else "ffb55a")
-	fm.emission_energy_multiplier=3.0
-	fm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
-	fm.albedo_color.a=.65
-	var form=preload("res://scripts/FormMesh.gd")
-	var core=form.lathe(muzzle_flash,[[-.01,.022],[.03,.045],[.083,.023],[.185,.001]],fm,2,14)
-	core.rotation.x=-PI*.5
-	core.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for i in 7:
-		var ray=G.group(muzzle_flash)
-		ray.rotation.z=TAU*i/7.
-		var spark=form.foil(ray,[[.012,0.,-.012,.002,.002],[.047,0.,-.06,.013,.027],[.13+.022*(i%3),0.,-.16-.042*(i%4),.001,.001]],fm,2)
-		spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	muzzle_flash.visible=false
+	muzzle_flash=null
+	jets=null
+	if weapon_id>=37:
+		jets=preload("res://scripts/MarkerBurst.gd").new()
+		cannon.add_child(jets)
+	else:
+		muzzle_flash=G.group(cannon,Vector3(0,muzzle_y,muzzle_z))
+		var fm=StandardMaterial3D.new()
+		fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		fm.albedo_color=Color("aefbff" if parts.barrel=="arc" else "ffd27a")
+		fm.emission_enabled=true
+		fm.emission=Color("4fd5ff" if parts.barrel=="arc" else "ffb55a")
+		fm.emission_energy_multiplier=3.0
+		fm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		fm.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+		fm.albedo_color.a=.65
+		var form=preload("res://scripts/FormMesh.gd")
+		var core=form.lathe(muzzle_flash,[[-.01,.022],[.03,.045],[.083,.023],[.185,.001]],fm,2,14)
+		core.rotation.x=-PI*.5
+		core.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in 7:
+			var ray=G.group(muzzle_flash)
+			ray.rotation.z=TAU*i/7.
+			var spark=form.foil(ray,[[.012,0.,-.012,.002,.002],[.047,0.,-.06,.013,.027],[.13+.022*(i%3),0.,-.16-.042*(i%4),.001,.001]],fm,2)
+			spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		muzzle_flash.visible=false
 	muzzle_light=OmniLight3D.new()
-	muzzle_light.light_color=fm.emission
+	muzzle_light.light_color=Color("4fd5ff" if parts.barrel=="arc" else "ffb55a")
 	muzzle_light.light_energy=0.0
 	muzzle_light.omni_range=4.5
 	muzzle_light.position=Vector3(0,muzzle_y,muzzle_z-.08)
@@ -295,11 +302,14 @@ func set_cannon(on:bool):
 		p.cook=[]
 		was_down=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if on and !cannon_active:
+		handling.stow=1.
 		draw_progress=0.
 		last_look=w.look
 		sway=Vector2.ZERO
 		sprint_blend=0.
-	if !on:cancel_charge()
+	if !on:
+		cancel_charge()
+		if jets:jets.reset()
 	cannon_active=on
 	if on and arena_active:arena_started=true
 	if cannon!=null:cannon.visible=on
@@ -436,6 +446,7 @@ func _can_strike(p):
 func bash(p):
 	if !cannon_active or bash_age<BASH_INTERVAL or p!=local_player() or !_can_strike(p):return false
 	if !w.active or w.paused or w.tablet.opened or w.kit.radial or w.kit.service_open:return false
+	handling.begin_strike(self)
 	bash_age=0.
 	swing_serial=(swing_serial+1)%16
 	bash_impact=0.
@@ -512,6 +523,7 @@ func _strike(p):
 
 func bash_feedback():
 	bash_impact=1.
+	handling.contact(bash_age,BASH_HIT)
 	if w.fps_view:w.fps_view.kick(.012*w.fps_view.shake_scale,-.009*w.fps_view.shake_scale)
 	if w.audio:w.audio.bash_hit()
 
@@ -575,7 +587,9 @@ func update(dt:float):
 	if pump_t>0.0:pump_t=maxf(0.0,pump_t-dt)
 	if flash_t>0.0:
 		flash_t-=dt
-		if muzzle_light!=null:muzzle_light.light_energy=maxf(0.0,flash_t/.07*2.6)
+		if muzzle_light!=null:
+			var decay_light=clampf(flash_t/.07,0.,1.)
+			muzzle_light.light_energy=1.8*decay_light*decay_light if jets else 2.6*decay_light
 		if muzzle_flash!=null:
 			muzzle_flash.visible=flash_t>0.0
 			var kf=clampf(flash_t/.07,0.0,1.0)
@@ -613,7 +627,10 @@ func update(dt:float):
 		w.fps_view.ads_blend=ads_blend if cannon_active else 0.0
 		w.fps_view.ads_zoom=_stats.zoom
 	# viewmodel recoil / bob / reload dip / pump rack / ADS pose blend
-	if cannon!=null and cannon.visible and p!=null:
+	if !cannon_active and handling.stow<1. and is_instance_valid(cannon):
+		handling.lower_step(cannon,dt)
+		hands.pose_hands(cannon,0.,0.,0.,0.,0.,handling)
+	if cannon_active and cannon!=null and cannon.visible and p!=null:
 		var aim_ease:float=ads_blend*ads_blend*(3.0-2.0*ads_blend)
 		var speed:float=Vector2(p.velocity.x,p.velocity.z).length() if !p.inside else 0.0
 		bob_t+=dt*(1.4+speed*1.35)
@@ -621,7 +638,7 @@ func update(dt:float):
 		var bob:Vector3=Vector3(sin(bob_t*.5)*.0045*amp,absf(sin(bob_t))*.0050*amp,0.0)*(1.0-aim_ease*.78)
 		bob+=Vector3(0.0,sin(bob_t*.35)*.0012*(1.0-aim_ease*.7),0.0)
 		draw_progress=move_toward(draw_progress,1.,dt*6.4)
-		var draw_down=1.-smoothstep(0.,1.,draw_progress)
+		var draw_down=1.-smoothstep(0.,.94,draw_progress)
 		if rig.bellows:rig.bellows.scale.z=1.-compression*.67
 		if weapon_id==30 and parts.head=="fries":rig.head.rotation.z=aim_ease*PI*.5
 		var k:float=recoil
@@ -642,15 +659,16 @@ func update(dt:float):
 		sway=(sway*exp(-dt*15.)+motion*.24).limit_length(.045)
 		var running=p.running and speed>4. and cooldown<=0. and !reloading and !charging and bash_age>=BASH_RECOVER
 		sprint_blend=move_toward(sprint_blend,1. if running else 0.,dt*(5. if running else 12.))
-		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(0,k*.023,k*.093)
-		var hip_rot:Vector3=cannon_base_rot+Vector3(k*.152,k*.035,k*.075)
+		var slide=k if weapon_id<37 else 0.
+		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(0,slide*.023,slide*.093)
+		var hip_rot:Vector3=cannon_base_rot+Vector3(slide*.152,slide*.035,slide*.075)
 		hip_pos+=Vector3(sway.x,-sway.y,0.)*.42+Vector3(-.032,-.041,.021)*sprint_blend
 		hip_rot+=Vector3(-sway.y,-sway.x,-sway.x*.65)+Vector3(-.15,.16,.19)*sprint_blend
 		var ads_bob:Vector3=Vector3(sin(bob_t*.5)*.0010*amp,absf(sin(bob_t))*.0012*amp,0.0)*(1.0-aim_ease*.5)
-		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,k*.012-reload_arc*.10,k*.052)
-		var ads_r:Vector3=ads_rot+Vector3(k*.075-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
+		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,slide*.012-reload_arc*.10,slide*.052)
+		var ads_r:Vector3=ads_rot+Vector3(slide*.075-reload_arc*.36,-reload_arc*.10,slide*.018+reload_arc*.22)
 		var settle=sin(PI*smoothstep(.54,1.,draw_progress))
-		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(0,-.37,.065)*draw_down+Vector3(0,.012*settle,0.)
+		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(.084,-.54,.065)*draw_down+Vector3(0,.012*settle,0.)
 		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)+Vector3(-.64,0,.18)*draw_down+Vector3(.036*settle,0,-.045*settle)
 		if weapon_id>=37:handling.rise(cannon,k,aim_ease)
 		if reloading:handling.pose(self,u)
@@ -667,6 +685,7 @@ func update(dt:float):
 			cannon.position+=Vector3(-.019*obstruction,-landing*.033-.039*obstruction,.068*obstruction)*duck
 			cannon.rotation+=Vector3(-obstruction*.56-landing*.13,obstruction*.13,.17*obstruction)*duck
 		if bash_age<BASH_RECOVER:_swing_pose()
+		elif !reloading:handling.hand_target=null
 		if pump_node!=null:
 			var pa:float=0.0
 			if pump_t>0.0:pa=sin(clampf(1.0-pump_t/PUMP_TIME,0.0,1.0)*PI)
@@ -719,7 +738,7 @@ func fire(p,pressure:=1.0) -> bool:
 	if muzzle_flash:
 		muzzle_flash.visible=true
 		muzzle_flash.get_child(0).material_override.albedo_color.a=.73
-	if muzzle_light:muzzle_light.light_energy=2.6
+	if muzzle_light:muzzle_light.light_energy=1.8 if jets else 2.6
 	if st.pump:pump_t=PUMP_TIME
 	if volley>=1:ammo_in_mag-=volley
 	if w.fps_view!=null and w.fps_view.has_method("kick"):
@@ -732,6 +751,10 @@ func fire(p,pressure:=1.0) -> bool:
 	if weapon_id>=37:
 		shot_serial=(shot_serial+1)%256
 		bloom=minf(1.5,bloom+kick*.55)
+		var line=PhysicsRayQueryParameters3D.create(origin,origin+base_dir*10.,ink.MASK)
+		var point=w.get_world_3d().direct_space_state.intersect_ray(line).get("position",line.to)
+		var tip=Vector3(0.,rig.get("muzzle_y",.028),muzzle_z)
+		jets.emit(cannon,tip,rig.spinner,weapon_id,Color(PaintRig.TINT[ink.ammo]),point,ads_blend>.6,shot_serial)
 		ink.shoot(self,p,origin,base_dir,ads_blend>.8)
 		if w.fps_view:w.fps_view.shot_pulse(kick)
 		w.ui.cannon_fire_pulse()
