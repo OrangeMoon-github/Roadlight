@@ -204,8 +204,7 @@ func _build_cannon():
 	rig=PaintRig.build(cannon,weapon_id,ink.active_mod,ink.ammo) if weapon_id>=37 else WeaponModel.build(cannon,parts.barrel,parts.body,parts.mag,parts)
 	hands=preload("res://scripts/Courier.gd").new()
 	hands.accent="da6736" if w.multiplayer.get_unique_id()==1 else "278d91"
-	hands.make_hands(cannon,Parts.DEFAULTS if weapon_id>=37 else parts)
-	if weapon_id in [37,38]:hands.sport_mag=rig.mag
+	hands.make_hands(cannon,Parts.DEFAULTS if weapon_id>=37 else parts,rig.mag if rig.has("pod") else null)
 	var info=rig
 	drum_phase=0.
 	drum_goal=0.
@@ -219,7 +218,8 @@ func _build_cannon():
 	var sy=float(info.get("sight_y",ADS_SIGHT_Y))
 	ads_pos=Vector3(0.0,-sy*CANNON_SCALE,-0.39)
 	# muzzle flash + light
-	muzzle_flash=G.group(cannon,Vector3(0,.028,muzzle_z))
+	var muzzle_y=info.get("muzzle_y",.028)
+	muzzle_flash=G.group(cannon,Vector3(0,muzzle_y,muzzle_z))
 	var fm=StandardMaterial3D.new()
 	fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.albedo_color=Color("aefbff" if parts.barrel=="arc" else "ffd27a")
@@ -243,7 +243,7 @@ func _build_cannon():
 	muzzle_light.light_color=fm.emission
 	muzzle_light.light_energy=0.0
 	muzzle_light.omni_range=4.5
-	muzzle_light.position=Vector3(0,.028,muzzle_z-.08)
+	muzzle_light.position=Vector3(0,muzzle_y,muzzle_z-.08)
 	cannon.add_child(muzzle_light)
 	# subtle viewmodel-only fill light (light cull mask 2 = weapon layer only; never lights the world)
 	var fill=OmniLight3D.new()

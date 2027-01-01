@@ -116,7 +116,8 @@ func _sleeve(parent,side,detail):
 		needles.append(pointer)
 	return anchor
 
-func make_hands(root,parts):
+func make_hands(root,parts,feed=null):
+	sport_mag=feed
 	# The stock hand wraps around the grip. The other palm cups the actual
 	# barrel/rail; finger arcs run under the shroud and turn up its far side.
 	glove=G.group(root,Vector3(0,-.163,.193 if parts.barrel=="tide" else .14))
@@ -143,7 +144,7 @@ func make_hands(root,parts):
 		z=-.41
 		r=.06
 	if wide and !tube:r=.096
-	support=Vector3(0,y,z)
+	support=Vector3(0,-.029,-.342) if sport_mag else Vector3(0,y,z)
 	cradle=G.group(root,support)
 	cradle.name="SupportHand"
 	G.part(cradle,Vector3(-r-.025,-.021,.008),Vector3(.068,.101,.146),PALM,"hide",.033)
@@ -171,10 +172,10 @@ func pose_hands(root,kick,rack,reload_arc,eject,seat):
 	if sport_mag and reload_arc>0.:
 		# The palm moves to the floorplate before extraction. Follow the
 		# actual cassette transform until the latch seats a fresh magazine.
-		var point=sport_mag.transform*Vector3(0,-.204,-.118)
+		var point=sport_mag.transform*sport_mag.get_meta("palm")
 		var grip=smoothstep(.06,.88,reload_arc)
 		cradle.position=(support+Vector3(-.106,-.08,0.)*sin(grip*PI)).lerp(point,grip)
-		cradle.rotation=(sport_mag.rotation+Vector3(.13,0.,0.))*grip
+		cradle.rotation=(sport_mag.rotation+Vector3(sport_mag.get_meta("tilt"),0.,0.))*grip
 	var left=cradle.transform*Vector3(-.083,-.031,.043)
 	var right=glove.transform*Vector3(.064,-.033,.071)
 	# The elbows are camera-relative, so a canted barrel doesn't rotate

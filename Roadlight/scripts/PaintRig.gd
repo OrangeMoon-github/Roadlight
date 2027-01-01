@@ -158,17 +158,17 @@ static func icon(id):
 	</g></svg>"""%[185-int(f[9]*175),int(f[9]*175)+32,63 if id in [39,41] else 39,f[8],f[8]]
 	if id in [37,38]:
 		svg="""<svg width="480" height="320" xmlns="http://www.w3.org/2000/svg">
-		<g stroke="#101923" stroke-linejoin="round" stroke-width="7">
-		<path d="M304 134L407 103L445 120L439 173L412 165L361 115L330 150Z" fill="none" stroke="#606973" stroke-width="13"/>
-		<path fill="#323d45" d="M20 111H310V149L337 233L300 232L274 174H235V148H157V135H20Z"/>
-		<path fill="none" d="M53 117L93 161H150L179 126M300 147L335 156L412 121" stroke-width="12" stroke="#8d9191"/>
-		<path fill="#394757" d="M176 136H229L213 220H157Z"/>
-		<path fill="#151e29" d="M151 208L216 216V231L149 223ZM209 107V69H232V107Z"/>
-		<path fill="%s" d="M69 109L170 112L188 91H298L316 108L405 106L413 121H311L295 135H231V154H165V124H70ZM410 115L445 116V174H426Z"/>
-		<path d="M25 112V133M160 218L193 222" stroke="#ed8339" stroke-width="10"/>
-		<circle cx="300" cy="135" r="15" fill="#fff0cb"/>
-		<path d="M289 104H267M246 144H279"/>
-		<path d="M179 196L186 166M196 198L203 168" stroke="#%s" stroke-width="12" stroke-dasharray="11 7"/>
-		</g></svg>"""%["#c6b18e" if id==37 else "#82998d",f[8]]
+		<g stroke="#14171d" stroke-linejoin="round" stroke-width="6">
+		<path d="M17 120H151V141H17Z M96 101H153V114H96Z" fill="#666870"/>
+		<path d="M15 117H48V144H15Z M84 111H96V143H84Z" fill="#33343c"/>
+		<path d="M295 130H447V190H428L363 146H295Z" fill="none" stroke-width="14" stroke="#545863"/>
+		<path d="M107 112H178L203 94H294L341 127L343 150L314 155L342 229L303 238L275 160H117Z" fill="#41444c"/>
+		<path d="M187 156Q182 203 153 %dL193 %dQ214 207 219 156Z" fill="#525660"/>
+		<path d="M226 157V181H284L268 156M219 86V105M274 86V105" fill="none"/>
+		<rect x="189" y="48" rx="16" width="126" height="43" fill="#41444c"/>
+		<path d="M198 65H304M113 130H147M154 130H172M303 237L330 232M254 159L260 173" stroke="#ff712d"/>
+		<path d="M201 117H237M364 132H425" stroke="#a5a7af" stroke-width="12"/>
+		<path d="M203 178L189 222" stroke="#%s" stroke-width="5" stroke-dasharray="5 5"/>
+		</g></svg>"""%[244 if id==37 else 220,265 if id==37 else 236,f[8]]
 	if img.load_svg_from_string(svg)==OK:return ImageTexture.create_from_image(img)
 	return null

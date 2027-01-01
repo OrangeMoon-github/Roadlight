@@ -799,6 +799,7 @@ func act(p,action,cell):
 		if expedition!=null:expedition.player_reroll(p)
 		return
 	if expedition!=null and expedition.active_run() and expedition.phase!=expedition.COMBAT:return
+	if p.held>=Gun.Wreck.FIRST_ID and action=="use":return
 	if action=="scan":
 		if expedition!=null and expedition.active_run():expedition.player_action(p,"scan",cell)
 		return

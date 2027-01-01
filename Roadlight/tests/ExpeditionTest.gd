@@ -1043,6 +1043,16 @@ func check_paint():
 		c.reloading=false
 		c.ammo_in_mag=c.stats().capacity
 		var rounds=c.ammo_in_mag
+		if id in [37,38]:
+			var mount=c.rig.pod
+			var clear=true
+			for piece in mount.find_children("*","MeshInstance3D",true,false):
+				var xform=c.cannon.global_transform.affine_inverse()*piece.global_transform
+				for j in 8:
+					var pt=xform*piece.get_aabb().get_endpoint(j)
+					if pt.x<.040 and pt.y>c.rig.sight_y-.028:clear=false
+			check(is_equal_approx(mount.rotation.z,-PI*.25) and clear,"45 degree pod clears sight aperture %d"%id)
+			check(c.hands.sport_mag==c.rig.mag and c.rig.mag.has_meta("palm"),"reload follows curved cassette %d"%id)
 		check(c.fire(p) and !c.fire(p) and c.ammo_in_mag==rounds-1,"one charge per trigger + cadence %d"%id)
 		check(preload("res://scripts/Tablet.gd").read_icon("",id)!=null,"inventory icon %d"%id)
 		if id!=37:

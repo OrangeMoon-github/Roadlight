@@ -85,7 +85,7 @@ static func detach(c,part,outward):
 	part.hide()
 	for flow in copy.find_children("Exhaust","Node3D",true,false):flow.hide()
 	for mesh in copy.find_children("*","MeshInstance3D",true,false):mesh.material_overlay=null
-	var chunk=RigidBody3D.new()
+	var chunk=RigidBody3D.new() if NetworkManager.online else preload("res://scripts/WreckPart.gd").new()
 	chunk.collision_layer=0
 	chunk.collision_mask=Lob.SOLIDS
 	var hull=CollisionShape3D.new()
@@ -100,11 +100,17 @@ static func detach(c,part,outward):
 	c.w.call_deferred("add_child",chunk)
 	c.debris.append(chunk)
 	c.debris=c.debris.filter(func(x):return is_instance_valid(x))
-	if c.debris.size()>24:c.debris.pop_front().queue_free()
-	var fade=c.w.get_tree().create_tween().bind_node(chunk)
-	fade.tween_interval(2.81)
-	fade.tween_property(copy,"scale",Vector3.ONE*.001,.39).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	fade.tween_callback(chunk.queue_free)
+	if c.debris.size()>24:
+		for old in c.debris:
+			if old.get_meta("holder",0):continue
+			c.debris.erase(old)
+			old.queue_free()
+			break
+	if NetworkManager.online:
+		var fade=c.w.get_tree().create_tween().bind_node(chunk)
+		fade.tween_interval(2.81)
+		fade.tween_property(copy,"scale",Vector3.ONE*.001,.39).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		fade.tween_callback(chunk.queue_free)
 	c.impact_fx(pose.origin,22.,false,outward)
 
 static func explode(c,e):

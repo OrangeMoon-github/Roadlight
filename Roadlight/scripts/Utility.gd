@@ -357,6 +357,7 @@ func equip(p,k):
 	if w.combat and p==w.combat.local_player():
 		if k in p.life.GUNS:w.combat.switch_to(k)
 		w.combat.set_cannon(k in p.life.GUNS)
+		if k==5:w.combat.exp_manual_stow=true
 	p.pin_a=-1
 	p.plan=-1
 	p.spin=false

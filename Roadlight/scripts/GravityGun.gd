@@ -2,15 +2,20 @@ extends RefCounted
 const G=preload("res://scripts/Geo.gd")
 const DOOR=256
 const PROPS=260
+const Wreck=preload("res://scripts/WreckPart.gd")
 
 static func resolve(p,goods):
 	if p.held in goods:return goods[p.held]
 	if p.held in [DOOR,DOOR+1]:return p.car.doors[p.held-DOOR]
+	if p.held>=Wreck.FIRST_ID:
+		for part in p.get_parent().combat.debris:
+			if is_instance_valid(part) and part.get_meta("pid",-1)==p.held:return part
+		return null
 	return p.get_parent().props.bodies.get(p.held)
 
 static func pick(p):
 	if !p.life.has_kind(5) or p.wire_tool or p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
-	var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*8.5,G.INTERACT_MASK|G.SECURED_LAYER)
+	var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*8.5,G.INTERACT_MASK|G.SECURED_LAYER|Wreck.PICK_LAYER)
 	var hit=p.get_world_3d().direct_space_state.intersect_ray(ray)
 	if !hit:return {}
 	var b=hit.collider
@@ -26,6 +31,7 @@ static func grab(p):
 	if p.held>=0:return false
 	var hit=pick(p)
 	if !hit:return false
+	if hit.body is Wreck:hit.body.lift()
 	p.held=hit.id
 	p.pin=hit.body.to_local(hit.point)
 	p.turn=0
@@ -38,6 +44,7 @@ static func grab(p):
 	p.add_collision_exception_with(hit.body)
 	hit.body.gravity_scale=0
 	hit.body.sleeping=false
+	if hit.body is Wreck:p.reach=minf(p.reach,2.3)
 	if p.held<DOOR:p.reach=1.04 if p.inside else 2.16
 	return true
 
@@ -60,7 +67,7 @@ static func pull(player,goods,dt):
 		return
 	var pin=body.to_global(player.pin)
 	# Give a rapidly swinging leaf a little grace when the handle passes a jamb.
-	var ray=PhysicsRayQueryParameters3D.create(player.eye(),pin,G.INTERACT_MASK|G.SECURED_LAYER)
+	var ray=PhysicsRayQueryParameters3D.create(player.eye(),pin,G.INTERACT_MASK|G.SECURED_LAYER|Wreck.PICK_LAYER)
 	var hit=player.get_world_3d().direct_space_state.intersect_ray(ray)
 	var door=player.held in [DOOR,DOOR+1]
 	var hidden=hit and hit.collider!=body
@@ -136,6 +143,7 @@ static func release(player,goods,launch):
 		body.set_meta("released",Engine.get_physics_frames())
 		if launch:
 			var velocity=player.aim()*clampf(18.-body.mass*.67,6.,16.)+Vector3.UP*2.5
+			if body is Wreck:body.toss(player.peer,velocity)
 			body.apply_central_impulse((velocity-body.linear_velocity)*body.mass)
 	player.held=-1
 	player.pin=Vector3.ZERO

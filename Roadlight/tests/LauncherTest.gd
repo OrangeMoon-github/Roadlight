@@ -177,6 +177,7 @@ func _ready():
 		c.enemies[2].dead=true
 		c._arena_update_keep(3.,p)
 		check(c.enemies.back().tactics.kind=="lobber" and c.alive_enemies()==4,"respawn preserves missing role")
+		await throw_test(c,p)
 		c.exit_arena()
 		check(c.parts==saved and c.ammo_in_mag==2,"leaving arena restores road build and ammo")
 	else:check(false,"enter arena")
@@ -258,3 +259,31 @@ func head_test(w,p,c):
 	jet._handle_impact(null,nearby.global_position+Vector3.UP*.4,Vector3.UP)
 	jet._handle_impact(null,nearby.global_position+Vector3.UP*.4,Vector3.UP)
 	check(jet.vented and nearby.pending_impulses.size()==count+1,"steam impulse once per projectile")
+
+func throw_test(c,p):
+	var gun=preload("res://scripts/GravityGun.gd")
+	var w=c.w
+	c.ink.show_menu(c)
+	var key=InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_G
+	c.ink.input(c,p,key)
+	check(!c.cannon_active and p.life.has_kind(5),"rack equips a physical gravity tool offline")
+	var victim=c.enemies[0]
+	victim.freeze=true
+	victim.set_physics_process(false)
+	var previous=victim.hp
+	victim.break_side(false,Vector3.FORWARD)
+	await tick(3)
+	var part=c.debris.back()
+	var forward=p.aim()
+	part.global_position=p.eye()+forward*1.7
+	part.linear_velocity=Vector3.ZERO
+	part.angular_velocity=Vector3.ZERO
+	victim.global_position=p.eye()+forward*4.4+Vector3.UP*.18
+	await tick(2)
+	check(gun.grab(p) and gun.resolve(p,w.cargo.goods)==part,"gravity ray picks up detached robot arm")
+	gun.release(p,w.cargo.goods,true)
+	await tick(24)
+	check(victim.hp<previous and part.thrower==0 and p.held<0,"throw deals one physical impact then disarms")
+	c.set_cannon(true)

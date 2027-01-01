@@ -107,6 +107,7 @@ func show_menu(c):
 		menu.offset_bottom=135.
 	var f=Rig.Frames[frame]
 	menu.text="整备架    /    %02d    ·    05\n‹    %s    ›\n%d 发   ·   %d RPM   ·   %d × %d 格\n↑    %s    ↓\n%s\n← → 选枪    ↑ ↓ 改装    Enter 领取并收藏    J 关闭"%[frame-36,f[0],f[1],f[2],c.local_player().life.SIZES[frame].x,2,Rig.MODS[valve],Rig.DETAILS[valve]]
+	if !NetworkManager.online:menu.text+="\nG  领取重力枪 · 可投掷机器人残件"
 	menu.show()
 
 func input(c,p,e):
@@ -119,6 +120,14 @@ func input(c,p,e):
 				frame=37+posmod(frame-37+(1 if e.keycode==KEY_RIGHT else -1),5)
 				valve=p.life.valves[frame-37]
 			KEY_UP,KEY_DOWN:valve=posmod(valve+(1 if e.keycode==KEY_DOWN else -1),8)
+			KEY_G:
+				if !NetworkManager.online and at_rack(c,p):
+					if p.life.has_kind(5) or p.life.add(5):
+						c.w.utility.equip(p,5)
+						c.w.note(p,"重力枪 · 左键牵引残件，右键投掷")
+					else:c.w.note(p,"重力枪需要 2 × 2 空位")
+				menu.hide()
+				return true
 			KEY_ENTER,KEY_KP_ENTER:
 				c.w.issue("fit_paint",(frame-37)*8+valve)
 				if !c.w.multiplayer.is_server():
