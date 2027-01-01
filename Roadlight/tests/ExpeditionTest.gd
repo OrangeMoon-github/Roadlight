@@ -1044,6 +1044,8 @@ func check_paint():
 		c.ammo_in_mag=c.stats().capacity
 		var rounds=c.ammo_in_mag
 		if id in [37,38]:
+			var shell=c.rig.mag.get_node("MagazineShell")
+			check(shell.get_aabb().size.x<=.041 and !c.rig.has("needle"),"slim cassette and gauge-free paint frame %d"%id)
 			var mount=c.rig.pod
 			var clear=true
 			for piece in mount.find_children("*","MeshInstance3D",true,false):

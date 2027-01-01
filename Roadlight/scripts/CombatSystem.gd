@@ -622,7 +622,8 @@ func update(dt:float):
 		var k:float=recoil
 		drum_phase=lerpf(drum_phase,drum_goal,1.-exp(-dt*24.))
 		rig.rotor.rotation.x=drum_phase
-		rig.needle.rotation.z=lerpf(rig.needle.rotation.z,1.9-3.8*ammo_in_mag/float(_stats.capacity),1.-exp(-dt*18.))
+		if rig.get("needle"):
+			rig.needle.rotation.z=lerpf(rig.needle.rotation.z,1.9-3.8*ammo_in_mag/float(_stats.capacity),1.-exp(-dt*18.))
 		for i in rig.rounds.size():rig.rounds[i].visible=i<ammo_in_mag
 		for i in rig.feeds.size():rig.feeds[i].visible=i<ammo_in_mag
 		w.ui.set_hip_reticle_radius(clampf(22.+float(_stats.spread)*240.*(.82 if p.crouched else 1.)+10.*bloom+speed*.9,22.,52.))

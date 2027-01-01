@@ -159,16 +159,16 @@ static func icon(id):
 	if id in [37,38]:
 		svg="""<svg width="480" height="320" xmlns="http://www.w3.org/2000/svg">
 		<g stroke="#14171d" stroke-linejoin="round" stroke-width="6">
-		<path d="M17 120H151V141H17Z M96 101H153V114H96Z" fill="#666870"/>
+		<path d="M17 124H151V137H17Z M96 101H153V114H96Z" fill="#666870"/>
 		<path d="M15 117H48V144H15Z M84 111H96V143H84Z" fill="#33343c"/>
 		<path d="M295 130H447V190H428L363 146H295Z" fill="none" stroke-width="14" stroke="#545863"/>
 		<path d="M107 112H178L203 94H294L341 127L343 150L314 155L342 229L303 238L275 160H117Z" fill="#41444c"/>
-		<path d="M187 156Q182 203 153 %dL193 %dQ214 207 219 156Z" fill="#525660"/>
+		<path d="M192 156Q190 196 171 %dL196 %dQ214 206 216 156Z" fill="#525660"/>
 		<path d="M226 157V181H284L268 156M219 86V105M274 86V105" fill="none"/>
-		<rect x="189" y="48" rx="16" width="126" height="43" fill="#41444c"/>
-		<path d="M198 65H304M113 130H147M154 130H172M303 237L330 232M254 159L260 173" stroke="#ff712d"/>
+		<rect x="193" y="56" rx="14" width="118" height="34" fill="#41444c"/>
+		<path d="M204 68H300M113 130H147M154 130H172M303 237L330 232M254 159L260 173" stroke="#ff712d"/>
 		<path d="M201 117H237M364 132H425" stroke="#a5a7af" stroke-width="12"/>
-		<path d="M203 178L189 222" stroke="#%s" stroke-width="5" stroke-dasharray="5 5"/>
-		</g></svg>"""%[244 if id==37 else 220,265 if id==37 else 236,f[8]]
+		<path d="M204 177L194 211" stroke="#%s" stroke-width="5" stroke-dasharray="5 5"/>
+		</g></svg>"""%[232 if id==37 else 213,245 if id==37 else 226,f[8]]
 	if img.load_svg_from_string(svg)==OK:return ImageTexture.create_from_image(img)
 	return null

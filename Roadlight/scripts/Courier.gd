@@ -121,6 +121,8 @@ func make_hands(root,parts,feed=null):
 	# The stock hand wraps around the grip. The other palm cups the actual
 	# barrel/rail; finger arcs run under the shroud and turn up its far side.
 	glove=G.group(root,Vector3(0,-.163,.193 if parts.barrel=="tide" else .14))
+	if sport_mag:
+		glove.position=Vector3(-.004,-.151,.113)
 	glove.name="TriggerHand"
 	glove.rotation.x=-.22
 	G.part(glove,Vector3(.057,0,.021),Vector3(.058,.125,.113),PALM,"hide",.026)
@@ -128,6 +130,18 @@ func make_hands(root,parts,feed=null):
 	for i in 4:
 		var joint=G.group(glove,Vector3(.053,.042-i*.028,-.011))
 		if i==0:trigger=joint
+		if sport_mag:
+			# The fingertips turn around the front edge, then lie along
+			# the near side of the narrow grip. Keep the index independent.
+			var end=Vector3(-.09,-.003,-.032+i*.006)
+			var arc=[Vector3.ZERO,Vector3(-.004,0,-.035),Vector3(-.017,0,-.061),Vector3(-.052,0,-.069),Vector3(-.078,0,-.061),end]
+			if i==0:
+				end=Vector3(-.068,.036,-.108)
+				arc=[Vector3.ZERO,Vector3(0,.014,-.034),Vector3(-.006,.033,-.071),Vector3(-.029,.036,-.105),end]
+			_piping(joint,arc,.013,INK)
+			G.oval(joint,end,Vector3.ONE*.026,INK)
+			if i!=0:G.part(joint,Vector3(-.088,0,-.042+i*.004),Vector3(.012,.019,.02),LEATHER,"hide",.005)
+			continue
 		var tip=-.103 if i==0 else -.052
 		_piping(joint,[Vector3.ZERO,Vector3(.004,0,tip+.022),Vector3(-.017,0,tip),Vector3(-.049,0,tip-.006),Vector3(-.073,0,tip+.004)],.014,INK)
 		G.part(joint,Vector3(.013,0,-.019),Vector3(.014,.022,.036),LEATHER,"hide",.006)
@@ -144,7 +158,8 @@ func make_hands(root,parts,feed=null):
 		z=-.41
 		r=.06
 	if wide and !tube:r=.096
-	support=Vector3(0,-.029,-.342) if sport_mag else Vector3(0,y,z)
+	if sport_mag:r=.032
+	support=Vector3(0,-.024,-.342) if sport_mag else Vector3(0,y,z)
 	cradle=G.group(root,support)
 	cradle.name="SupportHand"
 	G.part(cradle,Vector3(-r-.025,-.021,.008),Vector3(.068,.101,.146),PALM,"hide",.033)
@@ -155,10 +170,11 @@ func make_hands(root,parts,feed=null):
 		_piping(finger,[Vector3(-r-.033,-.024,0),Vector3(-r*.91,-depth,0),Vector3(-.011,-depth-.008,0),Vector3(r*.65,-depth,0),Vector3(r+.009,-.022,0),Vector3(r+.009,.016-i*.005,0)],.015,INK)
 		G.oval(finger,Vector3(r+.009,.016-i*.005,0),Vector3(.03,.033,.03),INK)
 		G.part(finger,Vector3(-r-.06,-.017,0),Vector3(.016,.049,.024),GOLD if i==0 else BLUE,"hide",.007)
-	_piping(cradle,[Vector3(-r-.028,-.005,.051),Vector3(-r-.035,.038,.032),Vector3(-r-.033,.062,-.008),Vector3(-r-.033,.064,-.063)],.021,LEATHER)
-	G.oval(cradle,Vector3(-r-.033,.064,-.064),Vector3(.043,.044,.045),INK)
+	var thumb=.032 if sport_mag else .064
+	_piping(cradle,[Vector3(-r-.028,-.005,.051),Vector3(-r-.035,thumb*.59,.032),Vector3(-r-.033,thumb-.002,-.008),Vector3(-r-.033,thumb,-.063)],.021,LEATHER)
+	G.oval(cradle,Vector3(-r-.033,thumb,-.064),Vector3(.043,.044,.045),INK)
 	for i in 3:
-		G.part(cradle,Vector3(-r-.054,.063,-.016-i*.012),Vector3(.006,.024,.006),IVORY,"hide",.002)
+		G.part(cradle,Vector3(-r-.054,thumb-.001,-.016-i*.012),Vector3(.006,.024,.006),IVORY,"hide",.002)
 	for side in [-1,1]:
 		sleeves.append(_sleeve(root,side,true))
 	for group in [glove,cradle,sleeves[0],sleeves[1]]:_layer(group,true)
@@ -176,7 +192,7 @@ func pose_hands(root,kick,rack,reload_arc,eject,seat):
 		var grip=smoothstep(.06,.88,reload_arc)
 		cradle.position=(support+Vector3(-.106,-.08,0.)*sin(grip*PI)).lerp(point,grip)
 		cradle.rotation=(sport_mag.rotation+Vector3(sport_mag.get_meta("tilt"),0.,0.))*grip
-	var left=cradle.transform*Vector3(-.083,-.031,.043)
+	var left=cradle.transform*Vector3(-.069 if sport_mag else -.083,-.031,.043)
 	var right=glove.transform*Vector3(.064,-.033,.071)
 	# The elbows are camera-relative, so a canted barrel doesn't rotate
 	# the entire arm rigidly. Keep the proximal ends below the frustum.

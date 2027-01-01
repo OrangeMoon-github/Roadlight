@@ -95,9 +95,9 @@ static func build(root,tint,compact,mod):
 	receiver(root,slide,mod)
 	var pod=hopper(root,compact)
 	var indicator=magazine(mag,tint,compact)
-	var needle=sights(root)
+	sights(root)
 	return {"action":{},"head":null,"bellows":null,"rounds":[],"feeds":[],
-		"mag":mag,"needle":needle,"rotor":G.group(mag),"stock":stock,
+		"mag":mag,"rotor":G.group(mag),"stock":stock,
 		"muzzle_z":-.633 if compact else -.763,"pump_node":null,"sight_y":.104,
 		"spinner":G.group(root),"bolt":slide,"fluid":indicator[0],"leds":indicator[1],
 		"pod":pod,"muzzle_y":0.}
@@ -106,39 +106,43 @@ static func shoulder(node,compact):
 	if compact:
 		node.scale.z=.73
 		node.position.z=.04
-	panel(node,[154,511,600,504,609,584,439,585,412,603,197,598,160,631],0,.059,DARK,.006)
-	panel(node,[152,501,172,501,180,557,216,578,204,718,229,746,211,774,155,776],0,.064,INK,.006,"hide")
-	panel(node,[164,575,361,575,325,600,242,639,200,652,167,647],0,.058,DARK,.006)
-	panel(node,[173,737,220,729,364,616,389,579,489,575,427,622,397,624,230,757,215,777,177,777],0,.05,DARK,.006)
-	panel(node,[124,505,135,496,162,497,168,527,178,751,165,784,135,785],0,.081,INK,.006,"rubber")
-	panel(node,[209,509,221,495,496,495,464,547,442,556,199,557],0,.079,EDGE,.007,"hide")
+	panel(node,[154,511,600,504,609,584,439,585,412,603,197,598,160,631],0,.04,DARK,.006)
+	panel(node,[152,501,172,501,180,557,216,578,204,718,229,746,211,774,155,776],0,.042,INK,.006,"hide")
+	panel(node,[164,575,361,575,325,600,242,639,200,652,167,647],0,.038,DARK,.006)
+	panel(node,[173,737,220,729,364,616,389,579,489,575,427,622,397,624,230,757,215,777,177,777],0,.032,DARK,.006)
+	panel(node,[124,505,135,496,162,497,168,527,178,751,165,784,135,785],0,.051,INK,.006,"rubber")
+	panel(node,[209,509,221,495,496,495,464,547,442,556,199,557],0,.053,"505058",.007,"hide")
 	for s in [-1,1]:
-		panel(node,[499,517,581,517,581,541,557,541,551,564,455,564],s*.03,.005,CARBON,.002)
-		panel(node,[252,710,371,617,380,619,259,716],s*.025,.003,INK,.001)
+		panel(node,[499,517,581,517,581,541,557,541,551,564,455,564],s*.020,.004,CARBON,.002)
+		panel(node,[252,710,371,617,380,619,259,716],s*.016,.003,INK,.001)
+		panel(node,[226,536,235,518,464,518,448,536],s*.026,.002,"424249",.0008,"rubber")
+		pin(node,s,544,532,.022,.004)
 		for i in 3:
-			G.part(node,Vector3(s*.030,-.036,.274+.053*i),Vector3(.003,.009,.043),INK,"rubber",.003)
-		M._cyl(node,Vector3(s*.029,-.078,.412),.017,.009,"bore",Vector3(0,0,PI*.5))
-		pin(node,s,211,624,.034,.009)
-		pin(node,s,408,598,.027)
-		pin(node,s,200,749,.027)
+			G.part(node,Vector3(s*.020,-.036,.274+.053*i),Vector3(.003,.009,.043),INK,"rubber",.003)
+		M._cyl(node,Vector3(s*.019,-.078,.412),.017,.009,"bore",Vector3(0,0,PI*.5))
+		pin(node,s,211,624,.024,.007)
+		pin(node,s,408,598,.019)
+		pin(node,s,200,749,.022)
 	for i in 15:
-		G.part(node,Vector3(0,-.005-i*.012,.473-i*.00051),Vector3(.068,.005,.005),CARBON,"rubber",.002)
+		G.part(node,Vector3(0,-.005-i*.012,.473-i*.00051),Vector3(.042,.005,.005),CARBON,"rubber",.002)
 
 static func grip(root):
-	panel(root,[566,546,797,561,780,614,736,702,734,738,695,855,735,889,733,906,539,873,623,686,641,632,613,599,579,582],0,.079,DARK,.01,"hide")
-	panel(root,[549,851,736,890,736,904,712,913,534,875],0,.087,INK,.005,"rubber")
-	panel(root,[570,880,694,904,688,924,558,898],0,.069,ORANGE,.004,"enamel")
+	panel(root,[566,546,797,561,780,614,736,702,720,738,684,855,714,880,710,892,559,860,642,684,651,632,613,599,579,582],0,.055,DARK,.01,"hide")
+	panel(root,[562,850,716,880,717,892,702,899,552,873],0,.061,INK,.005,"rubber")
+	panel(root,[584,877,687,895,683,910,579,891],0,.048,ORANGE,.004,"enamel")
 	panel(root,[741,673,779,605,795,580,813,580,786,614,763,685,843,715,902,705,917,687,916,585,935,583,929,694,911,715,833,726,748,704],0,.028,INK,.0025)
 	panel(root,[848,585,836,610,818,664,827,696,808,682,793,618,811,583],0,.016,ORANGE,.004,"enamel")
 	for s in [-1,1]:
-		panel(root,[585,840,638,724,659,693,721,663,657,793,628,864],s*.039,.004,INK,.002,"rubber")
+		panel(root,[593,835,651,721,672,691,715,669,651,808,633,850],s*.027,.004,INK,.002,"rubber")
+		for i in 7:
+			G.part(root,Vector3(.029*s,-.144-i*.011,.098+.005*i),Vector3(.002,.003,.021),CARBON,"rubber",.0008).rotation.x=.08
 		panel(root,[767,688,787,614,805,592,817,592,794,627,778,682,786,696],s*.015,.003,ORANGE,.001)
 
 static func shroud(node,compact):
 	if compact:
 		node.scale.z=.74
 		node.position.z=-.068
-	G.part(node,Vector3(0,-.011,-.267),Vector3(.076,.067,.052),INK,"alloy",.006)
+	G.part(node,Vector3(0,-.011,-.267),Vector3(.052,.061,.052),INK,"alloy",.006)
 	# Upper and lower silhouettes separate beyond the fore-end.
 	M._cyl(node,Vector3(0,0,-.553),.014,.314,"gunmetal_dark")
 	M._cyl(node,Vector3(0,.034,-.495),.015,.094,"gunmetal_dark")
@@ -156,41 +160,55 @@ static func shroud(node,compact):
 		G.part(node,Vector3(sin(a)*.022,cos(a)*.022,-.697),Vector3(.005,.004,.024),CARBON,"alloy",.001).rotation.z=-a
 	for z in [-.713,-.681,-.758]:M._ring(node,Vector3(0,0,z),.019,.022,"gunmetal_dark")
 	M._cyl(node,Vector3(0,0,-.761),.016,.004,"bore")
-	panel(node,[1177,488,1488,488,1488,571,1301,574,1220,597,1177,591],0,.095,DARK,.009,"hide")
-	G.part(node,Vector3(0,.017,-.375),Vector3(.059,.024,.146),INK,"alloy",.003)
-	panel(node,[1265,425,1479,425,1485,475,1260,475],0,.072,CARBON,.007)
+	panel(node,[1177,488,1488,488,1488,571,1301,574,1220,597,1177,591],0,.06,DARK,.009,"hide")
+	G.part(node,Vector3(0,.017,-.375),Vector3(.044,.024,.146),INK,"alloy",.003)
+	panel(node,[1265,425,1479,425,1485,475,1260,475],0,.048,CARBON,.007)
 	for i in 9:
-		G.part(node,Vector3(0,.057,-.315-i*.015),Vector3(.066,.009,.01),INK,"steel",.002)
-		G.part(node,Vector3(0,-.047,-.335-i*.012),Vector3(.063,.007,.008),INK,"rubber",.002)
+		G.part(node,Vector3(0,.057,-.315-i*.015),Vector3(.045,.009,.01),INK,"steel",.002)
+		G.part(node,Vector3(0,-.047,-.335-i*.012),Vector3(.047,.007,.008),INK,"rubber",.002)
 	for s in [-1,1]:
-		panel(node,[1181,489,1482,489,1482,534,1280,534,1224,519,1181,517],s*.046,.007,"47464f",.003)
+		panel(node,[1181,489,1482,489,1482,534,1280,534,1224,519,1181,517],s*.029,.005,"47464f",.003)
+		pin(node,s,1206,508,.032,.004)
+		pin(node,s,1467,552,.031,.004)
+		for i in 6:
+			G.part(node,Vector3(.030*s,-.030,-.342-i*.014),Vector3(.003,.012,.005),INK,"rubber",.001).rotation.x=-.38
 		for v in [[-.329,.077],[-.411,.048]]:
-			G.part(node,Vector3(s*.048,0,v[0]),Vector3(.012,.02,v[1]+.007),INK,"rubber",.006)
-			G.part(node,Vector3(s*.052,0,v[0]),Vector3(.009,.011,v[1]),ORANGE,"enamel",.004)
-		G.part(node,Vector3(s*.025,.019,-.361),Vector3(.009,.006,.031),ORANGE,"enamel",.002)
-		G.part(node,Vector3(s*.025,.019,-.419),Vector3(.009,.006,.016),ORANGE,"enamel",.002)
+			G.part(node,Vector3(s*.031,0,v[0]),Vector3(.008,.019,v[1]+.007),INK,"rubber",.006)
+			G.part(node,Vector3(s*.034,0,v[0]),Vector3(.006,.009,v[1]),ORANGE,"enamel",.004)
+		G.part(node,Vector3(s*.019,.019,-.361),Vector3(.009,.006,.031),ORANGE,"enamel",.002)
+		G.part(node,Vector3(s*.019,.019,-.419),Vector3(.009,.006,.016),ORANGE,"enamel",.002)
 
 static func receiver(root,slide,mod):
-	panel(root,[594,506,669,483,716,439,1190,430,1265,443,1265,493,1185,496,1169,583,961,587,930,602,678,602,640,579,594,579],0,.094,DARK,.007)
-	panel(root,[636,506,707,443,742,432,1148,432,1174,449,1186,485,966,487,940,508],0,.101,"44434b",.006)
-	panel(root,[665,481,699,453,1141,452,1147,459,977,463,944,481],0,.106,CARBON,.003)
-	panel(root,[598,506,784,505,823,477,964,476,948,520,931,557,932,589,685,589,654,564,601,560],0,.102,CARBON,.004)
-	panel(root,[903,538,967,510,1159,511,1180,527,1168,577,974,577,951,597,925,597],0,.111,"414148",.005)
-	panel(root,[916,588,973,588,959,657,919,655],0,.044,INK,.004)
-	G.part(root,Vector3(0,.052,-.117),Vector3(.066,.01,.33),INK,"steel",.003)
-	for j in 16:G.part(root,Vector3(0,.06,.018-j*.019),Vector3(.07,.01,.013),DARK,"alloy",.002)
+	panel(root,[594,506,669,483,716,439,1190,430,1265,443,1265,493,1185,496,1169,583,961,587,930,602,678,602,640,579,594,579],0,.060,DARK,.007)
+	panel(root,[636,506,707,443,742,432,1148,432,1174,449,1186,485,966,487,940,508],0,.064,"41414a",.006)
+	panel(root,[665,481,699,453,1141,452,1147,459,977,463,944,481],0,.067,CARBON,.003)
+	panel(root,[598,506,784,505,823,477,964,476,948,520,931,557,932,589,685,589,654,564,601,560],0,.065,CARBON,.004)
+	panel(root,[903,538,967,510,1159,511,1180,527,1168,577,974,577,951,597,925,597],0,.071,"414148",.005)
+	panel(root,[916,588,973,588,959,657,919,655],0,.032,INK,.004)
+	G.part(root,Vector3(0,.052,-.117),Vector3(.042,.01,.33),INK,"steel",.003)
+	for j in 16:
+		G.part(root,Vector3(0,.06,.018-j*.019),Vector3(.046,.009,.012),DARK,"alloy",.002)
+	# Recessed spine behind the rail replaces the projecting gauge.
+	panel(root,[602,506,655,472,706,443,745,431,812,431,808,455,749,462,678,496],0,.048,INK,.004)
+	G.part(root,Vector3(0,.055,.044),Vector3(.039,.008,.049),DARK,"steel",.003)
+	for i in 4:
+		G.part(root,Vector3(0,.059,.029+i*.009),Vector3(.029,.002,.003),EDGE,"alloy",.0007)
 	for s in [-1,1]:
-		panel(root,[821,506,849,481,944,481,963,456,1135,456,1138,496,959,501,928,517],s*.052,.005,INK,.002)
-		G.part(slide,Vector3(s*.055,.021,-.154),Vector3(.009,.016,.106),"adaeb0","steel",.004)
-		G.part(root,Vector3(s*.057,.003,-.154),Vector3(.008,.008,.119),INK,"steel",.002)
-		panel(root,[740,516,772,499,930,508,960,524,837,538,764,558,740,546],s*.055,.01,DARK,.004)
-		M._cyl(root,Vector3(s*.059,-.012,.036),.017,.009,"bore",Vector3(0,0,PI*.5))
-		pin(root,s,767,528,.065,.009)
+		panel(root,[728,461,749,450,887,450,877,461],s*.034,.002,INK,.0008)
+		panel(root,[627,522,643,511,717,511,729,522,720,550,668,550],s*.033,.002,"303036",.0009)
+		for j in 4:
+			G.part(root,Vector3(s*.034,-.016,.083+j*.009),Vector3(.003,.014,.004),INK,"alloy",.001).rotation.x=-.39
+		panel(root,[821,506,849,481,944,481,963,456,1135,456,1138,496,959,501,928,517],s*.033,.004,INK,.002)
+		G.part(slide,Vector3(s*.035,.021,-.154),Vector3(.009,.016,.106),"adaeb0","steel",.004)
+		G.part(root,Vector3(s*.036,.003,-.154),Vector3(.008,.008,.119),INK,"steel",.002)
+		panel(root,[740,516,772,499,930,508,960,524,837,538,764,558,740,546],s*.035,.006,DARK,.004)
+		M._cyl(root,Vector3(s*.038,-.012,.036),.012,.006,"bore",Vector3(0,0,PI*.5))
+		pin(root,s,767,528,.042,.006)
 		for pos in [[621,542],[658,523],[718,521],[938,574],[1144,528],[934,644]]:
-			pin(root,s,pos[0],pos[1],.056 if pos[0]>900 and pos[1]<600 else (.023 if pos[1]>600 else .051))
-		G.part(root,Vector3(s*.056,-.032,-.134),Vector3(.006,.016,.031),DARK,"rubber",.003)
+			pin(root,s,pos[0],pos[1],.036 if pos[0]>900 and pos[1]<600 else (.017 if pos[1]>600 else .033))
+		G.part(root,Vector3(s*.036,-.032,-.134),Vector3(.006,.016,.031),DARK,"rubber",.003)
 		for i in 3:
-			G.part(root,Vector3(s*.056,-.03,-.162-.007*i),Vector3(.004,.004,.004),ORANGE if mod&(1<<i) else EDGE,"enamel",.001)
+			G.part(root,Vector3(s*.036,-.03,-.162-.007*i),Vector3(.004,.004,.004),ORANGE if mod&(1<<i) else EDGE,"enamel",.001)
 
 # Cross sections of the hopper run around a rounded rectangle. Using the same
 # profile for the rim and shells keeps the narrow gasket continuous at the ends.
@@ -219,19 +237,19 @@ static func pod_skin(node,sections,finish,material):
 	node.add_child(mesh)
 
 static func hopper(root,compact):
-	var mount=G.group(root,Vector3(.017,.011,0))
+	var mount=G.group(root,Vector3(.012,.009,0))
 	mount.name="OffsetFeed"
 	mount.rotation.z=-PI*.25
-	var pod=G.group(mount,Vector3(0,.141,-.087))
-	if compact:pod.scale.z=.79
+	var pod=G.group(mount,Vector3(0,.126,-.087))
+	pod.scale=Vector3(.78,.83,.76 if compact else .94)
 	for z in [-.166,-.03]:
-		G.part(mount,Vector3(0,.069,z),Vector3(.049,.078,.046),INK,"alloy",.005)
-		G.part(mount,Vector3(0,.093,z),Vector3(.061,.019,.053),CARBON,"alloy",.004)
-		rivet(mount,Vector3(-.031,.092,z))
-		rivet(mount,Vector3(.031,.092,z))
+		G.part(mount,Vector3(0,.056,z),Vector3(.032,.084,.035),INK,"alloy",.005)
+		G.part(mount,Vector3(0,.088,z),Vector3(.041,.014,.044),CARBON,"alloy",.004)
+		rivet(mount,Vector3(-.021,.088,z))
+		rivet(mount,Vector3(.021,.088,z))
 	pod_skin(pod,[[-.041,0,-PI*.5],[-.041,.017,-PI*.5],[-.039,.028,-1.1],[-.033,.037,-.66],[-.025,.042,-.32],[-.016,.043,0],[.009,.043,0]],"292931","alloy")
 	pod_skin(pod,[[.009,.043,0],[.0095,.044,0],[.012,.044,0],[.0125,.043,0]],INK,"rubber")
-	pod_skin(pod,[[.0125,.043,0],[.022,.041,.32],[.032,.035,.8],[.039,.023,1.22],[.041,.014,PI*.5],[.041,0,PI*.5]],"393840","alloy")
+	pod_skin(pod,[[.0125,.043,0],[.022,.041,.32],[.032,.035,.8],[.039,.023,1.22],[.041,.014,PI*.5],[.041,0,PI*.5]],"35353b","enamel")
 	for s in [-1,1]:G.part(pod,Vector3(s*.044,.011,0),Vector3(.0015,.0017,.235),ORANGE,"enamel",.0005)
 	for band in [[.042,.025,.011],[.05,.014,.009],[.056,.018,.007]]:
 		var cap=G.cyl(pod,Vector3(0,band[0],.094),band[1],band[2],INK,1.,32)
@@ -240,41 +258,48 @@ static func hopper(root,compact):
 	return mount
 
 static func magazine(mag,tint,compact):
-	var length=.177 if compact else .248
-	var sweep=.041 if compact else .078
-	var dye=M._std(tint,.03,.3,.18)
+	# The two edges share a taper and a quadratic sweep. Track the actual
+	# curve for the grip anchor, spine ribs, window and toe cap.
+	var length=.155 if compact else .211
+	var sweep=.032 if compact else .058
+	var dye=M._std(tint,.03,.32,.18)
 	var balls=[]
 	var spine=[]
 	for i in 13:
 		var u=i/12.
-		var dr=sweep*(.19*u+.81*u*u)
-		var center=Vector2(-.139-dr,-.043-length*u)
-		var normal=Vector2(length,-sweep*(.19+1.62*u)).normalized()
-		spine.append([center,normal,lerpf(.051,.056,u)])
-	plate(mag,ribbon(spine,0.,1.),0,.075,"303037",.004,"hide")
+		var dr=sweep*(.22*u+.78*u*u)
+		var center=Vector2(-.134-dr,-.044-length*u)
+		var normal=Vector2(length,-sweep*(.22+1.56*u)).normalized()
+		spine.append([center,normal,lerpf(.036,.034,u)])
+	var shell=plate(mag,ribbon(spine,0.,1.),0,.040,"292a31",.004,"alloy")
+	shell.name="MagazineShell"
+	plate(mag,ribbon(spine,0.,1.06,0,2),0,.044,INK,.002,"rubber")
 	for s in [-1,1]:
-		for strip in [-1,1]:
-			plate(mag,ribbon(spine,.83*strip,.065),s*.038,.006,DARK,.0015)
-		for i in range(2,12):
+		plate(mag,ribbon(spine,-.22,.39,2,11),s*.020,.002,DARK,.0008,"rubber")
+		plate(mag,ribbon(spine,-.73,.04,2,11),s*.020,.002,"50515a",.0007,"alloy")
+		plate(mag,ribbon(spine,.51,.152,2,11),s*.020,.003,INK,.001)
+		for i in range(3,11):
 			var v=spine[i]
-			var p=v[0]-v[1]*.049
-			G.part(mag,Vector3(s*.024,p.y,p.x),Vector3(.033,.006,.011),INK,"rubber",.002).rotation.x=-v[1].angle()
-		plate(mag,ribbon(spine,.52,.075,2,10),s*.038,.003,INK,.001)
+			var p=v[0]-v[1]*v[2]*.27
+			G.part(mag,Vector3(s*.021,p.y,p.x),Vector3(.002,.003,.020),CARBON,"rubber",.0007).rotation.x=-v[1].angle()+.12
 		for i in 6:
 			var v=spine[9-i]
-			var p=v[0]+v[1]*v[2]*.52
-			var ball=G.oval(mag,Vector3(.04*s,p.y,p.x),Vector3(.002,.005,.005),tint)
+			var p=v[0]+v[1]*v[2]*.51
+			var ball=G.oval(mag,Vector3(.0216*s,p.y,p.x),Vector3(.002,.0045,.0045),tint)
 			ball.material_override=dye
 			balls.append(ball)
-	# Contact anchor for the palm, just above the shoe.
+			if i%2==0:
+				var tick=p-v[1]*.010
+				G.part(mag,Vector3(s*.021,tick.y,tick.x),Vector3(.0015,.0016,.006),EDGE,"alloy",.0004).rotation.x=-v[1].angle()
 	var grip=spine[10]
 	mag.set_meta("palm",Vector3(0,grip[0].y,grip[0].x))
 	mag.set_meta("tilt",-grip[1].angle())
 	var foot=spine.back()
 	var boot=G.group(mag,Vector3(0,foot[0].y,foot[0].x))
 	boot.rotation.x=-foot[1].angle()
-	G.part(boot,Vector3.ZERO,Vector3(.084,.011,.119),INK,"rubber",.003)
-	var witness=G.part(mag,Vector3(-.039,-.073,-.137),Vector3(.002,.003,.029),EDGE,"enamel",.001)
+	G.part(boot,Vector3.ZERO,Vector3(.046,.012,.077),INK,"rubber",.003)
+	G.part(boot,Vector3(0,-.006,0),Vector3(.039,.003,.062),CARBON,"alloy",.001)
+	var witness=G.part(mag,Vector3(-.023,-.070,-.138),Vector3(.002,.002,.020),EDGE,"enamel",.0007)
 	witness.material_override=dye
 	return [witness,balls]
 
@@ -288,17 +313,9 @@ static func ribbon(spine,offset,width,first=0,last=12):
 	return path
 
 static func sights(root):
-	var dial=G.group(root,Vector3(-.044,.009,.125))
-	dial.rotation.y=-.67
-	var needle=M._instrument(dial,"958466","arc")
-	var face=needle.get_parent()
-	face.position=Vector3.ZERO
-	face.rotation=Vector3.ZERO
-	face.scale=Vector3.ONE*.32
 	var sight=G.group(root,Vector3(0,.104,-.215))
-	G.part(sight,Vector3(0,-.032,0),Vector3(.086,.015,.062),INK,"alloy",.004)
-	M._part(sight,Vector3.ZERO,Vector3(.067,.052,.004),"glass",.002)
+	G.part(sight,Vector3(0,-.032,0),Vector3(.063,.015,.055),INK,"alloy",.004)
+	M._part(sight,Vector3.ZERO,Vector3(.055,.050,.003),"glass",.002)
 	for s in [-1,1]:
-		plate(sight,[-32,-32,-16,8,-6,18,9,17,17,-32],s*.034,.007,INK,.003,"alloy")
+		plate(sight,[-32,-32,-16,8,-6,18,9,17,17,-32],s*.028,.005,INK,.002,"alloy")
 		M._part(sight,Vector3(s*.004,-.003,.003),Vector3(.011,.0025,.002),"hot",.0007,Vector3(0,0,-s*.58))
-	return needle
