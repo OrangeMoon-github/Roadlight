@@ -359,9 +359,18 @@ func run_client():
 	check(!w.combat.ink.surface.stamps.is_empty(),"client sees paint confirmed by host")
 	check(e.district.packets.size()==5,"client receives five lakeside contracts")
 	await wait_until(func():return !w.combat.debris.is_empty(),4000)
-	await tick(12)
+	# The replica initially appears at the detached shoulder. Wait for the
+	# host's placement, then aim just like normal client input (disabled in auto_test).
+	await wait_until(func():return w.combat.debris.any(func(b):return b.global_position.distance_to(p.eye())<2. and b.global_position.distance_to(b.target.origin)<.04),3500)
+	if !w.combat.debris.is_empty():
+		var to_part=p.eye().direction_to(w.combat.debris.back().global_position)
+		w.look=Vector2(atan2(-to_part.x,-to_part.z),asin(to_part.y))
+		w.input_state(p,Vector2.ZERO,w.look,false)
+	var wreck_hit=preload("res://scripts/GravityGun.gd").pick(p)
+	check(wreck_hit.get("id",-1)>=1000000,"client reticle intersects the synced wreck")
 	input.keycode=KEY_E
 	w._unhandled_input(input)
+	check(w.direct_field,"E reaches for wreck directly from weapon")
 	await wait_until(func():return p.held>=1000000,5000)
 	check(p.held>=1000000 and w.combat.debris.any(func(b):return b.get_meta("pid")==p.held and b.get_meta("holder")==p.peer and b.freeze),"client sees own grab of frozen replica")
 	await tick(12)
