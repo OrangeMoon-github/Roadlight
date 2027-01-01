@@ -46,6 +46,7 @@ var torso:Node3D
 var courier=preload("res://scripts/Courier.gd").new()
 var visual_pose=0
 var hauling=false
+var field_active=false
 var crouched=false
 var duck=0.
 var exposure=0.

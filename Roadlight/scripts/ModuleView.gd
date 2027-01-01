@@ -106,6 +106,7 @@ func draw_beam(w,p,hit,dt):
 	var arc=p.gear==rig.WELD
 	var point=w.car.to_global(hit.at)
 	beam.mesh.clear_surfaces()
+	beam.lens.hide()
 	beam.camera=w.camera
 	beam.clock+=dt
 	beam.tint=Color("ffba67" if arc else "77ffce")

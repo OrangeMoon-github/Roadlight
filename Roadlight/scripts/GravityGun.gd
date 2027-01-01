@@ -14,7 +14,7 @@ static func resolve(p,goods):
 	return p.get_parent().props.bodies.get(p.held)
 
 static func pick(p):
-	if !p.life.has_kind(5) or p.wire_tool or p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
+	if p.hauling or !p.life.has_kind(5) or p.wire_tool or p.driving() or p.hammer or p.sleeping or p.climb!=0.:return {}
 	var ray=PhysicsRayQueryParameters3D.create(p.eye(),p.eye()+p.aim()*8.5,G.INTERACT_MASK|G.SECURED_LAYER|Wreck.PICK_LAYER)
 	var hit=p.get_world_3d().direct_space_state.intersect_ray(ray)
 	if !hit:return {}

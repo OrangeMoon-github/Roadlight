@@ -74,7 +74,7 @@ func run_host():
 		if id!=1:p2=w.players[id]
 	check(p1!=null and p2!=null and p1.driving() and p1.inside and p2.inside and !p2.driving(),"briefing seats host as driver and client inside the RV at the entrance")
 	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5,"RV starts at the entrance road")
-	check(p1.life.items.size()==2 and p1.life.launcher_ready(37) and p1.life.launcher_ready(30) and p2.life.items.size()==2 and p2.life.launcher_ready(37) and p2.life.launcher_ready(30),"both crew start with both starter weapons")
+	check(p1.life.items.size()==3 and p1.life.has_kind(5) and p1.life.launcher_ready(37) and p1.life.launcher_ready(30) and p2.life.items.size()==3 and p2.life.has_kind(5) and p2.life.launcher_ready(37) and p2.life.launcher_ready(30),"both crew start with both starter weapons")
 	w.issue("exp_vote",0)
 	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
 	check(e.phase==e.COMBAT and e.loot.size()==int(e.profile(0).loot),"host starts instance with %d loot piles"%e.loot.size())
@@ -84,10 +84,10 @@ func run_host():
 	var full=var_to_bytes(e.pack_state()).compress(FileAccess.COMPRESSION_DEFLATE).size()
 	check(w.ground_stock.size()==88 and motion.loot.is_empty() and size<full,"ground stock split off motion stream (%d vs %d bytes)"%[size,full])
 	var entry_hold=Time.get_ticks_msec()
-	while Time.get_ticks_msec()-entry_hold<650 or (!p2.life.has_kind(5) and Time.get_ticks_msec()-entry_hold<15000):
+	while Time.get_ticks_msec()-entry_hold<650 or (!p2.field_active and Time.get_ticks_msec()-entry_hold<15000):
 		keep_calm(p2,null)
 		await tick(1)
-	check(p2.life.has_kind(5),"host authorizes remote field glove at RV")
+	check(p2.field_active and p2.life.has_kind(5),"host authorizes remote field glove at RV")
 	# Client sends intent. The host finds the victim and resolves the strike.
 	var practice=e._ground(Vector2(0.,22.))
 	var dummy=e._spawn_host_enemy("ram",practice+Vector3.FORWARD*1.45,false,0,2,false)
@@ -109,6 +109,8 @@ func run_host():
 	await tick(3)
 	var body=w.combat.debris.back()
 	body.freeze=true
+	body.linear_velocity=Vector3.ZERO
+	body.angular_velocity=Vector3.ZERO
 	body.global_position=p2.eye()+p2.aim()*1.7
 	until=Time.get_ticks_msec()+7000
 	while Time.get_ticks_msec()<until and p2.held<0:
@@ -125,7 +127,7 @@ func run_host():
 		keep_calm(p2,practice+Vector3.UP*.04)
 		await tick(1)
 	check(dummy.hp<hp and body.thrower==0 and dummy.get_meta("exp_attacker")==p2.peer and p2.held<0,"remote wreck throw deals host-authoritative damage")
-	if p2.life.has_kind(5):p2.life.erase_item(p2.life.items.find_custom(func(row):return row[0]==5))
+	p2.field_active=false
 	dummy.queue_free()
 	# ---- small item pickup via client action queue ----
 	var small=null
@@ -168,7 +170,7 @@ func run_host():
 		if e.loot.has(large_id) and String(e.loot[large_id].state)=="carried" and int(e.loot[large_id].grabbed)==p2.peer:
 			carried=true;break
 		await tick(1)
-	check(carried,"client E action lifts large item on host")
+	check(carried,"client glove lifts large item on host")
 	var rv_spot=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z))+0.15,0.0)
 	large.pos=rv_spot+Vector3(0,.8,-1.1)
 	e.movers[large_id].global_position=large.pos
@@ -324,7 +326,7 @@ func run_client():
 	var p=w.players.get(my_id)
 	check(e.active and e.phase==e.ROUTE and e.quota==1500 and e.lives==3,"client receives briefing state and quota")
 	check(p.inside and !p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"client sits inside the RV at the entrance while host drives")
-	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"client backpack starts with both starter weapons")
+	check(p.life.items.size()==3 and p.life.has_kind(5) and p.life.launcher_ready(37) and p.life.launcher_ready(30),"client backpack starts with both starter weapons")
 	check(!w.ui.clock_panel.visible and !w.desert.day_cycle_enabled,"client switches to expedition night UI")
 	w.issue("exp_vote",1)
 	await wait_until(func():return e.phase==e.COMBAT and !e.loot.is_empty() and !e.ghosts.is_empty(),12000)
@@ -357,17 +359,16 @@ func run_client():
 	check(!w.combat.ink.surface.stamps.is_empty(),"client sees paint confirmed by host")
 	check(e.district.packets.size()==5,"client receives five lakeside contracts")
 	await wait_until(func():return !w.combat.debris.is_empty(),4000)
-	w.utility.equip(p,5)
 	await tick(12)
-	w.issue("grab",0)
+	input.keycode=KEY_E
+	w._unhandled_input(input)
 	await wait_until(func():return p.held>=1000000,5000)
 	check(p.held>=1000000 and w.combat.debris.any(func(b):return b.get_meta("pid")==p.held and b.get_meta("holder")==p.peer and b.freeze),"client sees own grab of frozen replica")
 	await tick(12)
-	check(w.gun.visible and w.gun.tension>.25 and w.flux.visible,"replica grip drives the local hand and trails")
+	check(w.direct_field and w.gun.visible and w.gun.tension>.25 and w.flux.visible,"replica grip drives the local hand and trails")
 	w.issue("throw",0)
-	await wait_until(func():return p.held<0 and !p.life.has_kind(5),6000)
-	check(p.held<0,"client releases wreck")
-	w.combat.set_cannon(true)
+	await wait_until(func():return p.held<0 and !w.direct_field and w.combat.cannon_active,6000)
+	check(p.held<0 and !w.direct_field and w.combat.cannon_active,"client releases wreck and resumes weapon")
 	w.issue("crouch",0)
 	await wait_until(func():return p.crouched and p.duck>.9,5000)
 	check(p.crouched and p.eye().y-p.global_position.y<1.2,"client receives lowered camera and capsule")
@@ -377,7 +378,7 @@ func run_client():
 	var picked=false
 	var t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<16000:
-		if p.life.items.size()>2:
+		if p.life.items.size()>3:
 			for row in p.life.items:
 				if int(row[0]) in range(31,37):small_inv=int(row[0])
 			if small_inv>0:
@@ -418,8 +419,13 @@ func run_client():
 		if e.loot.has(large_id) and String(e.loot[large_id].state)=="carried" and int(e.loot[large_id].grabbed)==my_id:
 			carried=true;break
 		if Time.get_ticks_msec()>=next_use and e.nearest_pickup(my_id).get("id",-1)==large_id:
-			w.issue("use",0)
-			w.issue("use",0) # duplicated pickup cannot throw on the next frame
+			var item=e.loot[large_id]
+			var axis=p.eye().direction_to(item.pos+Vector3.UP*e.SIZES[item.kind].y*.5)
+			w.look=Vector2(atan2(-axis.x,-axis.z),asin(axis.y))
+			w.input_state(p,Vector2.ZERO,w.look,false)
+			input.keycode=KEY_E
+			w._unhandled_input(input)
+			w._unhandled_input(input) # duplicate lift cannot release or throw
 			next_use=Time.get_ticks_msec()+300
 		await tick(1)
 	check(carried and e.carried_id(my_id)==large_id and p.hauling and e.loot_nodes[large_id].visible,"client sees carried prop and synchronized stance")
@@ -429,8 +435,11 @@ func run_client():
 	while Time.get_ticks_msec()-t0<16000:
 		if e.loot.has(large_id) and String(e.loot[large_id].state)=="cargo" and e.loot_nodes.has(large_id) and e.loot_nodes[large_id].get_parent()==w.car:
 			in_car=true;break
-		if Time.get_ticks_msec()>=next_use and e._near_rv(p):
-			w.issue("use",0)
+		if Time.get_ticks_msec()>=next_use and e._near_rv(p) and p.hauling:
+			var stow=InputEventMouseButton.new()
+			stow.button_index=MOUSE_BUTTON_LEFT
+			stow.pressed=true
+			w._unhandled_input(stow)
 			next_use=Time.get_ticks_msec()+300
 		await tick(1)
 	check(in_car and e._cargo_count()>=2,"client toss into RV syncs as car cargo attached under the RV")

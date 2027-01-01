@@ -177,8 +177,7 @@ func step(c,dt):
 		c.rig.spinner.rotation.z=c.drum_phase*.8
 		c.rig.fluid.scale.z=.05+.95*c.ammo_in_mag/float(c.stats().capacity)
 		if c.rig.has("leds"):
-			var full=c.reloading and c.reload_t<c.stats().reload*.46
-			for i in c.rig.leds.size():c.rig.leds[i].visible=full or (i%6)*float(c.stats().capacity)/6.<c.ammo_in_mag
+			for i in c.rig.leds.size():c.rig.leds[i].visible=(i%6)*float(c.stats().capacity)/6.<c.ammo_in_mag
 		if c.weapon_id==41:c.rig.spinner.rotation.z=c.drum_phase
 	surface.step(c.w,dt)
 	audio.step(c,dt)

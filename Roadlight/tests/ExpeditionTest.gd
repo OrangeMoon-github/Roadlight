@@ -20,6 +20,13 @@ func tick(n=1):
 			elif e.phase!=e.COMBAT:
 				e.time_left=maxf(e.time_left,100.0)
 
+func lift(l):
+	var axis=p.eye().direction_to(l.pos+Vector3.UP*e.SIZES[l.kind].y*.5)
+	w.look=Vector2(atan2(-axis.x,-axis.z),asin(axis.y))
+	w.input_state(p,Vector2.ZERO,w.look,false)
+	await press(KEY_E)
+	await tick(2)
+
 func press(key):
 	var ev=InputEventKey.new()
 	ev.keycode=key
@@ -118,7 +125,7 @@ func _ready():
 	check(!w.ui.left_panel.visible and !w.ui.stats_panel.visible and !w.ui.haul_label.visible and !w.ui.clock_panel.visible,"cluttered free-road HUD hidden during expedition")
 	# entry: one driver, everyone in RV; basic launcher only; basic weapon parts
 	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5 and p.driving() and p.inside,"briefing places RV at the entrance with host in the driver seat")
-	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"backpack starts with paint and potato weapons")
+	check(p.life.items.size()==3 and p.life.has_kind(5) and p.life.launcher_ready(37) and p.life.launcher_ready(30),"backpack starts with paint and potato weapons")
 	check(w.combat.parts==preload("res://scripts/WeaponParts.gd").DEFAULTS,"launcher starts from the default basic configuration")
 	await press(KEY_TAB)
 	check(!w.tablet.opened and !w.world_map.can_open(),"briefing modal captures keys and locks the map")
@@ -267,9 +274,11 @@ func _ready():
 		var lv=int(large.value)
 		place_outside(large.approach+Vector3.UP*.04)
 		await tick(3)
-		await press(KEY_E)
-		await tick(3)
-		check(e.carried_id(p.peer)==lvid and String(e.loot[lvid].state)=="carried","E lifts a large item into the hands")
+		w.combat.set_cannon(true)
+		check(!p.field_active and !w.gun.visible,"glove stays stowed before contextual reach")
+		await lift(large)
+		check(w.direct_field and w.gun.visible and !w.combat.cannon_active and w.flux.lens.visible,"hold E pulls salvage with refraction and stows weapon")
+		check(e.carried_id(p.peer)==lvid and String(e.loot[lvid].state)=="carried","aim and hold E to lift salvage")
 		check(e.loot_nodes[lvid].visible and e.movers.has(lvid) and p.hauling,"held prop has real swept volume")
 		# Teleport the player AND body together to an unobstructed test strip.
 		var clear=e._ground(Vector2(0.,30.))
@@ -288,8 +297,7 @@ func _ready():
 		check(large.state=="world" and large.hp==100 and !e.movers.has(lvid),"normal drop settles without damage")
 		place_outside(e.loot[lvid].pos+Vector3(0.9,0.05,0))
 		await tick(3)
-		await press(KEY_E)
-		await tick(3)
+		await lift(large)
 		check(e.carried_id(p.peer)==lvid,"large item picked up again")
 		var near=w.car.global_position+Vector3(3.4,float(w.desert.height_at(w.car.global_position.x+3.4,w.car.global_position.z)+.15),0.0)
 		place_outside(near)
@@ -304,6 +312,7 @@ func _ready():
 		await tick(3)
 		check(String(e.loot[lvid].state)=="flying","left click near the RV tosses the large item in a short arc")
 		await tick(55)
+		check(!w.direct_field and !w.gun.visible and w.combat.cannon_active,"toss restores the previous weapon")
 		check(String(e.loot[lvid].state)=="cargo" and e.loot_nodes[lvid].get_parent()==w.car,"tossed item lands inside the RV and becomes car cargo")
 		check(e._cargo_count()==before_n+1 and e._cargo_total()>=lv+int(preload("res://scripts/Inventory.gd").SMALL_VALUE[small_inv])-1 and e.banked==0,"thrown cargo adds to car total only (not settled yet)")
 		# high friction: resting cargo does not damage itself
@@ -694,7 +703,7 @@ func _ready():
 	await press(KEY_ENTER)
 	await tick(10)
 	check(e.active and e.phase==e.ROUTE and e.lives==3 and e.coins==0 and e.vehicles.is_empty() and e.furniture.is_empty(),"Enter restarts a clean run")
-	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"restart resets the backpack to both starter weapons")
+	check(p.life.items.size()==3 and p.life.has_kind(5) and p.life.launcher_ready(37) and p.life.launcher_ready(30),"restart resets the backpack to both starter weapons")
 	# ---------- extract fail when cargo under quota ----------
 	await press(KEY_1)
 	await tick(6)
@@ -1069,6 +1078,25 @@ func check_paint():
 			check(is_equal_approx(mount.rotation.z,-PI*.25) and clear,"45 degree pod clears sight aperture %d"%id)
 			check(c.hands.sport_mag==c.rig.mag and c.rig.mag.has_meta("palm"),"reload follows curved cassette %d"%id)
 		check(c.fire(p) and !c.fire(p) and c.ammo_in_mag==rounds-1,"one charge per trigger + cadence %d"%id)
+		check(c.handling.climb>0. and c.recoil_speed>0.,"shot kicks and lifts muzzle %d"%id)
+		if id in [37,39]:
+			c.queue_time=0.
+			c.start_reload()
+			var duration=c.reload_t
+			check(is_equal_approx(duration,c.stats().reload*.84) and !c.handling.empty,"partial swap is faster %d"%id)
+			c.update(duration*.43)
+			check(c.handling.spare.visible and c.handling.feed.visible and c.handling.hand_target!=null,"two feeds follow support hand %d"%id)
+			c.update(duration*.6)
+			check(!c.handling.spare.visible and c.ammo_in_mag==rounds,"reload credits one magazine %d"%id)
+			c.ammo_in_mag=0
+			c.start_reload()
+			c.update(c.reload_t*.6)
+			check(c.handling.empty and !c.handling.feed.visible and c.handling.spare.visible,"empty feed drops %d"%id)
+			c.set_cannon(false)
+			check(c.ammo_in_mag==0 and !c.reloading and !c.handling.spare.visible,"stowing interrupts reload %d"%id)
+			c.set_cannon(true)
+			c.update(c.stats().reload+.01)
+			check(c.ammo_in_mag==rounds and !c.reloading,"returning from stow reloads empty gun %d"%id)
 		check(preload("res://scripts/Tablet.gd").read_icon("",id)!=null,"inventory icon %d"%id)
 		if id!=37:
 			for j in p.life.items.size():

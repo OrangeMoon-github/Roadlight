@@ -90,6 +90,7 @@ static func build(root,id,mod,ammo):
 		G.part(guard,Vector3(0,-.066,-.324),Vector3(.113,.055,.235),dark,"rubber",.02)
 	# Colour cartridge, visible fluid level and crimped collars.
 	var rail=G.group(rig.mag,Vector3(-.104,.055,-.07))
+	rig.reservoir=rail
 	var fluid=pipe(rail,0.,.036,.244,TINT[ammo])
 	rig.fluid=fluid
 	fluid.material_override=G.paint(TINT[ammo]).duplicate()

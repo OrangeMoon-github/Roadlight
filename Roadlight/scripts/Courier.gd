@@ -28,9 +28,12 @@ var serial=0
 var swing=0.
 var field_hand
 var last_swing=0
+var mag_cycle=0.
+var reload_elapsed=0.
 var glove
 var trigger
 var cradle
+var support_digits=[]
 var sleeves=[]
 var needles=[]
 var backpack
@@ -168,6 +171,7 @@ func make_hands(root,parts,feed=null):
 	G.part(cradle,Vector3(-r-.047,-.018,.013),Vector3(.034,.092,.132),LEATHER,"hide",.016)
 	for i in 4:
 		var finger=G.group(cradle,Vector3(0,0,-.052+i*.031))
+		support_digits.append(finger)
 		var depth=.05-absf(i-1.5)*.003
 		_piping(finger,[Vector3(-r-.033,-.024,0),Vector3(-r*.91,-depth,0),Vector3(-.011,-depth-.008,0),Vector3(r*.65,-depth,0),Vector3(r+.009,-.022,0),Vector3(r+.009,.016-i*.005,0)],.015,INK)
 		G.oval(finger,Vector3(r+.009,.016-i*.005,0),Vector3(.03,.033,.03),INK)
@@ -182,12 +186,21 @@ func make_hands(root,parts,feed=null):
 	for group in [glove,cradle,sleeves[0],sleeves[1]]:_layer(group,true)
 	pose_hands(root,0.,0.,0.,0.,0.)
 
-func pose_hands(root,kick,rack,reload_arc,eject,seat):
+func pose_hands(root,kick,rack,reload_arc,eject,seat,handling=null):
 	trigger.rotation.y=.29*kick
 	for pointer in needles:pointer.rotation.y=lerpf(pointer.rotation.y,-.7+kick*1.2+eject*1.8,.38)
 	cradle.position=support+Vector3(-.076*reload_arc,-.055*reload_arc-.12*eject+.016*seat,rack+.175*reload_arc)
 	cradle.rotation=Vector3(.28*eject,.34*reload_arc,-.4*reload_arc)
-	if sport_mag and reload_arc>0.:
+	if handling:
+		var fingers=handling.relax
+		if handling.hand_target!=null:cradle.transform=handling.hand_target
+		cradle.position.z+=.021*handling.brace-.013*kick
+		cradle.rotation.x+=.16*handling.brace-.04*kick
+		trigger.rotation.y-=.38*reload_arc+.21*handling.brace
+		for i in support_digits.size():
+			support_digits[i].rotation.z=-fingers*(.38+i*.064)
+			support_digits[i].position.y=-fingers*.014
+	elif sport_mag and reload_arc>0.:
 		# The palm moves to the floorplate before extraction. Follow the
 		# actual cassette transform until the latch seats a fresh magazine.
 		var point=sport_mag.transform*sport_mag.get_meta("palm")
@@ -321,7 +334,7 @@ func animate(p,dt):
 		hips.position.y=.22
 	head.rotation.x=clampf(p.pitch,-.78,.83)-body.rotation.x*.7
 	var bits=p.visual_pose
-	var armed=(bits&1)!=0 and !p.downed and !seated and !p.sleeping and p.knockdown_t<=0.
+	var armed=(bits&1)!=0 and p.held<0 and !p.hauling and !p.downed and !seated and !p.sleeping and p.knockdown_t<=0.
 	gun_pivot.visible=armed
 	var current=(bits>>5)&255
 	var melee=(bits>>13)&15
@@ -332,7 +345,7 @@ func animate(p,dt):
 	serial=current
 	last_swing=melee
 	var attack=sin(PI*swing)
-	var pulling=p.held>=0 and !armed and !seated and !p.downed and !p.sleeping
+	var pulling=(p.held>=0 or p.hauling) and !armed and !seated and !p.downed and !p.sleeping
 	if pulling and !field_hand:
 		field_hand=preload("res://scripts/FieldHand.gd").new()
 		hips.get_parent().add_child(field_hand)
@@ -342,9 +355,13 @@ func animate(p,dt):
 	if armed:
 		var weapon_code=36+(bits>>17) if bits>>17 else ((bits>>1)&7)
 		_weapon(weapon_code,p.life.valves[weapon_code-37] if weapon_code in range(37,42) else 0)
-		var reload_dip=.26 if bits&16 else 0.
+		reload_elapsed=reload_elapsed+dt if bits&16 else 0.
+		var duration=preload("res://scripts/PaintRig.gd").Frames[weapon_code][6] if weapon_code>=37 else .88
+		var u=clampf(reload_elapsed/duration,0.,1.)
+		mag_cycle=smoothstep(0.,.22,u)*(1.-smoothstep(.61,.85,u))
+		var reload_dip=.24*mag_cycle
 		gun_pivot.position=hips.position+Vector3(.106-.13*attack,.42,-.16)
-		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.085*shot-reload_dip,.72*attack,.07+.52*attack)
+		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.085*shot-reload_dip,.95*attack+.24*mag_cycle,.07+.75*attack-.48*mag_cycle)
 		weapon.position=Vector3(0,0,-.24+.045*shot-.12*attack)
 	for limb in limbs:
 		var s=limb[0]
@@ -360,7 +377,8 @@ func animate(p,dt):
 		var shoulder=hips.position+body.transform*Vector3(.223*s,.429,0)
 		var hand=shoulder+Vector3(.071*s,-.545,.21*step-.116)
 		if armed:hand=gun_pivot.transform*weapon.transform*(Vector3(.038,-.174,.15) if s>0 else Vector3(-.052,-.095,-.336))
-		elif seated:hand=shoulder+Vector3(-.056*s,-.103,-.49)
+		if armed and s<0:hand=hand.lerp(gun_pivot.transform*Vector3(-.086,-.18,-.23),mag_cycle)+Vector3(-.04,-.21,.10)*sin(PI*mag_cycle)
+		elif !armed and seated:hand=shoulder+Vector3(-.056*s,-.103,-.49)
 		elif p.hauling:hand=shoulder+Vector3(.046*s,-.15,-.51)
 		if s<0:
 			limb[6].visible=!pulling

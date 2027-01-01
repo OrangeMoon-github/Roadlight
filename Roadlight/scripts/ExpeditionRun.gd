@@ -479,9 +479,10 @@ func _restore_bags():
 func _reset_backpack(p):
 	if p==null or !is_instance_valid(p):return
 	var L=p.life.LAUNCHER
-	p.life.items=[[37,0,0],[L,16,0]]
+	p.life.items=[[37,0,0],[L,16,0],[5,6,0]]
+	p.field_active=false
 	p.life.valves=[0,0,0,0,0]
-	p.life.batch={16:[0,100.]}
+	p.life.batch={16:[0,100.],6:[0,100.]}
 	p.life.favorites=[37,L,37,L]
 	p.life.launcher_pending=false
 	p.held=-1
@@ -1530,12 +1531,19 @@ func _haul_tick(dt):
 			if !is_instance_valid(p):
 				l.state="loose"
 				l.grabbed=0
-			elif p.inside or p.downed or p.sleeping or p.eye().distance_to(l.pos)>3.55:
+			elif p.inside or p.downed or p.sleeping or !p.life.has_kind(5) or p.eye().distance_to(l.pos)>5.8:
 				_drop_carry(p)
 				continue
 			else:
 				var dir=p.aim()
-				var target=p.eye()+dir*1.18+Vector3.DOWN*(half+.32)
+				var target=p.eye()+dir*p.reach+Vector3.DOWN*(half+.18)
+				var angle=lerp_angle(l.rot.y,l.get("turn_target",l.rot.y),1.-exp(-dt*13.))
+				if absf(angle-l.rot.y)>.00001:
+					var candidate=body.global_transform
+					candidate.basis=Basis(Vector3.UP,angle)
+					if !body.test_move(candidate,Vector3.ZERO,null,.001,true):
+						body.rotation.y=angle
+						l.rot.y=angle
 				target.y=maxf(p.position.y+.055,target.y)
 				var stiffness=16./sqrt(weight+.6)
 				var desired=(target-l.pos)*stiffness
@@ -1605,6 +1613,8 @@ func _pickup_large(p,l):
 	l.grabbed=p.peer
 	l.fx_t=0.0
 	p.hauling=true
+	p.reach=1.85
+	l.turn_target=l.rot.y
 	_make_mover(l)
 	_apply_carry_speed(p,l)
 	var kind=String(l.kind)
@@ -1948,7 +1958,50 @@ func _scan_marks_tick(dt:float):
 			rv_scan_timer=0.0
 			_trigger_scan(null,28.0,true,w.car.global_position,true)
 
-func nearest_pickup(peer:int)->Dictionary:
+# Compare the reticle with each oriented box. Use a small angular margin,
+# then reject occluded targets on both the client and the authority.
+func field_target(p)->int:
+	if !active or phase!=COMBAT or p.hauling or p.held>=0 or p.inside or p.downed or !p.life.has_kind(5):return -1
+	var eye=p.eye()
+	var axis=p.aim()
+	var best=-1
+	var depth=4.6
+	for id in loot_order:
+		var l=loot.get(id)
+		if !l or l.state!="world" or l.size!="large" or l.pos.distance_squared_to(eye)>28.:continue
+		var basis=Basis(Vector3.UP,l.rot.y)
+		var dim=SIZES[l.kind]
+		var box=AABB(Vector3(-dim.x*.5,0.,-dim.z*.5),dim).grow(.095)
+		var pin=box.intersects_ray(basis.inverse()*(eye-l.pos),basis.inverse()*axis)
+		if pin==null:continue
+		var point=l.pos+basis*pin
+		var distance=point.distance_to(eye)
+		if distance>=depth:continue
+		var ray=PhysicsRayQueryParameters3D.create(eye,point,1|2|4|32|64|128)
+		if !w.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():continue
+		best=id
+		depth=distance
+	return best
+
+func field_action(p,action,id):
+	if !is_server() or !active or phase!=COMBAT or p.downed or p.sleeping or p.driving():return
+	if action=="field_lift":
+		if id>=0 and field_target(p)==id:_pickup_large(p,loot[id])
+		return
+	if id<0 or _carried_id(p.peer)!=id:return
+	var l=loot[id]
+	match action:
+		"throw":
+			var push=p.aim()*clampf(12.-2.*LOOT_DEFS[l.kind].weight,6.,11.)+Vector3.UP*1.6
+			_drop_carry(p)
+			if l.state=="loose":l.vel=push
+		"rotate":l.turn_target=l.get("turn_target",l.rot.y)+PI*.5
+		"closer","farther":p.reach=clampf(p.reach+(.32 if action=="farther" else -.32),1.05,3.95)
+		"drop":_drop_carry(p)
+		"exp_toss":
+			if _near_rv(p):_toss_carry(p)
+
+func nearest_pickup(peer:int,small_only=false)->Dictionary:
 	if !active or phase!=COMBAT:return {}
 	var p=w.players.get(peer)
 	if p==null or !is_instance_valid(p) or p.downed:return {}
@@ -1957,7 +2010,7 @@ func nearest_pickup(peer:int)->Dictionary:
 	var best_d=PICK_RADIUS
 	for id in loot_order:
 		var l=loot.get(id)
-		if l==null or String(l.state)!="world":continue
+		if l==null or String(l.state)!="world" or (small_only and l.size!="small"):continue
 		var pos:Vector3=l.pos
 		if absf(pos.y-p.global_position.y)>2.4:continue
 		var d=Vector2(pos.x-p.global_position.x,pos.z-p.global_position.z).length()
@@ -1990,11 +2043,10 @@ func player_action(p,action:String,cell:int=0)->bool:
 	if carry>=0:
 		if _near_rv(p):_toss_carry(p)
 		return true
-	var best=nearest_pickup(p.peer).get("id",-1)
+	var best=nearest_pickup(p.peer,true).get("id",-1)
 	if best>=0:
 		var l=loot[best]
-		if String(l.size)=="small":_pickup_small(p,l)
-		else:_pickup_large(p,l)
+		_pickup_small(p,l)
 		return true
 	return false
 
@@ -3133,7 +3185,7 @@ func _manage_local_cannon():
 		if lp.hauling or lp.inside or lp.driving() or lp.downed or (w.tablet!=null and w.tablet.opened):
 			c.set_cannon(false)
 	else:
-		if !lp.hauling and !c.exp_manual_stow and !lp.inside and !lp.driving() and !lp.downed and !lp.hammer and !lp.cook and lp.held<0 and lp.life.launcher_ready() and !(w.tablet!=null and w.tablet.opened) and !(w.editor!=null and w.editor.active) and !w.paused:
+		if !w.direct_field and !lp.hauling and !lp.field_active and !c.exp_manual_stow and !lp.inside and !lp.driving() and !lp.downed and !lp.hammer and !lp.cook and lp.held<0 and lp.life.launcher_ready() and !(w.tablet!=null and w.tablet.opened) and !(w.editor!=null and w.editor.active) and !w.paused:
 			c.set_cannon(true)
 
 func frame(dt:float):

@@ -4,9 +4,18 @@ const Gun=preload("res://scripts/GravityGun.gd")
 var clock=0.
 var tint=Color("68ffde")
 var camera
+var lens=MeshInstance3D.new()
+var refract=ShaderMaterial.new()
 var ink=StandardMaterial3D.new()
 
 func _ready():
+	lens.mesh=QuadMesh.new()
+	lens.cast_shadow=SHADOW_CASTING_SETTING_OFF
+	refract.shader=preload("res://shaders/field_lens.gdshader")
+	refract.render_priority=2
+	lens.material_override=refract
+	add_child(lens)
+	lens.hide()
 	cast_shadow=SHADOW_CASTING_SETTING_OFF
 	mesh=ImmediateMesh.new()
 	ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -83,7 +92,18 @@ func strands(hand,point):
 			segment(point+normal*d*(.028+.002*sin(3.*clock+i)),normal*d*.0014*sin(t*PI),Color(tint,.8))
 		mesh.surface_end()
 
+func warp(point,radius,amount):
+	var distance=point.distance_to(camera.global_position)
+	if distance<.12 or camera.is_position_behind(point):return
+	var pivot=point+point.direction_to(camera.global_position)*minf(radius*.25,distance*.19)
+	lens.global_transform=Transform3D(camera.global_basis.scaled(Vector3.ONE*radius*2.),pivot)
+	refract.set_shader_parameter("force",amount)
+	refract.set_shader_parameter("phase",clock)
+	refract.set_shader_parameter("field_color",tint)
+	lens.show()
+
 func update(world,p,dt):
+	lens.hide()
 	clock+=dt
 	mesh.clear_surfaces()
 	hide()
@@ -94,6 +114,24 @@ func update(world,p,dt):
 	var held=id>=0
 	var point
 	var body
+	var run=world.expedition
+	var load_id=-1
+	if run and run.active_run():
+		load_id=run.carried_id(p.peer) if p.hauling else run.field_target(p)
+	if load_id>=0 and run.loot.has(load_id):
+		var item=run.loot[load_id]
+		var dim=run.SIZES[item.kind]
+		var center=item.pos+Vector3.UP*dim.y*.5
+		var pin=center+center.direction_to(camera.global_position)*dim.length()*.44
+		var weight=run.LOOT_DEFS[item.kind].weight
+		tint=Color("65f9dc")
+		world.gun.pose(dt,p.hauling,true,clampf(weight*.42,.46,1.))
+		show()
+		if p.hauling:
+			strands(world.gun,pin)
+			warp(pin,dim.length()*.61,.78+.17*sin(clock*4.))
+		else:ring(pin,.045,.003)
+		return
 	if held:
 		body=Gun.resolve(p,world.cargo.goods)
 		if !body:return
@@ -107,7 +145,9 @@ func update(world,p,dt):
 			var dir=-camera.global_basis.z
 			tint=Color("93ffdf",.79*(1.-progress))
 			show()
-			ring(center+dir*(.08+progress*.87)+camera.global_basis.x*.27*progress,.034+.185*progress,.0024*(1.-progress))
+			var at=center+dir*(.08+progress*.87)+camera.global_basis.x*.27*progress
+			ring(at,.034+.185*progress,.0024*(1.-progress))
+			warp(at,.07+.28*progress,1.-progress)
 		if !hit:return
 		body=hit.body
 		point=hit.point
@@ -122,8 +162,11 @@ func update(world,p,dt):
 	if held:
 		world.gun.pose(dt,true,true,clampf(.51+(12. if door else body.mass)*.009+float(blocked)*.24,.5,1.))
 		strands(world.gun,tip)
+		warp(tip,clampf(dist*.18,.16,.58),.79+.12*sin(4.*clock))
 		ring(tip,dist*.012,dist*.001)
-	if id<Gun.DOOR:return
+	if id<Gun.DOOR:
+		if world.direct_field and held:ui.bottom.text="松开 E 放下    左键 固定    右键 投掷    R 旋转"
+		return
 	ui.inspector.control_tip={}
 	ui.inspector.card={}
 	ui.inspector.readout.dismiss(true)
@@ -137,6 +180,7 @@ func update(world,p,dt):
 	if held:
 		ui.detail.text=label+"    ·    牵引距离 %.1f m"%p.reach
 		ui.bottom.text="移动视角拉门    滚轮 推拉    左键 / Q 松开" if door else "滚轮 推拉    R 旋转    左键 / Q 松开    右键 投掷"
+		if world.direct_field:ui.bottom.text="移动视角拉门    [ ] 推拉    松开 E 放手" if door else "松开 E 放下    右键 投掷    R 旋转    [ ] 推拉"
 	else:
 		ui.detail.text=label
 		ui.bottom.text="左键 抓住门板    ·    靠近把手更省力" if door else "左键 牵引    /    E 放入背包" if body.has_meta("supply") and dist<3. else "左键 牵引物件"

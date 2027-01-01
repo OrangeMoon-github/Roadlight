@@ -24,6 +24,7 @@ var ads_blend=0.0
 var cannon_active=false
 var exp_manual_stow=false
 var cooldown=0.0
+var handling=preload("res://scripts/Handling.gd").new()
 var recoil=0.0
 var flash_t=0.0
 var bob_t=0.0
@@ -181,7 +182,7 @@ func hud_status()->String:
 	return "%s  ·  %d/%d  ·  %s  ·  %s"%[st.barrel_name,ammo_in_mag,int(st.capacity),_mode_text(),stt]
 
 func hud_controls(arena_mode:=false)->String:
-	if weapon_id>=37:return "R 换弹   L 色剂   V 枪托   J 整备   X 收起"
+	if weapon_id>=37:return "R 换弹   L 色剂   V 枪托   J 整备   按住 E 牵引"
 	var s="按住左键蓄压 · 松开发射" if _stats.charge else "左键 开火"
 	s+="  右键 竖切" if parts.head=="fries" else "  右键 机瞄"
 	s+="  V 枪托  R 换弹"
@@ -205,6 +206,7 @@ func _build_cannon():
 	hands=preload("res://scripts/Courier.gd").new()
 	hands.accent="da6736" if w.multiplayer.get_unique_id()==1 else "278d91"
 	hands.make_hands(cannon,Parts.DEFAULTS if weapon_id>=37 else parts,rig.mag if rig.has("pod") else null)
+	handling.bind(rig,weapon_id,parts.mag)
 	var info=rig
 	drum_phase=0.
 	drum_goal=0.
@@ -283,8 +285,9 @@ func set_cannon(on:bool):
 		if p!=null and !p.life.launcher_ready(weapon_id) and p.life.launcher_ready():
 			start_loadout()
 			return
-		if p==null or !p.life.launcher_ready(weapon_id) or p.held>=0 or p.cook or p.driving() or p.sleeping or p.climb!=0.0:
+		if p==null or p.hauling or !p.life.launcher_ready(weapon_id) or p.held>=0 or p.cook or p.driving() or p.sleeping or p.climb!=0.0:
 			return
+		p.field_active=false
 		p.hammer=false
 		p.gear=-1
 		p.plan=-1
@@ -302,6 +305,9 @@ func set_cannon(on:bool):
 	if cannon!=null:cannon.visible=on
 	if on and ammo_in_mag==0:start_reload()
 	if on==false:
+		reloading=false
+		reload_t=0.
+		handling.reset()
 		resume_reload=false
 		recoil_speed=0.
 		queue_time=0.
@@ -439,6 +445,7 @@ func bash(p):
 	if reloading:
 		reloading=false
 		reload_t=0.
+		handling.cancel()
 		resume_reload=true
 	aiming=false
 	_sync_aim_ui(false)
@@ -509,11 +516,7 @@ func bash_feedback():
 	if w.audio:w.audio.bash_hit()
 
 func _swing_pose():
-	var wind=sin(PI*smoothstep(0.,.094,bash_age))
-	var sweep=smoothstep(.044,BASH_HIT,bash_age)*(1.-smoothstep(.15,.342,bash_age))
-	var follow=sin(PI*smoothstep(BASH_HIT,.31,bash_age))
-	cannon.position+=Vector3(.055,.03,.058)*wind+Vector3(-.275,.118,-.147)*sweep+Vector3(-.04,-.065,.078)*follow+Vector3(0,.012,.058)*bash_impact
-	cannon.rotation+=Vector3(.08,-.21,-.32)*wind+Vector3(.14,.93,.89)*sweep+Vector3(-.19,.22,.11)*follow
+	handling.strike(cannon,bash_age,bash_impact,BASH_HIT,BASH_RECOVER)
 
 func trigger(p):
 	if !_stats.charge:return fire(p)
@@ -537,8 +540,7 @@ func start_reload():
 	if ammo_in_mag>=int(st.capacity):return
 	cancel_charge()
 	reloading=true
-	reload_t=float(st.reload)*(.84 if weapon_id>=37 and ammo_in_mag else 1.)
-	if weapon_id>=37:ink.audio.cue(w,"reload",w.camera.global_position,.96,2)
+	reload_t=handling.start(self)
 	if w!=null and w.audio and w.audio.has_method("cannon_bounce"):w.audio.cannon_bounce(.3)
 
 func _sync_aim_ui(on:bool):
@@ -550,6 +552,7 @@ func update(dt:float):
 	if w.active:ink.step(self,dt)
 	cooldown=0. if cooldown<=dt+.000001 else cooldown-dt
 	# Exact damped slide response, stable across frame rates.
+	handling.decay(dt)
 	bash_age=minf(1.,bash_age+dt)
 	bash_impact*=exp(-dt*23.)
 	if bash_age>=BASH_RECOVER and resume_reload:
@@ -564,8 +567,10 @@ func update(dt:float):
 	queue_time=maxf(0.,queue_time-dt)
 	if reloading:
 		reload_t=maxf(0.0,reload_t-dt)
+		handling.advance(self)
 		if reload_t<=0.0:
 			reloading=false
+			handling.cancel()
 			ammo_in_mag=int(_stats.capacity)
 	if pump_t>0.0:pump_t=maxf(0.0,pump_t-dt)
 	if flash_t>0.0:
@@ -627,20 +632,9 @@ func update(dt:float):
 		for i in rig.rounds.size():rig.rounds[i].visible=i<ammo_in_mag
 		for i in rig.feeds.size():rig.feeds[i].visible=i<ammo_in_mag
 		w.ui.set_hip_reticle_radius(clampf(22.+float(_stats.spread)*240.*(.82 if p.crouched else 1.)+10.*bloom+speed*.9,22.,52.))
-		var reload_arc=0.
-		var eject=0.
-		var seat=0.
-		if reloading:
-			var u=1.-clampf(reload_t/maxf(float(_stats.reload),.01),0.,1.)
-			reload_arc=smoothstep(0.,.32,u)*(1.-smoothstep(.67,1.,u))
-			eject=smoothstep(.19,.48,u)*(1.-smoothstep(.57,.74,u))
-			seat=sin(PI*smoothstep(.7,.87,u))
+		var u=handling.progress if reloading else 0.
+		var reload_arc=smoothstep(.015,.25,u)*(1.-smoothstep(.74,1.,u))
 		WeaponModel.animate_action(rig.action,dt,k,compression,reload_arc)
-		rig.mag.position.y=-.115*eject if weapon_id>=37 or parts.mag!="mag_single" else 0.
-		rig.mag.rotation.x=eject*.31 if weapon_id>=37 or parts.mag!="mag_single" else 0.
-		if weapon_id in [37,38]:
-			rig.mag.position=Vector3(-.065*eject,-.17*eject,-.028*eject)
-			rig.mag.rotation=Vector3(.19,.08,-.15)*eject
 		rig.stock.position.z=-k*.035 if parts.stock=="spring" else 0.
 		# Exponential return keeps the short turn lag independent of frame rate.
 		var motion=Vector2(wrapf(w.look.x-last_look.x,-PI,PI),w.look.y-last_look.y)
@@ -648,21 +642,18 @@ func update(dt:float):
 		sway=(sway*exp(-dt*15.)+motion*.24).limit_length(.045)
 		var running=p.running and speed>4. and cooldown<=0. and !reloading and !charging and bash_age>=BASH_RECOVER
 		sprint_blend=move_toward(sprint_blend,1. if running else 0.,dt*(5. if running else 12.))
-		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(-reload_arc*.022,k*.023-reload_arc*.11,k*.093)
-		var hip_rot:Vector3=cannon_base_rot+Vector3(k*.152-reload_arc*.42,k*.035-reload_arc*.16,k*.075+reload_arc*.28)
-		if weapon_id in [37,38]:
-			# Roll the inspection port toward the camera. Keep the hand and
-			# detached cassette in frame even at the bottom of the stroke.
-			hip_pos=hip_pos.lerp(Vector3(.074,-.028,-.711),reload_arc)
-			hip_rot=hip_rot.lerp(Vector3(.023,.71,-.57),reload_arc)
+		var hip_pos:Vector3=cannon_base_pos+bob+Vector3(0,k*.023,k*.093)
+		var hip_rot:Vector3=cannon_base_rot+Vector3(k*.152,k*.035,k*.075)
 		hip_pos+=Vector3(sway.x,-sway.y,0.)*.42+Vector3(-.032,-.041,.021)*sprint_blend
 		hip_rot+=Vector3(-sway.y,-sway.x,-sway.x*.65)+Vector3(-.15,.16,.19)*sprint_blend
 		var ads_bob:Vector3=Vector3(sin(bob_t*.5)*.0010*amp,absf(sin(bob_t))*.0012*amp,0.0)*(1.0-aim_ease*.5)
 		var ads_p:Vector3=ads_pos+ads_bob+Vector3(0.0,k*.012-reload_arc*.10,k*.052)
 		var ads_r:Vector3=ads_rot+Vector3(k*.075-reload_arc*.36,-reload_arc*.10,k*.018+reload_arc*.22)
 		var settle=sin(PI*smoothstep(.54,1.,draw_progress))
-		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(0,-.37,.065)*draw_down+Vector3(0,.021*seat+.012*settle,.021*eject)
-		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)+Vector3(-.64,0,.18)*draw_down+Vector3(.058*seat+.036*settle,0,-.045*settle)
+		cannon.position=hip_pos.lerp(ads_p,aim_ease)+Vector3(0,-.37,.065)*draw_down+Vector3(0,.012*settle,0.)
+		cannon.rotation=hip_rot.lerp(ads_r,aim_ease)+Vector3(-.64,0,.18)*draw_down+Vector3(.036*settle,0,-.045*settle)
+		if weapon_id>=37:handling.rise(cannon,k,aim_ease)
+		if reloading:handling.pose(self,u)
 		if weapon_id>=37 and p:
 			var viewpoint=w.camera.global_position
 			var near=PhysicsRayQueryParameters3D.create(viewpoint,viewpoint-w.camera.global_basis.z*.89,1|2|32)
@@ -672,7 +663,7 @@ func update(dt:float):
 			if prior_vertical< -2.8 and dy>-.4:landing=minf(1.,-prior_vertical*.13)
 			prior_vertical=dy
 			landing*=exp(-dt*11.)
-			var duck=(1.-aim_ease)
+			var duck=(1.-aim_ease)*(1.-reload_arc)
 			cannon.position+=Vector3(-.019*obstruction,-landing*.033-.039*obstruction,.068*obstruction)*duck
 			cannon.rotation+=Vector3(-obstruction*.56-landing*.13,obstruction*.13,.17*obstruction)*duck
 		if bash_age<BASH_RECOVER:_swing_pose()
@@ -680,7 +671,7 @@ func update(dt:float):
 			var pa:float=0.0
 			if pump_t>0.0:pa=sin(clampf(1.0-pump_t/PUMP_TIME,0.0,1.0)*PI)
 			pump_node.position.z=pump_base_z+pa*.105
-		hands.pose_hands(cannon,k,pump_node.position.z-pump_base_z if pump_node else 0.,reload_arc,eject,seat)
+		hands.pose_hands(cannon,k,pump_node.position.z-pump_base_z if pump_node else 0.,reload_arc,0.,0.,handling)
 	# hold-to-fire only when a full-auto receiver is installed
 	if cannon_active and p!=null and !w.paused and !w.auto_test and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		var held=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -714,6 +705,11 @@ func fire(p,pressure:=1.0) -> bool:
 	var volley:=1 if weapon_id>=37 else mini(int(st.pellets),ammo_in_mag)
 	cooldown=float(st.fire_delay)
 	var kick=st.kick*pressure*(1.+.18*(volley-1))
+	if weapon_id>=37:
+		var force=handling.impulse(weapon_id,ads_blend>.6,p.crouched)
+		kick=minf(1.22,kick*.92+.35*force)
+		if w.fps_view:
+			w.fps_view.kick(force*.012*w.fps_view.shake_scale,handling.drift*.009*w.fps_view.shake_scale)
 	recoil=minf(1.4,recoil+.29*kick)
 	recoil_speed+=minf(115.,65.*st.recovery*kick)
 	sprint_blend=0.

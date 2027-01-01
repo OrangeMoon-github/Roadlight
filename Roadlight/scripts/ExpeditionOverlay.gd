@@ -268,18 +268,22 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		if carry_id>=0 and run.loot.has(carry_id):
 			var l=run.loot[carry_id]
 			if run._near_rv(local_p):
-				prompt="左键 装车    松开 E 放下" if !local_p.inside else "松开 E 装车"
+				prompt="左键 装车   松开 E 放下"
 			else:
-				prompt="松开 E 放下"
+				prompt="松开 E 放下   右键 投掷   R 旋转   [ ] 推拉"
 		else:
-			var np=run.nearest_pickup(local_peer)
+			var target_id=run.field_target(local_p)
+			var np={"id":target_id} if target_id>=0 else run.nearest_pickup(local_peer)
+			if target_id<0 and !np.is_empty() and run.loot[np.id].size=="large":
+				var small=run.nearest_pickup(local_peer,true)
+				if !small.is_empty():np=small
 			if !np.is_empty():
 				var l=run.loot.get(np.id)
 				if l!=null:
 					if String(l.size)=="small":
 						prompt="E   装入背包 · %s   $%d"%[String(run.LOOT_DEFS[l.kind].name),int(l.value)]
 					else:
-						prompt="按住 E 搬起 · %s   $%d   耐久 %d%%"%[String(run.LOOT_DEFS[l.kind].name),int(l.value),l.hp]
+						prompt=("按住 E 牵引" if target_id>=0 else "对准大件")+" · %s   $%d   耐久 %d%%"%[String(run.LOOT_DEFS[l.kind].name),int(l.value),l.hp]
 			elif run.extract_t>0.0:
 				prompt=""
 			elif local_p.inside and Vector2(run.w.car.global_position.x-ep.x,run.w.car.global_position.z-ep.z).length()<=run.EXIT_RADIUS:

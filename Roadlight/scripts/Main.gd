@@ -389,6 +389,8 @@ func finish(reason):
 	for p in players.values():
 		p.queue_free()
 	players.clear()
+	direct_field=false
+	return_weapon=false
 	props.reset(false)
 	cargo.clear_all()
 	grid.clear_all()
@@ -786,6 +788,26 @@ func item_command(p,action,code):
 	if p.gear==rig.WELD and !p.life.has_kind(7):p.gear=-1
 	SaveSystem.save_station(grid,cargo)
 
+func _unrack(p,rack,a):
+	var d=rack.loads[a]
+	var id=cargo.free_id()
+	var pos=rack.installed[a].global_position
+	rack.erase(a)
+	rig.reweigh()
+	var b=cargo.create(id,d.kind,pos)
+	b.hp=d.hp
+	b.gravity_scale=0
+	b.set_meta("holder",p.peer)
+	p.add_collision_exception_with(b)
+	p.held=id
+	p.turn=d.turn
+	p.reach=1.04 if p.inside else 2.16
+	p.pin=Vector3.ZERO
+	p.manual_reach=false
+	p.lock_rotation=true
+	p.occluded=0.
+	b.global_basis=car.global_basis*Basis(Vector3.UP,p.turn*PI*.5)
+
 func act(p,action,cell):
 	if action=="fit_gravity":
 		combat.ink.equip_tool(combat,p)
@@ -793,13 +815,27 @@ func act(p,action,cell):
 	if action=="fit_paint":
 		combat.ink.fit(combat,p,cell)
 		return
-	if action=="end_use" and expedition and expedition.active_run() and expedition.carried_id(p.peer)>=0:
-		expedition._drop_carry(p)
+	if action=="field_end":
+		if p.hauling:expedition._drop_carry(p)
+		elif p.held>=0:Gun.release(p,cargo.goods,false)
 		return
-	if action in ["exp_pick","exp_toss"]:
+	if action=="field_rack":
+		if p.held<0 and !p.hauling and !p.downed and !p.cook and p.gear<0 and p.life.has_kind(5) and !p.driving() and !p.sleeping and !p.hammer and !p.wire_tool:
+			var rack=rig.active_grid(p)
+			if cell>=0 and rack.pointed_load(p)==cell:_unrack(p,rack,cell)
+		return
+	if action=="field_prop":
+		if p.held<0 and !p.hauling and !p.downed and !p.cook and p.gear<0:
+			var target=Gun.pick(p)
+			if target and target.id==cell:Gun.grab(p)
+		return
+	if action=="field_lift" or action=="exp_toss" or (p.hauling and action in ["rotate","closer","farther","drop","throw"]):
+		expedition.field_action(p,action,cell)
+		return
+	if p.hauling and action in ["grab","slot","use","discard","store"]:return
+	if action=="exp_pick":
 		if expedition==null or !expedition.active_run() or expedition.phase!=expedition.COMBAT:return
-		if action=="exp_pick" and expedition.nearest_pickup(p.peer).get("id",-1)!=cell:return
-		if action=="exp_toss" and (cell<0 or expedition.carried_id(p.peer)!=cell):return
+		if expedition.nearest_pickup(p.peer,true).get("id",-1)!=cell:return
 		expedition.player_action(p,"use")
 		return
 	if action=="exp_gun":
@@ -832,7 +868,7 @@ func act(p,action,cell):
 	if action=="scan":
 		if expedition!=null and expedition.active_run():expedition.player_action(p,"scan",cell)
 		return
-	if expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT and action in ["use","drop"]:
+	if p.held<0 and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT and action in ["use","drop"]:
 		if expedition.player_action(p,action,cell):return
 	if action=="bash":
 		combat.begin_strike(p)
@@ -965,27 +1001,10 @@ func act(p,action,cell):
 		if action=="use" and p.driving():
 			if p.seat():adjust_view(p)
 			return
-		if action=="grab" and !p.driving() and p.life.has_kind(5):
+		if action=="grab" and !p.driving() and p.field_active and p.life.has_kind(5):
 			var a=rack.pointed_load(p)
 			if a>=0:
-				var d=rack.loads[a]
-				var id=cargo.free_id()
-				var pos=rack.installed[a].global_position
-				rack.erase(a)
-				rig.reweigh()
-				var b=cargo.create(id,d.kind,pos)
-				b.hp=d.hp
-				b.gravity_scale=0
-				b.set_meta("holder",p.peer)
-				p.add_collision_exception_with(b)
-				p.held=id
-				p.turn=d.turn
-				p.reach=1.04 if p.inside else 2.16
-				p.pin=Vector3.ZERO
-				p.manual_reach=false
-				p.lock_rotation=true
-				p.occluded=0.
-				b.global_basis=car.global_basis*Basis(Vector3.UP,p.turn*PI*.5)
+				_unrack(p,rack,a)
 			else:note(p,"对准 8.5 米内的货物、门板或可移动物件")
 		return
 	if !p.inside or !GameState.parked:return
@@ -997,29 +1016,95 @@ func act(p,action,cell):
 	SaveSystem.save_station(grid,cargo)
 
 func issue(action,cell):
+	if direct_field and action in ["throw","exp_toss"]:
+		release_delay=.29
 	if gun.visible:
 		var owner_player=players.get(multiplayer.get_unique_id())
-		if owner_player:gun.intent(action,owner_player.held>=0)
+		if owner_player:gun.intent("throw" if action=="exp_toss" else action,owner_player.held>=0 or owner_player.hauling)
 	# Preserve the intended E action across network delay. A second pickup sent
 	# before the first acknowledgement must not turn into a throw on arrival.
-	if action=="use" and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT:
+	if action=="use" and !direct_field and expedition!=null and expedition.active_run() and expedition.phase==expedition.COMBAT:
 		var local_peer=multiplayer.get_unique_id()
 		var carried=expedition.carried_id(local_peer)
 		if carried>=0:
 			action="exp_toss"
 			cell=carried
 		else:
-			var near_item=expedition.nearest_pickup(local_peer)
+			var near_item=expedition.nearest_pickup(local_peer,true)
 			if !near_item.is_empty():
 				action="exp_pick"
 				cell=near_item.id
+	if expedition and expedition.active_run():
+		var pilot=players.get(multiplayer.get_unique_id())
+		if pilot and pilot.hauling and action in ["drop","throw","rotate","closer","farther"]:
+			cell=expedition.carried_id(pilot.peer)
+		elif pilot and action=="grab" and pilot.field_active and pilot.held<0:
+			var target=expedition.field_target(pilot)
+			if target>=0:
+				action="field_lift"
+				cell=target
 	if !multiplayer.is_server() and action=="slot" and cell in range(4):
 		var me=combat.local_player()
 		if me and !me.cook:utility.equip(me,me.life.favorites[cell])
 	if multiplayer.is_server():queued.append([1,action,cell,look])
 	else:request.rpc_id(1,action,cell,look)
 
+# A contextual hold is independent of the favourite wheel. Start and end
+# are reliable intents, even when E goes up before a grab is acknowledged.
+var direct_field=false
+var return_weapon=false
+var release_delay=0.
+var grip_timeout=0.
+var grip_confirmed=false
+
+func _reach(p):
+	if direct_field:return true
+	if p.hauling or p.held>=0 or p.hammer or p.wire_tool or p.gear>=0 or p.cook or p.driving() or p.sleeping or p.climb or p.downed or p.knockdown_t>0.:return false
+	if !p.life.has_kind(5) or kit.radial or kit.service_open or combat.ink.opened():return false
+	if car.target(p)!="" or car.refinery.aimed(p) or supplies.target(p)>=0 or supplies.ground_target(p)>=0:return false
+	var large=expedition.field_target(p)
+	var secured=rig.active_grid(p).pointed_load(p) if large<0 else -1
+	var hit=Gun.pick(p) if large<0 and secured<0 else {}
+	if large<0 and secured<0 and (!hit or hit.body.has_meta("supply")):return false
+	direct_field=true
+	return_weapon=combat.cannon_active
+	grip_confirmed=false
+	grip_timeout=1.25
+	release_delay=0.
+	if return_weapon:combat.set_cannon(false)
+	gun.intent("grab",false)
+	if large>=0:issue("field_lift",large)
+	elif secured>=0:issue("field_rack",secured)
+	else:issue("field_prop",hit.id)
+	return true
+
+func _let_go():
+	if !direct_field:return
+	issue("field_end",0)
+	grip_confirmed=true
+	release_delay=maxf(release_delay,.12)
+
+func _follow_hand(p,dt):
+	if !direct_field:return
+	grip_timeout-=dt
+	if p.hauling or p.held>=0:
+		grip_confirmed=true
+		return
+	if !grip_confirmed and grip_timeout>0.:return
+	if !grip_confirmed:
+		_let_go()
+		return
+	release_delay-=dt
+	if release_delay>0.:return
+	direct_field=false
+	if return_weapon and !p.downed and !p.hammer and !p.wire_tool and p.gear<0 and !p.sleeping:
+		combat.set_cannon(true)
+	return_weapon=false
+
 func _unhandled_input(e):
+	if direct_field and e is InputEventKey and e.keycode==KEY_E and !e.pressed:
+		_let_go()
+		return
 	if paused and ui.weapon_panel.visible:
 		if e is InputEventKey and e.pressed and !e.echo:
 			if e.keycode==KEY_ESCAPE:close_bench(false)
@@ -1052,6 +1137,9 @@ func _unhandled_input(e):
 		issue("scan",0)
 		return
 	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
+	if direct_field and e is InputEventKey and e.pressed and e.keycode not in [KEY_E,KEY_R,KEY_Q,KEY_BRACKETLEFT,KEY_BRACKETRIGHT,KEY_W,KEY_A,KEY_S,KEY_D,KEY_SPACE,KEY_SHIFT,KEY_Z]:
+		if e.keycode in [KEY_TAB,KEY_ESCAPE,KEY_B]:_let_go()
+		return
 	if active and !paused and !tablet.opened:
 		var pilot=combat.local_player()
 		if pilot and combat.ink.input(combat,pilot,e):return
@@ -1101,6 +1189,10 @@ func _unhandled_input(e):
 			if me!=null and !me.sleeping and !me.driving() and me.climb==0. and !tablet.opened and combat!=null:
 				combat.toggle_arena(me)
 			return
+		if e.keycode==KEY_E and _reach(me):return
+		if (me.hauling or (direct_field and me.held>=0)) and e.keycode in [KEY_R,KEY_BRACKETLEFT,KEY_BRACKETRIGHT,KEY_Q]:
+			issue({KEY_R:"rotate",KEY_BRACKETLEFT:"closer",KEY_BRACKETRIGHT:"farther",KEY_Q:"drop"}[e.keycode],0)
+			return
 		if e.keycode==KEY_X:
 			if combat.cannon_active:
 				combat.set_cannon(false)
@@ -1114,7 +1206,7 @@ func _unhandled_input(e):
 			combat.set_cannon(false)
 		if e.keycode in [KEY_TAB,KEY_B]:
 			if !me.sleeping and !me.driving() and me.climb==0.:
-				if me.held>=0 or me.gear>=0 or me.wire_tool:issue("drop",0)
+				if me.hauling or me.held>=0 or me.gear>=0 or me.wire_tool:issue("drop",0)
 				tablet.toggle(true)
 			return
 		if e.keycode==KEY_G:
@@ -1126,8 +1218,11 @@ func _unhandled_input(e):
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT:
+				if direct_field and me.held>=0:
+					issue("use" if me.held<Gun.DOOR else "drop",0)
+					return
 				if expedition and expedition.active_run() and expedition.carried_id(me.peer)>=0:
-					issue("exp_toss",expedition.carried_id(me.peer))
+					issue("exp_toss" if expedition._near_rv(me) else "drop",expedition.carried_id(me.peer))
 					return
 				if combat!=null and combat.cannon_active:
 					combat.trigger(me)
@@ -1138,7 +1233,7 @@ func _unhandled_input(e):
 				action="throw"
 			MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
 				if me.hammer or me.gear>=0:action="next" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev"
-				elif me.held>=Gun.DOOR or (me.held>=0 and e.shift_pressed):
+				elif me.hauling or direct_field or me.held>=Gun.DOOR or (me.held>=0 and e.shift_pressed):
 					action="closer" if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else "farther"
 				elif me.held>=0:action="rotate"
 	if action!="":issue(action,0)
@@ -1289,6 +1384,7 @@ func _process(dt):
 	var p=players[multiplayer.get_unique_id()]
 	if sleep_skip_active:_tick_sleep_skip(dt)
 	elif p.sleeping and !sleep_picker_open and !paused and !(editor and editor.active):_open_sleep_picker(p)
+	_follow_hand(p,dt)
 	if combat!=null:combat.update(dt)
 	if editor and editor.active:
 		editor.update_camera(dt)
@@ -1307,7 +1403,7 @@ func _process(dt):
 	if transition:
 		fps_view.snap_next()
 		transition=false
-	gun.visible=p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and !combat.cannon_active and !combat.ink.opened() and p.gear!=rig.WELD and !p.hauling and !p.sleeping and !p.downed and p.climb==0. and !kit.radial and !kit.service_open and !p.cook
+	gun.visible=(direct_field or p.field_active or p.hauling or p.held>=0) and p.life.has_kind(5) and !p.wire_tool and !tablet.opened and !p.hammer and !p.driving() and !combat.cannon_active and !combat.ink.opened() and p.gear!=rig.WELD and !p.sleeping and !p.downed and p.climb==0. and !kit.radial and !kit.service_open and !p.cook
 	hammer.visible=p.hammer and !tablet.opened and !combat.cannon_active
 	welder.visible=p.gear==rig.WELD and !tablet.opened and !combat.cannon_active
 	var rack=rig.active_grid(p)
@@ -1484,8 +1580,9 @@ func _apply_land_shake(p) -> void:
 
 func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:
+		_let_go()
 		issue("stop_work",0)
-		if expedition and expedition.active_run():issue("end_use",0)
+		if expedition and expedition.active_run() and expedition.carried_id(multiplayer.get_unique_id())>=0:issue("drop",0)
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:
 		if editor and editor.active:editor.close(true)
 		SaveSystem.save_station(grid,cargo)

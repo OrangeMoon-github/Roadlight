@@ -349,11 +349,12 @@ func tool(p):
 	if p.hammer:return 6
 	if p.gear==w.rig.WELD:return 7
 	if p.wire_tool:return 8
-	return 5 if p.life.has_kind(5) else -1
+	return 5 if p.field_active and p.life.has_kind(5) else -1
 
 func equip(p,k):
-	if !p.life.has_kind(k) or p.driving() or p.held>=0 or p.sleeping or p.climb:return
+	if p.hauling or p.downed or !p.life.has_kind(k) or p.driving() or p.held>=0 or p.sleeping or p.climb:return
 	if k in p.life.GUNS and !p.life.launcher_ready(k):return
+	p.field_active=k==5
 	if w.combat and p==w.combat.local_player():
 		if k in p.life.GUNS:w.combat.switch_to(k)
 		w.combat.set_cannon(k in p.life.GUNS)
@@ -415,10 +416,12 @@ func action(p,key,value):
 		else:equip(p,kind)
 		return true
 	if key in ["hammer","rig","weld","wire"]:
+		if p.hauling or p.held>=0:return true
 		var k={"hammer":6,"rig":5,"weld":7,"wire":8}[key]
 		if !p.life.has_kind(k):
 			w.note(p,"背包中没有该装备")
 			return true
+		p.field_active=false
 		if key=="wire":
 			if p.wire_tool:p.wire_tool=false
 			else:equip(p,8)
