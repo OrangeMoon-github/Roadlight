@@ -108,7 +108,7 @@ func _ready():
 	check(!w.ui.left_panel.visible and !w.ui.stats_panel.visible and !w.ui.haul_label.visible and !w.ui.clock_panel.visible,"cluttered free-road HUD hidden during expedition")
 	# entry: one driver, everyone in RV; basic launcher only; basic weapon parts
 	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5 and p.driving() and p.inside,"briefing places RV at the entrance with host in the driver seat")
-	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"backpack starts with only the basic potato launcher")
+	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"backpack starts with paint and potato weapons")
 	check(w.combat.parts==preload("res://scripts/WeaponParts.gd").DEFAULTS,"launcher starts from the default basic configuration")
 	await press(KEY_TAB)
 	check(!w.tablet.opened and !w.world_map.can_open(),"briefing modal captures keys and locks the map")
@@ -201,6 +201,7 @@ func _ready():
 	await tick(2)
 	await check_battle()
 	await check_bash()
+	await check_paint()
 	await check_stealth()
 	# ---------- small item: pick into backpack, drop from backpack, throw into RV ----------
 	var small=null
@@ -683,7 +684,7 @@ func _ready():
 	await press(KEY_ENTER)
 	await tick(10)
 	check(e.active and e.phase==e.ROUTE and e.lives==3 and e.coins==0 and e.vehicles.is_empty() and e.furniture.is_empty(),"Enter restarts a clean run")
-	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"restart resets the backpack to only the basic launcher")
+	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"restart resets the backpack to both starter weapons")
 	# ---------- extract fail when cargo under quota ----------
 	await press(KEY_1)
 	await tick(6)
@@ -993,5 +994,66 @@ func check_stealth():
 	e._noise_tick(.13)
 	check(guard.tactics.memory>0.,"standing footsteps reach the same guard")
 	p.velocity=Vector3.ZERO
+	e._clear_host_world()
+	await tick(2)
+
+func check_paint():
+	var c=w.combat
+	var ink=c.ink
+	var at=e._ground(Vector2(0.,22.))
+	place_outside(at+Vector3.UP*.04)
+	c.switch_to(37,true)
+	c.set_cannon(true)
+	var bot=e._spawn_host_enemy("ram",at+Vector3.FORWARD*4.,false,0,1,false)
+	bot.freeze=true
+	bot.set_physics_process(false)
+	await tick(4)
+	check(c.weapon_id==37 and c.stats().capacity==32 and c.stats().full_auto,"32-round automatic paint frame")
+	ink.show_menu(c)
+	check(ink.opened(),"rack opens")
+	await tick(1)
+	check(ink.menu.get_global_rect().has_point(w.get_viewport().get_visible_rect().get_center()),"rack centered on display")
+	ink.menu.hide()
+	var aim=w.camera.global_position.direction_to(bot.global_position)
+	var before=bot.hp
+	ink.trace(c,p,w.camera.global_position,aim,37,2,true,1)
+	check(bot.hp<before and bot.sticky>0. and ink.surface.stamps.size()>0,"gel hit slows and attaches pigment")
+	if ink.surface.stamps:
+		var mark=ink.surface.stamps.back()[0]
+		var prev=mark.global_position
+		bot.position.x+=.15
+		check(is_equal_approx(mark.global_position.x-prev.x,.15),"paint travels with the host")
+		bot.position.x-=.15
+	await tick(2)
+	ink.trace(c,p,w.camera.global_position,aim,37,4,true,2)
+	check(bot.frost>0.,"ice hit")
+	before=bot.hp
+	ink.trace(c,p,w.camera.global_position,aim,37,0,true,3)
+	check(bot.frost==0. and bot.hp<before-24.,"switch paint to shatter")
+	bot.hp=bot.max_hp*.5
+	bot.take_hit(bot.global_position,Vector3.FORWARD,Vector3.ZERO,85.,10.,.045,true)
+	check(bot.damage_flags()>=5 and !bot.mast.visible and bot.breached,"radio breaks and side damage packs for peers")
+	var save=p.life.pack()
+	for id in range(37,42):
+		if !p.life.has_kind(id):p.life.add(id)
+		p.life.favorites[0]=id
+		p.life.valves[id-37]=id-36
+		c.switch_to(id,true)
+		c.cooldown=0.
+		c.reloading=false
+		c.ammo_in_mag=c.stats().capacity
+		var rounds=c.ammo_in_mag
+		check(c.fire(p) and !c.fire(p) and c.ammo_in_mag==rounds-1,"one charge per trigger + cadence %d"%id)
+		check(preload("res://scripts/Tablet.gd").read_icon("",id)!=null,"inventory icon %d"%id)
+		if id!=37:
+			for j in p.life.items.size():
+				if p.life.items[j][0]==id:
+					p.life.erase_item(j)
+					break
+		await tick(2)
+	check(ink.surface.shards.size()<=260 and ink.surface.stamps.size()<=180,"bounded FX")
+	p.life.sync(save)
+	ink.reset()
+	c.switch_to(37,true)
 	e._clear_host_world()
 	await tick(2)

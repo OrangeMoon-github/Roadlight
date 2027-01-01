@@ -21,6 +21,7 @@ const VOTE_SECONDS=15.
 const REQUESTS=["fragile","battery","beacon","heavy","siren","medkit"]
 var cycle=1
 var trip=1
+var district=preload("res://scripts/DistrictOrders.gd").new()
 var sales=0
 var votes={}
 var vote_time=0.
@@ -444,13 +445,14 @@ func _set_tod(hour:float):
 func _equip_all():
 	if c!=null:
 		c.exp_manual_stow=false
-		if c.local_player()!=null:c.set_cannon(true)
+		c.ink.reset()
+		c.start_loadout()
 	if is_server() and rpc_ready():w.exp_equip_rpc.rpc()
 
 func _sync_local_cannon():
 	if c==null:return
 	c.exp_manual_stow=false
-	if phase==COMBAT:c.set_cannon(true)
+	if phase==COMBAT:c.start_loadout()
 	else:c.set_cannon(false)
 
 func _save_bags():
@@ -459,7 +461,7 @@ func _save_bags():
 	saved_bags.clear()
 	for p in w.players.values():
 		if !is_instance_valid(p):continue
-		saved_bags[p.peer]={"items":p.life.items.duplicate(true),"batch":p.life.batch.duplicate(true),"favorites":p.life.favorites.duplicate()}
+		saved_bags[p.peer]={"items":p.life.items.duplicate(true),"batch":p.life.batch.duplicate(true),"favorites":p.life.favorites.duplicate(),"valves":p.life.valves.duplicate()}
 
 func _restore_bags():
 	if !bags_saved:return
@@ -470,15 +472,17 @@ func _restore_bags():
 		p.life.items=Array(b["items"]).duplicate(true)
 		p.life.batch=Dictionary(b["batch"]).duplicate(true)
 		p.life.favorites=Array(b["favorites"]).duplicate()
+		p.life.valves=b.get("valves",[0,0,0,0,0]).duplicate()
 		p.life.deliver_launcher()
 	saved_bags.clear()
 
 func _reset_backpack(p):
 	if p==null or !is_instance_valid(p):return
 	var L=p.life.LAUNCHER
-	p.life.items=[[L,16,0]]
+	p.life.items=[[37,0,0],[L,16,0]]
+	p.life.valves=[0,0,0,0,0]
 	p.life.batch={16:[0,100.]}
-	p.life.favorites=[L,L,L,L]
+	p.life.favorites=[37,L,37,L]
 	p.life.launcher_pending=false
 	p.held=-1
 	p.hammer=false
@@ -495,7 +499,7 @@ func _equip_launcher(p):
 	if p==null or !is_instance_valid(p):return
 	var L=p.life.LAUNCHER
 	if !p.life.has_kind(L):p.life.add(L)
-	p.life.favorites=[L,L,L,L]
+	if !p.life.launcher_ready():p.life.favorites[0]=L
 	p.life.deliver_launcher()
 
 func _apply_rewards_to_players(p=null):
@@ -516,6 +520,8 @@ func _restore_weapon_parts():
 	if !parts_saved:return
 	parts_saved=false
 	if c!=null and !saved_parts.is_empty():
+		c.weapon_id=30
+		c.ink.reset()
 		c.parts=saved_parts.duplicate(true)
 		c._on_parts_changed()
 	saved_parts={}
@@ -707,6 +713,7 @@ func _ensure_exit_zone():
 	exit_node=root
 
 func reset():
+	district.clear(self)
 	_return_road()
 	if c!=null:c.set_cannon(false)
 	_clear_sticky_all()
@@ -894,6 +901,7 @@ func _start_instance():
 	_ensure_exit_zone()
 	_spawn_loot()
 	_spawn_squads()
+	district.start(self)
 	view.visible=true
 	view.queue_redraw()
 
@@ -1038,7 +1046,7 @@ func stop_run():
 func on_player_joined(p):
 	if !active or p==null or !is_instance_valid(p):return
 	if bags_saved and !saved_bags.has(p.peer):
-		saved_bags[p.peer]={"items":p.life.items.duplicate(true),"batch":p.life.batch.duplicate(true),"favorites":p.life.favorites.duplicate()}
+		saved_bags[p.peer]={"items":p.life.items.duplicate(true),"batch":p.life.batch.duplicate(true),"favorites":p.life.favorites.duplicate(),"valves":p.life.valves.duplicate()}
 	_reset_backpack(p)
 	_equip_launcher(p)
 	_apply_rewards_to_players(p)
@@ -2091,6 +2099,7 @@ func on_noise(pos:Vector3,radius:float,kind:String=""):
 		if kind=="gun":w.issue("exp_gun",0)
 		return
 	if kind=="gun":
+		if district.perks&4:radius*=.58
 		last_shot=pos
 		shot_age=0.
 		if waves==0:response_in=minf(response_in,7.+(2-risk(stage))*2.)
@@ -2362,6 +2371,7 @@ func _sync_sticky_remote(rows):
 			remote_sticky.erase(id)
 
 func _clear_host_world():
+	district.clear(self)
 	response_in=INF
 	arc_life=0.
 	arc_event=[]
@@ -2498,6 +2508,7 @@ func tick(dt:float):
 	if !hunter_active and time_left<=hunter_spawn_time() and time_left>0.0:
 		_spawn_hunter()
 	_hunter_tick(dt)
+	district.tick(self,dt)
 	_response_tick(dt)
 	var cot=.65 if "fur_cot" in furniture else 1.0
 	for p in w.players.values():
@@ -2619,6 +2630,7 @@ func on_kill(enemy,attacker:int=1):
 	if !is_server() or !active or phase!=COMBAT:return
 	kills+=1
 	if !is_instance_valid(enemy) or !enemy.has_meta("exp_id"):return
+	district.kill(self,enemy)
 	streak+=1
 	streak_left=7.
 	if streak%3==0:_overload(enemy.global_position)
@@ -2802,7 +2814,7 @@ func pack_state()->Dictionary:
 	for id in enemy_ids.keys():
 		var e=enemy_ids[id]
 		if !is_instance_valid(e) or e.dead:continue
-		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio()),e.tactics.radar.age if e.tactics.radar.moving else -1.,_attack_pose(e.tactics),e.attack_anim])
+		rows.append([int(id),String(e.tactics.kind),e.global_position,e.visual_yaw,clampf(e.hp/maxf(e.max_hp,1.0),0.0,1.0),float(e.frost),bool(e.invincible),float(e.tyrant_down_t),float(e.tyrant_stagger_ratio()),e.tactics.radar.age if e.tactics.radar.moving else -1.,_attack_pose(e.tactics),e.attack_anim,e.damage_flags()])
 	var loot_rows=[]
 	for id in loot_order:
 		var l=loot.get(id)
@@ -2813,6 +2825,7 @@ func pack_state()->Dictionary:
 	var rev={}
 	for k in revive.keys():rev[int(k)]=float(revive[k])
 	return {
+		"district":[district.packets,roundi(district.shield),snappedf(district.reboot,.1),district.perks],
 		"active":active,"phase":int(phase),"seed":seed_id,"stage":stage,
 		"cycle":cycle,"trip":trip,"sales":sales,"votes":votes.duplicate(),"vote_time":vote_time,
 		"demand":demand,"tires_due":tires_due,
@@ -2858,6 +2871,11 @@ func apply_state(st):
 		for pu in st.get("scan_pulses",[]):remote_scan_seq=maxi(remote_scan_seq,int(pu[0]))
 		phase=OFF
 		phase_age=0.0
+	var district_state=st.get("district",[[],100,0.,0])
+	district.packets=district_state[0]
+	district.shield=district_state[1]
+	district.reboot=district_state[2]
+	district.perks=district_state[3]
 	var prev_phase=phase
 	var next_phase=int(st.get("phase",OFF))
 	seed_id=int(st.get("seed",0))
@@ -2953,6 +2971,7 @@ func apply_state(st):
 		remote_arc=arc[0]
 		_arc_visual(arc)
 	if next_phase!=prev_phase:
+		if next_phase==COMBAT:c.ink.reset()
 		phase=next_phase
 		phase_age=0.0
 		_sync_local_cannon()
@@ -3072,6 +3091,10 @@ func _sync_ghosts(rows):
 			if row.size()>11:
 				_show_attack(e.tactics,row[10])
 				e.attack_anim=row[11]
+			if row.size()>12:
+				var damage=int(row[12])
+				if damage&4:e.break_radio()
+				if damage&3:e.break_side((damage&3)==2,Vector3.FORWARD)
 	for id in ghosts.keys():
 		if seen.has(id):continue
 		var e=ghosts[id]
@@ -3117,6 +3140,7 @@ func frame(dt:float):
 	if !active:
 		view.visible=false
 		return
+	if phase==COMBAT:district.frame(self,dt)
 	if !is_server():
 		phase_age+=dt
 		_client_visual(dt)

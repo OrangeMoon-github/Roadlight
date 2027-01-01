@@ -30,8 +30,12 @@ var glove
 var trigger
 var cradle
 var sleeves=[]
+var needles=[]
+var backpack
+var pulse=0.
 var burst
 var support=Vector3.ZERO
+var sport_mag:Node3D
 
 static func _band(parent,pos,r,h,color,axis=0):
 	var n=G.cyl(parent,pos,r,h,color,1.,24)
@@ -70,13 +74,34 @@ static func _layer(root,first,shadow=false):
 		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if first else (GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 
 func _sleeve(parent,side,detail):
-	var n=G.group(parent)
+	var anchor=G.group(parent)
+	var n=G.group(anchor)
+	var bulk=1.36 if detail else 1.22
+	n.scale=Vector3(bulk,1.,bulk)
 	_shell(n,[[0,.041,.04],[.045,.048,.045],[.073,.057,.053],[.084,.056,.05],[.10,.066,.061],[.15,.068,.062],[.18,.065,.064],[.202,.076,.069],[.211,.074,.064],[.224,.066,.062],[.246,.074,.07],[.285,.059,.061],[.309,.03,.038]],accent)
 	_shell(n,[[.004,.042,.042],[.009,.05,.05],[.066,.059,.056],[.072,.057,.053]],INK)
 	for y in [.016,.057,.079]:
 		_band(n,Vector3.UP*y,.051+y*.106,.006,GOLD if y<.07 else IVORY)
 	_shell(n,[[.108,.068,.063],[.117,.070,.064],[.148,.071,.065],[.157,.07,.066]],IVORY)
+	# Bellows are individual, uneven, padded folds narrowing into the elbow.
+	for i in 5:
+		var dy=.166+i*.024
+		var r=.069+.009*sin(i*.92)
+		var seam=G.group(n,Vector3.UP*dy)
+		seam.rotation.x=.061*cos(i*1.8)
+		seam.rotation.z=side*.069*sin(i*2.)
+		_shell(seam,[[-.012,r*.91,r*.91],[-.004,r*1.06,r],[.005,r*1.08,r*1.05],[.012,r*.96,r*.94]],accent)
+	_band(n,Vector3.UP*.087,.066,.012,INK)
+	_band(n,Vector3.UP*.095,.067,.005,GOLD)
+	for s in [-1,1]:
+		var buckle=G.group(n,Vector3(s*.054,.039,.006))
+		G.part(buckle,Vector3.ZERO,Vector3(.015,.046,.041),BLUE,"enamel",.007)
+		G.part(buckle,Vector3(.009*s,0,0),Vector3(.01,.027,.021),GOLD,"alloy",.003)
 	if detail:
+		for i in 7:
+			var tab=G.group(n)
+			tab.rotation.y=i*.24-1.2
+			G.part(tab,Vector3(0,.132,.071),Vector3(.009,.011,.002),accent if i%3 else INK,"hide",.001)
 		for y in [.118,.145]:_band(n,Vector3.UP*y,.0705,.003,BLUE)
 		_piping(n,[Vector3(.036*side,.082,-.041),Vector3(.042*side,.148,-.05),Vector3(.045*side,.206,-.053)],.0025,LEATHER)
 		var dial=G.group(n,Vector3(0,.041,.055))
@@ -86,8 +111,10 @@ func _sleeve(parent,side,detail):
 		for i in 6:
 			var a=TAU*i/6.
 			G.part(dial,Vector3(sin(a)*.015,.015,cos(a)*.015),Vector3(.002,.002,.004),IVORY,"enamel",.0006).rotation.y=a
-		G.part(dial,Vector3(0,.016,.003),Vector3(.003,.003,.021),MINT,"enamel",.001).rotation.y=-.6
-	return n
+		var pointer=G.group(dial,Vector3.UP*.017)
+		G.part(pointer,Vector3(0,0,.006),Vector3(.003,.003,.018),MINT,"enamel",.001)
+		needles.append(pointer)
+	return anchor
 
 func make_hands(root,parts):
 	# The stock hand wraps around the grip. The other palm cups the actual
@@ -138,15 +165,23 @@ func make_hands(root,parts):
 
 func pose_hands(root,kick,rack,reload_arc,eject,seat):
 	trigger.rotation.y=.29*kick
+	for pointer in needles:pointer.rotation.y=lerpf(pointer.rotation.y,-.7+kick*1.2+eject*1.8,.38)
 	cradle.position=support+Vector3(-.076*reload_arc,-.055*reload_arc-.12*eject+.016*seat,rack+.175*reload_arc)
 	cradle.rotation=Vector3(.28*eject,.34*reload_arc,-.4*reload_arc)
+	if sport_mag and reload_arc>0.:
+		# The palm moves to the floorplate before extraction. Follow the
+		# actual cassette transform until the latch seats a fresh magazine.
+		var point=sport_mag.transform*Vector3(0,-.204,-.118)
+		var grip=smoothstep(.06,.88,reload_arc)
+		cradle.position=(support+Vector3(-.106,-.08,0.)*sin(grip*PI)).lerp(point,grip)
+		cradle.rotation=(sport_mag.rotation+Vector3(.13,0.,0.))*grip
 	var left=cradle.transform*Vector3(-.083,-.031,.043)
 	var right=glove.transform*Vector3(.064,-.033,.071)
 	# The elbows are camera-relative, so a canted barrel doesn't rotate
 	# the entire arm rigidly. Keep the proximal ends below the frustum.
 	var inv=root.transform.affine_inverse()
-	_span(sleeves[0],left,inv*Vector3(-.27,-.454,-.22),.3)
-	_span(sleeves[1],right,inv*Vector3(.365,-.45,-.10),.3)
+	_span(sleeves[0],left,inv*Vector3(-.31,-.392,-.19),.3)
+	_span(sleeves[1],right,inv*Vector3(.402,-.414,-.11),.3)
 
 func build(root,is_local,id):
 	local=is_local
@@ -159,10 +194,11 @@ func build(root,is_local,id):
 	G.part(body,Vector3(0,.082,-.147),Vector3(.065,.039,.012),INK,"enamel",.005)
 	G.part(body,Vector3(0,.288,-.142),Vector3(.015,.335,.016),IVORY,"hide",.006)
 	# External frame, bedroll, radio battery and crossed webbing.
-	G.part(body,Vector3(0,.302,.173),Vector3(.355,.418,.178),INK,"hide",.054)
-	G.part(body,Vector3(0,.303,.247),Vector3(.295,.328,.081),BLUE,"enamel",.036)
-	G.part(body,Vector3(0,.364,.292),Vector3(.215,.113,.023),IVORY,"enamel",.011)
-	for i in 4:G.part(body,Vector3(0,.189+.023*i,.29),Vector3(.16,.013,.012),INK,"rubber",.004)
+	backpack=G.group(body)
+	G.part(backpack,Vector3(0,.302,.173),Vector3(.355,.418,.178),INK,"hide",.054)
+	G.part(backpack,Vector3(0,.303,.247),Vector3(.295,.328,.081),BLUE,"enamel",.036)
+	G.part(backpack,Vector3(0,.364,.292),Vector3(.215,.113,.023),IVORY,"enamel",.011)
+	for i in 4:G.part(backpack,Vector3(0,.189+.023*i,.29),Vector3(.16,.013,.012),INK,"rubber",.004)
 	_band(body,Vector3(0,.51,.19),.066,.411,LEATHER,1)
 	for side in [-1,1]:
 		_band(body,Vector3(.123*side,.51,.19),.071,.033,GOLD,1)
@@ -186,7 +222,11 @@ func build(root,is_local,id):
 		var arm=G.group(root)
 		var upper=G.group(arm)
 		_shell(upper,[[-.05,.035,.04],[.01,.072,.072],[.142,.082,.075],[.235,.092,.099],[.295,.087,.088],[.347,.064,.069],[.371,.001,.001]],accent)
-		_band(upper,Vector3.UP*.195,.092,.046,IVORY)
+		_band(upper,Vector3.UP*.195,.097,.042,IVORY)
+		_shell(upper,[[.219,.09,.098],[.234,.108,.11],[.29,.111,.114],[.34,.094,.091],[.378,.06,.055],[.39,.001,.001]],IVORY,"enamel")
+		for j in 3:_band(upper,Vector3.UP*(.067+j*.027),.088+j*.003,.012,BLUE)
+		G.part(upper,Vector3(side*.107,.272,0),Vector3(.021,.072,.076),BLUE,"enamel",.01)
+		G.part(upper,Vector3(side*.119,.272,0),Vector3(.007,.046,.017),GOLD,"alloy",.003)
 		var fore=_sleeve(arm,side,false)
 		var fist=G.group(arm)
 		G.part(fist,Vector3.ZERO,Vector3(.102,.125,.121),LEATHER,"hide",.041)
@@ -195,11 +235,28 @@ func build(root,is_local,id):
 		if local:_layer(arm,false,true)
 	_shell(body,[[.486,.125,.122],[.51,.167,.164],[.55,.164,.154],[.571,.132,.121]],BLUE)
 	_band(body,Vector3.UP*.55,.151,.014,GOLD)
+	for s in [-1,1]:
+		_piping(body,[Vector3(.147*s,.453,-.104),Vector3(.14*s,.482,-.174),Vector3(.213*s,.472,-.171),Vector3(.222*s,.38,-.112),Vector3(.223*s,.295,.063),Vector3(.19*s,.258,.182)],.019,INK,"rubber")
+		for i in 3:_band(body,Vector3(s*.142,.45+i*.012,-.139),.028,.009,GOLD)
+		G.part(backpack,Vector3(.136*s,.274,.285),Vector3(.031,.296,.034),IVORY,"enamel",.012)
+		G.part(body,Vector3(.119*s,.122,-.131),Vector3(.086,.098,.053),LEATHER,"hide",.017)
+		G.part(body,Vector3(.119*s,.151,-.161),Vector3(.086,.038,.015),GOLD,"alloy",.007)
+	G.part(body,Vector3(0,.317,-.153),Vector3(.215,.131,.052),IVORY,"enamel",.019)
+	G.part(body,Vector3(0,.318,-.182),Vector3(.176,.096,.018),INK,"rubber",.008)
+	for i in 5:G.part(body,Vector3(-.058+.027*i,.321,-.194),Vector3(.018,.047,.008),MINT if i<4 else accent,"enamel",.003)
 	head=G.group(body,Vector3.UP*.692)
 	_shell(head,[[-.152,.002,.002],[-.145,.118,.121],[-.09,.16,.158],[.046,.173,.177],[.101,.152,.154],[.143,.1,.106],[.161,.04,.052],[.163,.001,.001]],IVORY,"enamel")
 	for i in 2:
 		var visor=G.oval(head,Vector3(0,-.004,-.097-i*.013),Vector3(.341-i*.021,.223-i*.021,.237),INK)
 		visor.material_override=G.finish("143442" if i else "714633","enamel" if i else "alloy")
+	var glass=G.oval(head,Vector3(0,-.004,-.123),Vector3(.327,.216,.249),INK)
+	var film=G.paint("5accde").duplicate()
+	film.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	film.albedo_color.a=.21
+	film.roughness=.095
+	film.clearcoat_enabled=true
+	film.clearcoat=.8
+	glass.material_override=film
 	for s in [-1,1]:
 		for r in [[.16,.082,INK],[.181,.065,accent],[.194,.038,GOLD],[.205,.025,IVORY]]:
 			_band(head,Vector3(s*r[0],-.012,0),r[1],.026,r[2],1)
@@ -218,7 +275,8 @@ func _weapon(code):
 	var parts=preload("res://scripts/WeaponParts.gd")
 	var kit=parts.DEFAULTS.duplicate()
 	kit.barrel=parts.PARTS.barrel[mini(code,4)].id
-	preload("res://scripts/WeaponModel.gd").build(weapon,kit.barrel,kit.body,kit.mag,kit)
+	if code in range(37,42):preload("res://scripts/PaintRig.gd").build(weapon,code,0,0)
+	else:preload("res://scripts/WeaponModel.gd").build(weapon,kit.barrel,kit.body,kit.mag,kit)
 	weapon.scale=Vector3.ONE*.69
 	_layer(weapon,false,local)
 
@@ -234,6 +292,13 @@ func animate(p,dt):
 	if seated or p.sleeping:pace=0.
 	hips.position=Vector3(0,.846-.434*low-.27*float(seated)+.023*pace*absf(sin(walk)),.099*low)
 	body.rotation.x=-.19*low-.092*pace
+	pulse+=dt
+	backpack.position.y=sin(walk*2.-.7)*.011*pace
+	body.rotation.z=.03*sin(walk)*pace+.085*sin(PI*swing)
+	body.position.y=.004*sin(pulse*2.6)
+	if p.downed:
+		body.rotation.x=-.94
+		hips.position.y=.22
 	head.rotation.x=clampf(p.pitch,-.78,.83)-body.rotation.x*.7
 	var bits=p.visual_pose
 	var armed=(bits&1)!=0 and !p.downed and !seated and !p.sleeping and p.knockdown_t<=0.
@@ -248,7 +313,7 @@ func animate(p,dt):
 	last_swing=melee
 	var attack=sin(PI*swing)
 	if armed:
-		_weapon((bits>>1)&7)
+		_weapon(36+(bits>>17) if bits>>17 else ((bits>>1)&7))
 		var reload_dip=.26 if bits&16 else 0.
 		gun_pivot.position=hips.position+Vector3(.106-.13*attack,.42,-.16)
 		gun_pivot.rotation=Vector3(clampf(p.pitch,-1.,1.)+.085*shot-reload_dip,.72*attack,.07+.52*attack)

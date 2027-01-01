@@ -421,6 +421,7 @@ func _vision_reach()->float:
 	return 17.5
 
 func _sees(p)->bool:
+	if e.blind>0.:return false
 	if !_valid(p):return false
 	var eye=e.global_position+Vector3.UP*(1.12 if vehicle else .84)
 	var chest=p.global_position+Vector3.UP*(.72 if p.crouched else .98)

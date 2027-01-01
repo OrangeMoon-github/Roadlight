@@ -243,6 +243,15 @@ func _draw_scavenge(local_p,local_peer:int,age:float,intro:float,scale_factor:fl
 		if ws!="":
 			draw_style_box(UI.style(Color(UI.INK,.82),11,Color(UI.MINT,.22)),Rect2(298,-314,238,44))
 			text(417,-289,ws,12,UI.PAPER,226)
+	if local_p:
+		var work=run.district
+		var order=work.nearest(local_p.global_position)
+		var info=""
+		if work.reboot>0.:info="动力恢复  %.1fs   车旁蹲伏抢修"%work.reboot
+		elif run._near_rv(local_p):info="J  整备架    防护 %d%%"%work.shield
+		elif order:info="%s   %dm   %d%%    +$%d"%[work.TIPS[order[0]],roundi(local_p.global_position.distance_to(order[1])),order[2],order[3]]
+		elif run.c.weapon_id>=37 and run.phase_age<35.:info="L  色剂    V  枪托    M  地区委托"
+		if info!="":text_right(531,-247,info,14,UI.GOLD)
 	# ---- sticky debuff pill (above scan pill) ----
 	if local_p!=null and float(local_p.get("stick_t"))>0.0:
 		var st_txt="黏弹附着  ·  移动减速 %.1fs"%float(local_p.stick_t)
@@ -809,6 +818,11 @@ func _draw_chart(p):
 	var gate=place.call(run._exit_pos())
 	draw_arc(gate,10.,0.,TAU,32,UI.MINT,3.,true)
 	text(gate.x,gate.y-16,"撤离",14,UI.MINT,64)
+	for row in run.district.packets:
+		var dot=place.call(row[1])
+		var col=UI.MINT if row[0] in [2,3] else UI.GOLD
+		draw_arc(dot,7.,0.,TAU,16,col,2.,true)
+		text(dot.x,dot.y+19,run.district.TITLES[row[0]],12,col,100)
 	var rv=place.call(run.w.car.global_position)
 	draw_rect(Rect2(rv-Vector2(9,9),Vector2(18,18)),UI.GOLD,false,3.)
 	for other in run.w.players.values():

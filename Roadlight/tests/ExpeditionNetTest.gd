@@ -74,7 +74,7 @@ func run_host():
 		if id!=1:p2=w.players[id]
 	check(p1!=null and p2!=null and p1.driving() and p1.inside and p2.inside and !p2.driving(),"briefing seats host as driver and client inside the RV at the entrance")
 	check(absf(w.car.global_position.z-e.ENTRY_Z)<.5,"RV starts at the entrance road")
-	check(p1.life.items.size()==1 and p1.life.items[0][0]==p1.life.LAUNCHER and p2.life.items.size()==1 and p2.life.items[0][0]==p2.life.LAUNCHER,"both crew start with only the basic launcher")
+	check(p1.life.items.size()==2 and p1.life.launcher_ready(37) and p1.life.launcher_ready(30) and p2.life.items.size()==2 and p2.life.launcher_ready(37) and p2.life.launcher_ready(30),"both crew start with both starter weapons")
 	w.issue("exp_vote",0)
 	await wait_until(func():return e.phase==e.COMBAT and e.loot.size()>=1 and e.enemy_ids.size()>=1,8000)
 	check(e.phase==e.COMBAT and e.loot.size()==int(e.profile(0).loot),"host starts instance with %d loot piles"%e.loot.size())
@@ -97,6 +97,12 @@ func run_host():
 		keep_calm(p2,practice+Vector3.UP*.04)
 		await tick(1)
 	check(dummy.max_hp-dummy.hp==32. and dummy.get_meta("exp_attacker")==p2.peer,"host resolves remote stock strike once")
+	until=Time.get_ticks_msec()+5500
+	while Time.get_ticks_msec()<until and dummy.sticky<=0.:
+		keep_calm(p2,practice+Vector3.UP*.04)
+		await tick(1)
+	check(dummy.sticky>0. and dummy.max_hp-dummy.hp>32.,"host resolves remote gel paint on the same target")
+	check(e.district.packets.size()==5,"lakeside starts with five side contracts")
 	dummy.queue_free()
 	# ---- small item pickup via client action queue ----
 	var small=null
@@ -295,7 +301,7 @@ func run_client():
 	var p=w.players.get(my_id)
 	check(e.active and e.phase==e.ROUTE and e.quota==1500 and e.lives==3,"client receives briefing state and quota")
 	check(p.inside and !p.driving() and absf(w.car.global_position.z-e.ENTRY_Z)<.5,"client sits inside the RV at the entrance while host drives")
-	check(p.life.items.size()==1 and p.life.items[0][0]==p.life.LAUNCHER,"client backpack starts with only the basic launcher")
+	check(p.life.items.size()==2 and p.life.launcher_ready(37) and p.life.launcher_ready(30),"client backpack starts with both starter weapons")
 	check(!w.ui.clock_panel.visible and !w.desert.day_cycle_enabled,"client switches to expedition night UI")
 	w.issue("exp_vote",1)
 	await wait_until(func():return e.phase==e.COMBAT and !e.loot.is_empty() and !e.ghosts.is_empty(),12000)
@@ -313,6 +319,10 @@ func run_client():
 	check(w.combat.bash(p),"client starts predicted stock animation")
 	await wait_until(func():return w.combat.bash_impact>0.,4000)
 	check(w.combat.bash_impact>0.,"client receives confirmed melee impact")
+	w.paint_request.rpc_id(1,Vector3(0.,-.35,-1.).normalized(),37,2,true)
+	await wait_until(func():return !w.combat.ink.surface.stamps.is_empty(),3000)
+	check(!w.combat.ink.surface.stamps.is_empty(),"client sees paint confirmed by host")
+	check(e.district.packets.size()==5,"client receives five lakeside contracts")
 	w.issue("crouch",0)
 	await wait_until(func():return p.crouched and p.duck>.9,5000)
 	check(p.crouched and p.eye().y-p.global_position.y<1.2,"client receives lowered camera and capsule")
@@ -322,9 +332,9 @@ func run_client():
 	var picked=false
 	var t0=Time.get_ticks_msec()
 	while Time.get_ticks_msec()-t0<16000:
-		if p.life.items.size()>1:
+		if p.life.items.size()>2:
 			for row in p.life.items:
-				if int(row[0])>=31:small_inv=int(row[0])
+				if int(row[0]) in range(31,37):small_inv=int(row[0])
 			if small_inv>0:
 				picked=true;break
 		if Time.get_ticks_msec()>=next_use and !e.nearest_pickup(my_id).is_empty():

@@ -109,6 +109,8 @@ static func detach(c,part,outward):
 
 static func explode(c,e):
 	var at=e.global_position
+	c.ink.audio.cue(c.w,"crash",at,.73 if e.tactics.vehicle else 1.,3,-2.)
+	c.ink.surface.short_circuit(c.w,at,Vector3.UP,true)
 	pulse(c.w,at,2.15 if e.tactics.vehicle else 1.3,"ffaa51")
 	c.impact_fx(at,35.,false)
 	c.impact_fx(at,10.,true,Vector3.UP,Color("354051"))

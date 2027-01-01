@@ -32,6 +32,7 @@ var rig
 
 var speed := 0.0
 var exp_turbo:=1.0
+var exp_stalled=false
 var steer_phi := 0.0
 var yaw_rate := 0.0
 var driver := 0
@@ -792,7 +793,7 @@ func drive(dt:float,axes:Vector2):
 	var steer_in=clampf(-axes.x,-1.0,1.0)
 	var load_ratio=rig.mass/2640. if rig else 0.0
 	var mass_factor=1.0+maxf(0.0,load_ratio)*0.85
-	var no_power=util.factor()<=0 or !all_wheels_installed() or !fuel_tank_installed or fuel_capacity()<=0.
+	var no_power=exp_stalled or util.factor()<=0 or !all_wheels_installed() or !fuel_tank_installed or fuel_capacity()<=0.
 	var previous=speed
 	if !driver or no_power or absf(drive_in)<0.02:
 		var coast:=8.0 if !driver else (1.05+0.022*speed*speed)*(0.6 if in_sand else 1.0)

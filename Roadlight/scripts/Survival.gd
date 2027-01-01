@@ -38,8 +38,12 @@ signal cold_exposure(seconds:float) # Optional freeze mechanic can subscribe her
 func _init():
 	items=[[0,0,0],[1,2,0],[2,13,0],[3,34,0],[4,20,0],[0,31,0],[5,29,0],[6,1,0],[7,5,0],[8,4,0],[LAUNCHER,16,0]]
 
-func launcher_ready():
-	return LAUNCHER in favorites and has_kind(LAUNCHER)
+var valves=[0,0,0,0,0]
+func launcher_ready(kind=-1):
+	if kind>=0:return kind in GUNS and kind in favorites and has_kind(kind)
+	for id in favorites:
+		if id in GUNS and has_kind(id):return true
+	return false
 
 func deliver_launcher():
 	if launcher_pending and (has_kind(LAUNCHER) or add(LAUNCHER)):
@@ -114,7 +118,7 @@ func consume(index,inventory=self):
 	return true
 
 func pack():
-	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff,certificate,parts,launcher_pending]
+	return [hp,food,climate,pack_items(),heat_time,burning,favorites.duplicate(),known,ability,buff,certificate,parts,launcher_pending,valves.duplicate()]
 
 func sync(data):
 	hp=data[0]
@@ -136,6 +140,7 @@ func sync(data):
 			if !has_kind(k):add(k)
 	# Before the equipment update the launcher lived outside the bag.
 	# Only move the starter first-aid kit if it still occupies its old slot.
+	if data.size()>13 and data[13] is Array and data[13].size()==5:valves=data[13].map(func(x):return clampi(int(x),0,7))
 	launcher_pending=bool(data[12]) if data.size()>12 else !has_kind(LAUNCHER)
 	if data.size()<=12:
 		deliver_launcher()

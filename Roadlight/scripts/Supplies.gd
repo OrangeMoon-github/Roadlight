@@ -54,11 +54,12 @@ func drink_pickup(p):
 	return S.NAMES[kind]+" 已放入背包"
 
 func model(item,kind):
-	if kind==S.LAUNCHER:
+	if kind in S.GUNS:
 		var holder=G.group(item,Vector3(0,.184,.175))
 		holder.scale=Vector3.ONE*.72
 		var kit=get_parent().combat.parts
-		preload("res://scripts/WeaponModel.gd").build(holder,kit.barrel,kit.body,kit.mag,kit)
+		if kind==S.LAUNCHER:preload("res://scripts/WeaponModel.gd").build(holder,kit.barrel,kit.body,kit.mag,kit)
+		else:preload("res://scripts/PaintRig.gd").build(holder,kind,0,0)
 		for part in holder.find_children("*","VisualInstance3D",true,false):part.layers=1
 		return
 	if S.drink(kind):
@@ -141,9 +142,9 @@ func pickup(p,i):
 const LIMIT=48
 const FIRST_DROP=360
 const SIZES=[Vector3(.17,.108,.30),Vector3(.248,.25,.248),Vector3(.328,.146,.23),Vector3(.316,.147,.195),Vector3(.19,.40,.19),Vector3(.31,.2,.23),Vector3(.21,.16,.26),Vector3(.26,.16,.26),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),Vector3(.2,.16,.22),
-Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.25,.34,.85)]
+Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.16,.62,.16),Vector3(.16,.46,.16),Vector3(.16,.46,.16),Vector3(.25,.34,.85),Vector3(.15,.15,.15),Vector3(.15,.15,.15),Vector3(.15,.15,.15),Vector3(.15,.15,.15),Vector3(.15,.15,.15),Vector3(.15,.15,.15),Vector3(.24,.31,.89),Vector3(.24,.31,.89),Vector3(.24,.31,.89),Vector3(.24,.31,.89),Vector3(.24,.31,.89)]
 const WEIGHTS=[.31,.45,.53,.84,.65,1.2,.8,1.,.5,.2,.36,.38,.38,.25,
-.9,.95,.9,.95,1.15,1.2,1.1,1.05,1.0,1.0,1.25,1.1,1.05,1.2,1.05,1.0,3.6]
+.9,.95,.9,.95,1.15,1.2,1.1,1.05,1.0,1.0,1.25,1.1,1.05,1.2,1.05,1.0,3.6,.5,.5,.5,.5,.5,.5,2.2,1.8,2.8,3.1,4.2]
 const DRINK_GLASS=["8f4b20","8f4b20","2f5e3c","27585a","234d37","55242b","c3d0c9","bccbc4","2f5e3c","27585a","213740","8f4b20","8f4b20","bccbc4","8f4b20","bccbc4"]
 const DRINK_LABEL=["efe7d3","efe7d3","efe7d3","efe7d3","efe3cc","5a2328","efece0","2b4741","1e3b30","efe5cf","1b303c","e6dac3","2a2622","eee3ce","f2e7c9","352a1f"]
 const DRINK_ACCENT=["e09a4a","e09a4a","2e7772","2e7772","b4543c","d9a45b","5f897c","c9b77a","c17a45","c17a45","b68a4a","b68a4a","c79a52","c79a52","d9a441","d9a441"]

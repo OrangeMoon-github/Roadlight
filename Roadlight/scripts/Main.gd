@@ -494,7 +494,9 @@ func exp_set_time_rpc(hour:float):
 
 @rpc("authority","call_remote","reliable")
 func exp_equip_rpc():
-	if combat!=null:combat.set_cannon(true)
+	if combat!=null:
+		combat.ink.reset()
+		combat.start_loadout()
 
 @rpc("authority","call_remote","reliable")
 func bash_confirm(damage:float,killed:bool,point:Vector3):
@@ -631,7 +633,7 @@ func input_state(p,axes:Vector2,angles:Vector2,sprint:bool):
 func send_input(axes:Vector2,angles:Vector2,sprint:bool,pose:int=0):
 	var id=multiplayer.get_remote_sender_id()
 	if multiplayer.is_server() and id in players:
-		players[id].visual_pose=pose&131071
+		players[id].visual_pose=pose&1048575
 		input_state(players[id],axes,angles,sprint)
 
 @rpc("any_peer","call_remote","reliable")
@@ -730,7 +732,7 @@ func item_command(p,action,code):
 				return
 		"consume":
 			var use_kind=int(inv.items[index][0])
-			if expedition!=null and expedition.active_run() and inv==p.life and use_kind>=31:
+			if expedition!=null and expedition.active_run() and inv==p.life and use_kind in range(31,37):
 				expedition.use_small_item(p,index,inv)
 				return
 			if !p.life.consume(index,inv):
@@ -738,7 +740,7 @@ func item_command(p,action,code):
 				return
 		"discard":
 			var kind=inv.items[index][0]
-			if expedition!=null and expedition.active_run() and inv==p.life and int(kind)>=31:
+			if expedition!=null and expedition.active_run() and inv==p.life and int(kind) in range(31,37):
 				expedition.drop_backpack_item(p,index,inv)
 				return
 			if !supplies.drop(p,kind):
@@ -748,7 +750,7 @@ func item_command(p,action,code):
 			inv.erase_item(index)
 			note(p,room.Inventory.NAMES[kind]+" 已放在附近 · 对准按 E 捡回")
 	p.life.deliver_launcher()
-	if p==combat.local_player() and combat.cannon_active and !p.life.launcher_ready():combat.set_cannon(false)
+	if p==combat.local_player() and combat.cannon_active and !p.life.launcher_ready(combat.weapon_id):combat.set_cannon(false)
 	if !p.life.has_kind(6):
 		p.hammer=false
 		p.plan=-1
@@ -759,6 +761,9 @@ func item_command(p,action,code):
 	SaveSystem.save_station(grid,cargo)
 
 func act(p,action,cell):
+	if action=="fit_paint":
+		combat.ink.fit(combat,p,cell)
+		return
 	if action=="end_use" and expedition and expedition.active_run() and expedition.carried_id(p.peer)>=0:
 		expedition._drop_carry(p)
 		return
@@ -1016,6 +1021,7 @@ func _unhandled_input(e):
 	if active and e is InputEventKey and e.pressed and !e.echo and e.keycode in [KEY_TAB,KEY_B,KEY_ESCAPE,KEY_F]:issue("stop_work",0)
 	if active and !paused and !tablet.opened:
 		var pilot=combat.local_player()
+		if pilot and combat.ink.input(combat,pilot,e):return
 		if expedition!=null and expedition.active_run():
 			if e is InputEventKey and e.pressed and !e.echo and expedition.handle_key(e.keycode):return
 		if pilot and e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_Z and !kit.radial and !kit.service_open and !pilot.cook:
@@ -1135,7 +1141,7 @@ func _physics_process(dt):
 	dodge_local_cd=maxf(0.0,dodge_local_cd-dt)
 	var navigating=(combat.relay.active() and combat.relay.phase!=combat.relay.FIGHT) or (expedition.active_run() and expedition.phase!=expedition.COMBAT)
 	if navigating:me.jump_held=false
-	var move_input_ok=!navigating and !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
+	var move_input_ok=!combat.ink.opened() and !navigating and !paused and !tablet.opened and !kit.service_open and !kit.radial and !me.cook and !(editor and editor.active) and !(world_map and world_map.opened)
 	var axes=Vector2.ZERO
 	if move_input_ok:
 		axes=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
@@ -1448,3 +1454,12 @@ func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and active:
 		if editor and editor.active:editor.close(true)
 		SaveSystem.save_station(grid,cargo)
+
+@rpc("any_peer","call_remote","reliable")
+func paint_request(axis:Vector3,id:int,dye:int,ads:bool):
+	if !multiplayer.is_server() or !combat:return
+	combat.ink.request(combat,players.get(multiplayer.get_remote_sender_id()),axis,id,dye,ads)
+
+@rpc("authority","call_remote","unreliable")
+func paint_result(peer:int,id:int,dye:int,axis:Vector3,marks:Array,total:float,crit:bool,kills:int):
+	if active and combat:combat.ink.receive(combat,peer,id,dye,axis,marks,total,crit,kills)

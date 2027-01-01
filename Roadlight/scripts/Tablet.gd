@@ -32,6 +32,7 @@ func item_icon(kind):
 # Loose patches can be opened before Godot has built its local .ctex cache.
 # Exported games use the imported resource, where the source PNG may be absent.
 static func read_icon(path:String,kind:int) -> Texture2D:
+	if kind in range(37,42):return preload("res://scripts/PaintRig.gd").icon(kind)
 	if FileAccess.file_exists(path) and kind==S.LAUNCHER:
 		var image=Image.new()
 		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
@@ -59,9 +60,9 @@ static func read_icon(path:String,kind:int) -> Texture2D:
 	return null
 
 func type_name(kind):
-	if kind>=31:return "道具 · 小物件" if kind>=35 else "小物件"
+	if kind in range(31,37):return "道具 · 小物件" if kind>=35 else "小物件"
 	if kind<5:return TYPES[kind]
-	if kind==S.LAUNCHER:return "装备 · 武器"
+	if kind in S.GUNS:return "装备 · 武器"
 	if kind<9:return "装备"
 	if kind==9:return "食谱"
 	if kind<14:return "料理"
@@ -430,7 +431,7 @@ func draw_card(side,row):
 	var dim=player.life.dimensions(kind,row[2])
 	var meta_line=("随身背包" if side==0 else "车内储物")+"    /    占格  %d × %d"%[dim.x,dim.y]
 	var lines=[]
-	if kind>=31:
+	if kind in range(31,37):
 		var val=int(S.SMALL_VALUE.get(kind,0))
 		lines=[meta_line,"小物件 · 估值 $%d"%val,String(S.SMALL_DESC.get(kind,""))]
 	else:
@@ -450,8 +451,8 @@ func draw_card(side,row):
 		if kind==9:effect="阅读获得燕麦浓汤配方"
 		if kind==4:effect+="    /    可扑灭身上的火"
 		lines=[meta_line,effect]
-		if kind==S.LAUNCHER:
-			lines=[meta_line,"先拖回背包再收藏" if side else effect,"在枪械改造台更换部件"]
+		if kind in S.GUNS:
+			lines=[meta_line,"先拖回背包再收藏" if side else effect,"在枪械改造台更换部件" if kind==S.LAUNCHER else "J 房车整备   ·   L 切换色剂"]
 		if locker<0 and kind in [6,7]:
 			lines=[meta_line,"耐久   %d%%"%int(inventory(side).stats(row)[1]),effect.split("   ",true,1)[1]]
 		if lines.size()==2 and FONT.get_string_size(effect,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>211.:

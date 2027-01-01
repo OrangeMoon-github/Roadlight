@@ -6,6 +6,21 @@ const LAYER_ENEMY=64
 var world
 var max_hp=90.0
 var hp=90.0
+var last_ink=-1
+var scorch=0.
+var acid=0.
+var beacon=0.
+var arc_cd=0.
+var burn_tick=0.
+var wound=Vector3.ZERO
+var armor_cd=0.
+var antenna_ok=true
+var mast:Node3D
+var blind=0.
+var bent=0.
+var lost_barrel=false
+var crash_cd=0.
+var wall_damage=0.
 var dead=false
 var invincible=false
 var network_ghost=false
@@ -83,7 +98,9 @@ func setup(w,kind="runner",side=1.):
 	linear_damp=.45
 	angular_damp=1.25
 	collision_layer=LAYER_ENEMY
-	collision_mask=1|2|4|32
+	collision_mask=1|2|4|32|64
+	max_contacts_reported=4
+	continuous_cd=true
 	center_of_mass_mode=RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass=Vector3(0,-.20,0)
 	physics_material_override=PhysicsMaterial.new()
@@ -279,8 +296,11 @@ func _build_visual():
 	_orb(visual,Vector3(0,.571,.02),Vector3(.552,.325,.524),tone)
 	_disc(visual,Vector3(0,.606,.015),.286,.032,BRASS,.94)
 	_disc(visual,Vector3(0,.721,.018),.085,.04,DARK,.74)
-	_disc(visual,Vector3(0,.81,.018),.015,.15,NICKEL,.57)
-	_orb(visual,Vector3(0,.9,.018),Vector3.ONE*.083,"ff762d",true)
+	mast=G.group(visual,Vector3(0,.738,.018))
+	_disc(mast,Vector3.UP*.072,.015,.15,NICKEL,.57)
+	for i in 4:_disc(mast,Vector3.UP*(.009+i*.011),.023,.006,BRASS)
+	_disc(mast,Vector3.UP*.131,.025,.018,DARK)
+	_orb(mast,Vector3.UP*.162,Vector3.ONE*.083,"ff762d",true)
 	G.part(visual,Vector3(0,.487,-.183),Vector3(.457,.222,.152),DARK,"steel",.065)
 	if kind=="lobber":
 		for s in [-1,1]:_dial(Vector3(.106*s,.49,-.249),.101,BRASS)
@@ -736,6 +756,16 @@ func _integrate_forces(state:PhysicsDirectBodyState3D):
 			state.apply_impulse(row[0],row[1])
 		pending_impulses.clear()
 	if dead:return
+	if crash_cd<=0. and stagger>.12 and !invincible:
+		for i in state.get_contact_count():
+			var normal=state.transform.basis*state.get_contact_local_normal(i)
+			if absf(normal.y)>.5:continue
+			var speed=-normal.dot(state.linear_velocity-state.get_contact_collider_velocity_at_position(i))
+			speed=maxf(speed,state.get_contact_impulse(i).length()/mass)
+			if speed>4.:
+				wall_damage=clampf((speed-3.)*4.,4.,28.)
+				crash_cd=.7
+				break
 	# Ground-relative hover spring. No invisible legs or midair support over drops.
 	grounded=false
 	lift=0.
@@ -784,6 +814,35 @@ func add_tyrant_stagger(amount:float):
 	if world!=null and world.expedition!=null and world.expedition.has_method("_say"):
 		world.expedition._say("暴君失衡倒地 · 输出窗口 %.1f 秒"%TYRANT_DOWN_TIME,"gold")
 
+# Packed as side (0 intact, 1 left, 2 right) and radio. Late joiners
+# reconstruct the visible damage without replaying gameplay impulses.
+func damage_flags()->int:
+	return (0 if !breached else (1 if bent<0. else 2)) | (0 if antenna_ok else 4)
+
+func break_radio():
+	if !antenna_ok:return
+	antenna_ok=false
+	if mast:
+		mast.hide()
+		if world and world.combat:world.combat.ink.surface.short_circuit(world,mast.global_position,Vector3.UP)
+
+func break_side(right:bool,impact:Vector3):
+	if breached:return
+	breached=true
+	bent=.18 if right else -.18
+	lost_barrel=true
+	var pieces=kit.wheels if tactics.vehicle else arm_roots
+	var index=int(pieces.size()/2) if right else 0
+	if index>=pieces.size():return
+	var chunk=pieces[index]
+	if !world or !world.combat or (network_ghost and world.camera.global_position.distance_squared_to(global_position)>1600.):
+		chunk.hide()
+		return
+	var outward=visual.global_basis.x*(2. if right else -2.)
+	preload("res://scripts/FieldEffects.gd").detach(world.combat,chunk,outward+impact)
+	world.combat.ink.surface.short_circuit(world,chunk.global_position,-impact,true)
+	world.combat.ink.audio.cue(world,"fault",chunk.global_position,.86,2,-3.)
+
 func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, damage:float, _proj_mass:float, headshot:bool) -> void:
 	if dead:return
 	if invincible:
@@ -795,37 +854,45 @@ func take_hit(hit_pos:Vector3, hit_dir:Vector3, impulse:Vector3, speed:float, da
 		guard_time=.1
 		if tactics!=null and tactics.kind=="tyrant":add_tyrant_stagger(clampf(damage,0.0,220.0))
 		return
+	var light_hit=_proj_mass<.06
+	var interruptible=!light_hit or armor_cd<=0.
+	if light_hit and interruptible:armor_cd=.58
+	var local=visual.to_local(hit_pos)
+	wound=local
+	if headshot:
+		blind=.78
+		if hp-damage<=max_hp*.7:break_radio()
+	if world and world.combat and (headshot or damage>=18.) and arc_cd<=0.:
+		arc_cd=.22
+		world.combat.ink.surface.short_circuit(world,hit_pos,-hit_dir)
 	if tactics.memory<=0.:
 		var bearing=Vector3(hit_dir.x,0,hit_dir.z).normalized()
 		tactics.radar.receive(global_position-bearing*4.,false)
 	if tactics.radar!=null:tactics.radar.share(tactics.last_seen,false)
-	tactics.interrupt()
+	if interruptible:tactics.interrupt()
 	hp=maxf(0.0,hp-damage)
 	if !breached and hp<=max_hp*.48 and hp>0.:
-		breached=true
-		var index=0 if visual.to_local(hit_pos).x<0. else 1
-		var pieces=kit.wheels if tactics.vehicle else arm_roots
-		if tactics.vehicle:index*=pieces.size()/2
-		var chunk=pieces[index]
-		preload("res://scripts/FieldEffects.gd").detach(world.combat,chunk,visual.global_basis.x*(-2. if index==0 else 2.)+hit_dir)
+		break_side(local.x>=0.,hit_dir)
 		move_speed_max*=.8
+		tactics.damage_mult*=.74
 	var rel:Vector3=hit_pos-global_position
 	pending_impulses.append([impulse,rel])
 	sleeping=false
 	guard_time=.15
-	attack_anim=0.
-	attack_cd=maxf(attack_cd,.44)
+	if interruptible:
+		attack_anim=0.
+		attack_cd=maxf(attack_cd,.20 if light_hit else .44)
 	var torque=rel.cross(impulse)
 	flinch_rate+=(global_basis.inverse()*torque*.64).limit_length(11.)
-	if !hull and !tactics.vehicle and to_local(hit_pos).y<-.27:
+	if interruptible and !hull and !tactics.vehicle and to_local(hit_pos).y<-.27:
 		nozzle_off=.66
 		if plume:plume.hide()
 		stagger=maxf(stagger,.84)
 	last_hit_impulse=impulse.length()
 	# real momentum drives stagger duration: heavier / faster hits disable upright spring longer
 	var imp_v:float=impulse.length()/maxf(mass,1.0)
-	stagger=maxf(stagger,clampf(.34+imp_v*.14+(0.22 if headshot else 0.0),.34,1.25))
-	flash_t=.11
+	if interruptible:stagger=maxf(stagger,(.13 if headshot else .075) if light_hit else clampf(.34+imp_v*.14+(0.22 if headshot else 0.0),.34,1.25))
+	flash_t=.044 if light_hit else .11
 	for mi in flash_parts:
 		if is_instance_valid(mi):mi.material_overlay=flash_mat
 	if hp<=0.0:
@@ -865,6 +932,32 @@ func _physics_process(dt:float):
 		if is_instance_valid(bar_root):bar_root.visible=false
 		if death_timer<=0.0:queue_free()
 		return
+	armor_cd=maxf(0.,armor_cd-dt)
+	crash_cd=maxf(0.,crash_cd-dt)
+	blind=maxf(0.,blind-dt)
+	beacon=maxf(0.,beacon-dt)
+	scorch=maxf(0.,scorch-dt)
+	acid=maxf(0.,acid-dt)
+	burn_tick-=dt
+	arc_cd-=dt
+	var fire=0.
+	if scorch>0. and burn_tick<=0.:
+		burn_tick=.48
+		fire=4.
+	if fire+wall_damage>0.:
+		hp=maxf(0.,hp-fire-wall_damage)
+		wall_damage=0.
+		if hp<=0.:
+			_die()
+			return
+	if arc_cd<=0. and (breached or scorch>0. or acid>0. or beacon>0.) and world and world.combat:
+		arc_cd=.18 if scorch>0. else .63+absf(sin(hover_phase))*.43
+		if world.camera.global_position.distance_squared_to(global_position)<1600.:
+			var studio=world.combat.ink.surface
+			var at=visual.to_global(wound)
+			if breached:studio.short_circuit(world,at,wound)
+			if scorch>0. or acid>0.:studio.burst(at,Vector3.UP,Color("ff7543" if scorch>0. else "c9ff44"),7)
+			if beacon>0.:preload("res://scripts/FieldEffects.gd").pulse(world,global_position,.86,"ff57af")
 	stagger=maxf(0.0,stagger-dt)
 	attack_cd=maxf(0.0,attack_cd-dt)
 	attack_anim=maxf(0.0,attack_anim-dt)
@@ -930,6 +1023,9 @@ func _physics_process(dt:float):
 		plume.scale.y=power
 		if jet_light!=null:jet_light.light_energy=0.0 if tactics.kind=="tyrant" else .59*power
 		_animate_visual()
+	if !tactics.vehicle:
+		var local_speed=visual.global_basis.inverse()*linear_velocity
+		visual.rotation.z+=bent-clampf(local_speed.x*.038,-.2,.2)
 	tactics.radar.animate_eyes(dt)
 	if flight>0.:return
 	if frost>0. or stagger>0.03 or global_basis.y.y<.62:

@@ -75,7 +75,7 @@ func origin():
 func animate_eyes(dt):
 	clock+=dt
 	var tracking=logic._valid(logic.target)
-	var powered=!source.dead and source.frost<=0.
+	var powered=!source.dead and source.frost<=0. and source.blind<=0.
 	var desired=1. if tracking else (.82 if moving else (.5 if pause_left<.23 else 0.))
 	focus=lerpf(focus,desired,1.-exp(-dt*15.))
 	var phase=clock+source.hover_phase*.12
@@ -258,6 +258,7 @@ func _broadcast():
 
 # Tell nearby allies about a sighting, sound or alarm.
 func share(at:Vector3,live=false):
+	if source and !source.antenna_ok:return
 	if source==null or source.world==null or source.world.combat==null:return
 	for ally in source.world.combat.enemies:
 		if !is_instance_valid(ally) or ally==source or ally.dead:continue
@@ -297,6 +298,9 @@ func disable():
 	pause_left=.32
 
 func observe(dt):
+	if source.blind>0.:
+		disable()
+		return
 	reporting=maxf(reporting-dt,0.)
 	link_cd-=dt
 	alert_cd=maxf(alert_cd-dt,0.)

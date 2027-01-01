@@ -77,6 +77,7 @@ func reset_round(p):
 	c.set_cannon(false)
 	p.life=preload("res://scripts/Survival.gd").new()
 	p.life.favorites[0]=p.life.LAUNCHER
+	c.weapon_id=30
 	c.parts=initial.duplicate()
 	c._on_parts_changed()
 	c.arena_started=false

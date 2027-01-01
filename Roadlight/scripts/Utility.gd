@@ -345,7 +345,7 @@ func cook(p,key):
 	return room.QUALITY[grade]+" · "+bag.NAMES[kind]+" 已放入背包"
 
 func tool(p):
-	if w.combat and w.combat.cannon_active and p==w.combat.local_player():return p.life.LAUNCHER
+	if w.combat and w.combat.cannon_active and p==w.combat.local_player():return w.combat.weapon_id
 	if p.hammer:return 6
 	if p.gear==w.rig.WELD:return 7
 	if p.wire_tool:return 8
@@ -353,9 +353,10 @@ func tool(p):
 
 func equip(p,k):
 	if !p.life.has_kind(k) or p.driving() or p.held>=0 or p.sleeping or p.climb:return
-	if k==p.life.LAUNCHER and !p.life.launcher_ready():return
+	if k in p.life.GUNS and !p.life.launcher_ready(k):return
 	if w.combat and p==w.combat.local_player():
-		w.combat.set_cannon(k==p.life.LAUNCHER)
+		if k in p.life.GUNS:w.combat.switch_to(k)
+		w.combat.set_cannon(k in p.life.GUNS)
 	p.pin_a=-1
 	p.plan=-1
 	p.spin=false
